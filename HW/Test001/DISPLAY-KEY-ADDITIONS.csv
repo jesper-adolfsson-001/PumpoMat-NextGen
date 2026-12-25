@@ -1,0 +1,8 @@
+"Designator","Value","MPN","LCSC","Footprint","JLCPCB Class"
+"C14","100nF","CC0603KRX7R9BB104","C14663","Capacitor_SMD:C_0603_1608Metric","Basic"
+"Q9","AO3401A","AO3401A","C15127","Package_TO_SOT_SMD:SOT-23","Extended"
+"R80","1k","1206W4F1001T5E","C4410","Resistor_SMD:R_1206_3216Metric","Basic"
+"R81","10k","0603WAF1002T5E","C25804","Resistor_SMD:R_0603_1608Metric","Basic"
+"J6","User-supplied 8-way 2.54 mm screw terminal","Verify mechanical fit","","TerminalBlock_Phoenix:TerminalBlock_Phoenix_MPT-0,5-8-2.54_1x08_P2.54mm_Horizontal","User supplied"
+"J7","User-supplied 4-way 2.54 mm screw terminal","Verify mechanical fit","","TerminalBlock_Phoenix:TerminalBlock_Phoenix_MPT-0,5-4-2.54_1x04_P2.54mm_Horizontal","User supplied"
+"J8","User-supplied 2-way 2.54 mm screw terminal","Verify mechanical fit","","TerminalBlock_Phoenix:TerminalBlock_Phoenix_MPT-0,5-2-2.54_1x02_P2.54mm_Horizontal","User supplied"

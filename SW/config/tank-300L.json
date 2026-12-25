@@ -1,0 +1,17 @@
+{
+  "capacity": 300,
+  "initial": 150,
+  "low": 30,
+  "high": 270,
+  "hysteresis": 5,
+  "floatDelayMs": 20,
+  "startupMs": 500,
+  "inlet": 30,
+  "pump": 50,
+  "leak": 0,
+  "lightRain": 5,
+  "heavyRain": 80,
+  "rainRate": 0,
+  "inletPulses": 660,
+  "outletPulses": 450
+}

@@ -1,0 +1,29 @@
+# Machine-local tooling and work files
+.kicad-mcp-venv/
+.vscode/
+__pycache__/
+*.log
+*.kicad_prl
+*.lck
+*.FCStd[0-9]*
+*.FCBak
+*-backups/
+.kicad-mcp/
+.history/
+/MECH/tmp/
+/MECH/output/
+
+# Local manufacturing records, generated variants and MCP configuration
+/HW/Component-DataSheets/
+/HW/JLCPCB-quote/
+/HW/logs/
+/HW/tmp/
+/HW/esp32-*-design/
+/HW/esp32-design/
+/HW/display-key-h/
+/HW/compact-fields/
+/HW/readable-project/
+/HW/tank-series-floats/
+/HW/kicad-mcp-config.toml
+/HW/kicad-mcp-verification.json
+/HW/KICAD-MCP-SETUP.md

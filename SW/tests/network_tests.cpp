@@ -1,0 +1,284 @@
+#include "NetworkHost.h"
+#include "Window.h"
+#include <QTemporaryDir>
+#include <QSettings>
+#include <QAction>
+#include <QMessageBox>
+#include <QComboBox>
+#include <QAbstractItemView>
+#include <QFontDatabase>
+#include <QPushButton>
+#include <QSslSocket>
+#include <QApplication>
+#include <QCheckBox>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QLineEdit>
+#include <QNetworkDatagram>
+#include <QNetworkReply>
+#include <QSpinBox>
+#include <QTest>
+#include <QtEndian>
+#include <cstdio>
+#include <cstdlib>
+
+#define CHECK(expr) do { if (!(expr)) { \
+  std::fprintf(stderr, "Line %d failed: %s\n", __LINE__, #expr); \
+  std::exit(1); \
+} } while (false)
+
+int main(int argc, char** argv) {
+  QApplication app(argc,argv);
+  for (auto file : {"segoeui.ttf","segoeuib.ttf","seguisb.ttf","consola.ttf"})
+    QFontDatabase::addApplicationFont(qEnvironmentVariable("WINDIR")+"/Fonts/"+file);
+  CHECK(QSslSocket::supportsSsl());
+  {
+    QTemporaryDir settings;
+    CHECK(settings.isValid());
+    QSettings ini(settings.filePath("firmware.ini"),QSettings::IniFormat);
+    ini.setValue("weekly/enabled",1);
+    ini.setValue("last/day",20815);
+    ini.setValue("last/outcome",2);
+    ini.sync();
+    Window window(settings.path(),true);
+    window.resize(1256,700);
+    window.show();
+    window.findChild<QPushButton*>("play")->click(); // Pause
+    window.findChild<QPushButton*>("loop")->click();
+    auto speed=window.findChild<QComboBox*>("speed");
+    speed->setCurrentIndex(4);
+    speed->showPopup();
+    QApplication::processEvents();
+    CHECK(speed->view()->grab().save("speed-list.png"));
+    speed->hidePopup();
+    window.findChild<QPushButton*>("network")->click();
+    QApplication::processEvents();
+    auto dialog=window.findChild<QDialog*>();
+    CHECK(dialog && dialog->isVisible());
+    CHECK(dialog->grab().save("network.png"));
+    auto clockHost=dynamic_cast<NetworkHost*>(dialog);
+    CHECK(clockHost && dialog->findChild<QCheckBox*>("Follow simulation speed")->isChecked());
+    dialog->hide();
+    window.findChild<QPushButton*>("waterMode")->click();
+    const auto& rt=window.runtime();
+    constexpr qint64 monday=1736136000; // 05:00 Stockholm
+    auto reset=window.findChild<QAction*>("resetClockHistory");
+    CHECK(reset);
+    clockHost->setClock(monday-120,true);
+    const auto elapsed=rt.now();
+    QTimer::singleShot(0,[]{
+      auto box=qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+      CHECK(box && box->defaultButton()==box->button(QMessageBox::Cancel));
+      CHECK(box->grab().save("reset-clock.png"));
+      box->button(QMessageBox::Cancel)->click();
+    });
+    reset->trigger();
+    CHECK(rt.network().utc==monday-120 && rt.nextWateringUtc()==20817LL*86400+4*3600);
+    QTimer::singleShot(0,[]{
+      auto box=qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+      CHECK(box);
+      box->button(QMessageBox::Yes)->click();
+    });
+    reset->trigger();
+    ini.sync();
+    CHECK(!ini.value("last/day").toUInt() && !ini.value("last/outcome").toUInt());
+    CHECK(rt.now()==elapsed && !rt.playing() && rt.network().weeklyEnabled);
+    CHECK(qAbs(rt.network().utc-QDateTime::currentSecsSinceEpoch())<=2);
+    clockHost->setClock(monday-120,true);
+    CHECK(rt.nextWateringUtc()==monday);
+    auto jump=window.findChild<QAction*>("nextWatering");
+    CHECK(jump);
+    jump->trigger();
+    CHECK(rt.network().utc==monday-30 && !rt.playing());
+    CHECK(window.frame().save("before-watering.png"));
+    CHECK(window.grab().save("clock-tools.png"));
+    const auto start=rt.now();
+    auto advance=window.findChild<QAction*>("advance1");
+    CHECK(advance);
+    advance->trigger();
+    CHECK(QTest::qWaitFor([&]{return !rt.playing();},5000));
+    CHECK(rt.now()==start+60000000 && rt.network().utc==monday+30);
+    CHECK(rt.network().requested==700 && rt.network().weeklyJob);
+    CHECK(rt.network().manualBusy && !rt.network().outletTrip && rt.water()->state().pumped>20);
+    CHECK(window.frame().save("clock-watering.png"));
+    CHECK(!rt.canResetClockAndHistory());
+    CHECK(rt.nextWateringUtc()==monday+2*86400);
+  }
+  sil::Runtime sim;
+  NetworkHost host(sim,nullptr,0);
+  CHECK(host.port() && !host.key().isEmpty());
+  sim.play();
+  QNetworkAccessManager browser;
+  auto request = [&](const char* path, int expected, bool post=false, bool auth=true){
+    QNetworkRequest req(QUrl(QString("http://127.0.0.1:%1").arg(host.port())+path));
+    if (auth) req.setRawHeader("X-PumpoMat-Key",host.key().toLatin1());
+    req.setHeader(QNetworkRequest::ContentTypeHeader,"application/json");
+    auto reply = post ? browser.post(req,QByteArray()) : browser.get(req);
+    CHECK(QTest::qWaitFor([&]{return reply->isFinished();},2000));
+    CHECK(reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt()==expected);
+    reply->deleteLater();
+    return reply->readAll();
+  };
+  CHECK(request("/",200,false,false).contains("PumpoMat"));
+  request("/api/rearm",403,true,false);
+  request("/api/rearm",503,true);
+  sim.advance(4100000);
+  request("/api/water/10",403,true,false);
+  for (auto invalid : {"/api/water/0","/api/water/1001","/api/water/1x","/api/water/"})
+    request(invalid,400,true);
+  CHECK(sim.network().post("/api/water/10")==403); // cloud cannot start manual jobs
+  request("/api/water/timed/10",409,true);
+  request("/api/water/10",202,true);
+  request("/api/water/10",409,true);
+  sim.advance(10000);
+  request("/api/test/enter",409,true);
+  sim.pulse(sil::Meter::Outlet,900);
+  sim.advance(5000);
+  auto status=QJsonDocument::fromJson(request("/api/status",200)).object();
+  CHECK(status["runLimit"].toInt()==1000);
+  CHECK(status["manualBusy"].toInt()==1 && status["deliveredMl"].toInt()==2000);
+  request("/api/stop",202,true);
+  sim.advance(1100000);
+  CHECK(!sim.output(sil::Output::Pump) && !sim.network().manualBusy);
+  sim.advance(16000000);
+  request("/api/pump/on",409,true);
+  request("/api/test/enter",202,true);
+  sim.advance(10000);
+  request("/api/pump/on",202,true);
+  sim.advance(10000);
+  CHECK(!sim.output(sil::Output::Pump));
+  request("/api/rearm",202,true);
+  request("/api/valve/on",409,true);
+  sim.advance(10000);
+  request("/api/pump/on",202,true);
+  sim.advance(10000);
+  CHECK(sim.output(sil::Output::Pump));
+  auto json = QJsonDocument::fromJson(request("/api/status",200)).object();
+  CHECK(json["pump"].toInt()==1 && json["field"].toInt()==1);
+  sim.setInput(sil::Input::LowOk,false);
+  sim.advance(100000);
+  CHECK(!sim.output(sil::Output::Pump));
+  request("/api/pump/on",202,true);
+  sim.advance(10000);
+  CHECK(!sim.output(sil::Output::Pump));
+  sim.pause();
+  request("/api/rearm",503,true);
+  sim.play();
+  auto wifi=host.findChild<QCheckBox*>("Wi-Fi");
+  wifi->setChecked(false);
+  request("/api/status",503);
+  wifi->setChecked(true);
+  host.findChild<QCheckBox*>("Internet")->setChecked(false);
+  request("/api/status",200);
+  host.findChild<QCheckBox*>("Internet")->setChecked(true);
+  auto fail=host.findChild<QCheckBox*>("Fail requests");
+  fail->setChecked(true);
+  request("/api/status",503);
+  fail->setChecked(false);
+  auto latency=host.findChild<QSpinBox*>();
+  latency->setValue(100);
+  QElapsedTimer delay;
+  delay.start();
+  request("/api/status",200);
+  CHECK(delay.elapsed()>=90);
+  latency->setValue(0);
+  auto& net=sim.network();
+  auto march = QDateTime(QDate(2026,3,29),QTime(1,0),Qt::UTC).toSecsSinceEpoch();
+  const auto original=net.utc;
+  sim.play(100);
+  sim.tick(300000);
+  CHECK(net.utc==original+30);
+  sim.pause();
+  sim.tick(300000);
+  CHECK(net.utc==original+30);
+  sim.play();
+  host.setClock(march-1,true);
+  CHECK(net.offsetMinutes()==60);
+  sim.advance(1000000);
+  host.updateClock();
+  CHECK(net.utc==march && net.offsetMinutes()==120);
+  auto october=QDateTime(QDate(2026,10,25),QTime(1,0),Qt::UTC).toSecsSinceEpoch();
+  host.setClock(october,true);
+  CHECK(net.offsetMinutes()==60);
+  request("/api/zone/utc",200,true);
+  CHECK(net.offsetMinutes()==0);
+
+  QUdpSocket clock;
+  CHECK(clock.bind(QHostAddress::LocalHost,0));
+  host.syncTime("127.0.0.1",clock.localPort());
+  CHECK(QTest::qWaitFor([&]{return clock.hasPendingDatagrams();},2000));
+  const auto query=clock.receiveDatagram();
+  CHECK(query.data().size()==48);
+  QByteArray packet(48,0);
+  packet[0]=0x24;
+  packet[1]=2;
+  qToBigEndian<quint32>(quint32(march+2208988800LL),packet.data()+40);
+  clock.writeDatagram(packet,query.senderAddress(),query.senderPort());
+  QTest::qWait(40);
+  CHECK(net.utc==october);
+  packet.replace(24,8,query.data().mid(40,8));
+  clock.writeDatagram(packet,query.senderAddress(),query.senderPort());
+  CHECK(QTest::qWaitFor([&]{return net.utc==march;},2000));
+
+  QTcpServer mock;
+  CHECK(mock.listen(QHostAddress::LocalHost,0));
+  auto url=host.findChild<QLineEdit*>("endpoint");
+  url->setText(QString("http://127.0.0.1:%1/exchange").arg(mock.serverPort()));
+  host.findChild<QLineEdit*>("token")->setText("test-token");
+  auto up = host.findChild<QCheckBox*>("Railway");
+  up->setChecked(false);
+  host.exchange();
+  QTest::qWait(30);
+  CHECK(!mock.hasPendingConnections());
+  up->setChecked(true);
+  host.exchange();
+  CHECK(QTest::qWaitFor([&]{return mock.hasPendingConnections();},2000));
+  auto socket=mock.nextPendingConnection();
+  QByteArray received;
+  CHECK(QTest::qWaitFor([&]{received+=socket->readAll(); return received.endsWith('}');},2000));
+  CHECK(received.contains("POST /exchange") && received.contains("Bearer test-token"));
+  CHECK(received.contains("\"lowClosed\":0"));
+  socket->write("HTTP/1.1 200 OK\r\nContent-Length: 0\r\nX-PumpoMat-Command: /api/valve/on\r\n\r\n");
+  socket->disconnectFromHost();
+  CHECK(QTest::qWaitFor([&]{return net.pending==pumpomat::Command::ValveOn;},2000));
+  sim.advance(10000);
+  CHECK(sim.output(sil::Output::Valve));
+  sim.advance(10000000);
+  sim.setInput(sil::Input::RearmKey,false);
+  sim.advance(25000);
+  sim.setInput(sil::Input::RearmKey,true);
+  sim.advance(25000);
+  CHECK(net.testing && sim.output(sil::Output::Valve));
+  sim.advance(35000000); // Visiting Home must not renew the remote timeout.
+  CHECK(!net.testing && !sim.output(sil::Output::Valve));
+  request("/api/test/enter",202,true);
+  sim.advance(10000);
+  request("/api/rearm",202,true);
+  request("/api/stop",202,true);
+  sim.advance(10000);
+  CHECK(!net.testing && !net.valveRearmed);
+  sim.resetMcu();
+  CHECK(!net.ready && !sim.output(sil::Output::Valve));
+  host.updateClock();
+  CHECK(net.stockholm && net.utc>0);
+  sim.advance(4100000);
+  request("/api/unknown",404,true);
+  request("/api/test/enter",202,true);
+  sim.advance(10000);
+  request("/api/rearm",202,true);
+  sim.resetMcu();
+  sim.advance(4100000);
+  CHECK(!net.pumpRearmed && !net.valveRearmed);
+  pumpomat::MeterSettings timed;
+  timed.outlet=false;
+  sim.configureMeters(timed.encode());
+  sim.setInput(sil::Input::LowOk,true);
+  sim.resetMcu();
+  sim.advance(4100000);
+  request("/api/water/1",409,true);
+  request("/api/water/timed/1",202,true);
+  sim.advance(1300000);
+  status=QJsonDocument::fromJson(request("/api/status",200)).object();
+  CHECK(status["jobTimed"].toInt()==1 && status["deliveredMl"].toInt()==1000);
+  CHECK(status["outletMl"].toInt()==1000 && !sim.output(sil::Output::Pump));
+}

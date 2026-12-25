@@ -1,0 +1,210 @@
+"""Derive the serviceable six-clip holder from the PETG display-pin revision."""
+import math
+from pathlib import Path
+
+import FreeCAD as App
+import Part
+import Sketcher
+
+V = App.Vector
+folder = Path(__file__).resolve().parent
+target = folder / "Controller Holder - screen offset.FCStd"
+doc = App.openDocument(str(folder / "Controller Holder - PETG snap fit.FCStd"))
+panel = doc.Faceplate
+doc.LidHoles.Suppressed = True
+# Positive X is right in the exterior view. The mounting pattern stays on its PCB datum.
+window_placement = doc.ViewingOutline.Placement
+window_placement.Base = window_placement.Base + V(2.5, 0, 0)
+doc.ViewingOutline.Placement = window_placement
+doc.SealOutline.setExpression("Placement.Base.x", "ViewingOutline.Placement.Base.x")
+doc.recompute()
+
+# Each origin is the centre of its latch, on the nominal cut edge.
+clips = [
+    ("TopLeft", (25, 76), (1, 0), (0, 1)),
+    ("TopRight", (55, 76), (-1, 0), (0, 1)),
+    ("BottomLeft", (25, 4), (1, 0), (0, -1)),
+    ("BottomRight", (55, 4), (-1, 0), (0, -1)),
+    ("Left", (4, 40), (0, 1), (-1, 0)),
+    ("Right", (76, 40), (0, -1), (1, 0)),
+]
+lid_thickness = 2.5
+catch_depth = lid_thickness + 0.17
+release_travel = 1.10
+
+
+def fixed(sk, geometry):
+    index = sk.addGeometry(geometry, False)
+    sk.addConstraint(Sketcher.Constraint("Block", index))
+
+
+def polygon(sk, points):
+    for a, b in zip(points, points[1:] + points[:1]):
+        fixed(sk, Part.LineSegment(a, b))
+
+
+def rounded_wire(x, y, width, height, radius):
+    r = radius
+    right, top = x + width, y + height
+    segments = [((x+r,y), (right-r,y), (right-r,y+r)),
+                ((right,y+r), (right,top-r), (right-r,top-r)),
+                ((right-r,top), (x+r,top), (x+r,top-r)),
+                ((x,top-r), (x,y+r), (x+r,y+r))]
+    curves = []
+    for i, (start, end, center) in enumerate(segments):
+        curves.append(Part.LineSegment(V(*start,0), V(*end,0)))
+        circle = Part.Circle(V(*center,0), V(0,0,1), r)
+        curves.append(Part.ArcOfCircle(circle, (i-1)*math.pi/2, i*math.pi/2))
+    return curves
+
+
+def sketch(name, z=0):
+    profile = panel.newObject("Sketcher::SketchObject", name)
+    profile.Placement = App.Placement(V(0,0,z), App.Rotation())
+    return profile
+
+
+def extrude(kind, name, label, profile, length, reverse=True):
+    doc.recompute()
+    feature = panel.newObject("PartDesign::" + kind, name)
+    feature.Label = label
+    feature.Profile = profile
+    feature.Length = length
+    feature.Reversed = reverse
+    doc.recompute()
+    if "Invalid" in feature.State or feature.Shape.isNull() or len(feature.Shape.Solids) != 1:
+        raise ValueError(label)
+    return feature
+
+
+def xy(clip, t, n):
+    _, (x,y), (tx,ty), (nx,ny) = clip
+    return V(x + t*tx + n*nx, y + t*ty + n*ny, 0)
+
+
+def round_at(source, name, label, positions, radius):
+    indices = []
+    for point in positions:
+        matches = [i for i,edge in enumerate(source.Shape.Edges, start=1)
+                   if edge.distToShape(Part.Vertex(point))[0] < 1e-6]
+        if len(matches) != 1:
+            raise ValueError(f"{label}: expected one edge at {point}, found {matches}")
+        indices.append(f"Edge{matches[0]}")
+    feature = panel.newObject("PartDesign::Fillet", name)
+    feature.Label = label
+    feature.Base = (source, indices)
+    feature.Radius = radius
+    doc.recompute()
+    if feature.Shape.isNull() or not feature.Shape.isValid() or len(feature.Shape.Solids) != 1:
+        raise ValueError(label)
+    return feature
+
+
+# The 2 mm rear edge rebate opens all the way out to the visible seam.
+rim = sketch("OuterSealProfile")
+polygon(rim, [V(-2,-2,0), V(82,-2,0), V(82,82,0), V(-2,82,0)])
+for curve in rounded_wire(2, 2, 76, 76, 3):
+    fixed(rim, curve)
+extrude("Pocket", "OutsideSeal", "2 x 2 mm exterior silicone groove", rim, 2)
+
+# The rigid roots also locate the holder in X and Y. The spring arms run along
+# the edge, so their free length is independent of the thin lid.
+roots = sketch("ClipRootOutlines")
+back, junction = -17.1, -12.7
+inside, outside = -3.62, -0.32
+for clip in clips:
+    polygon(roots, [xy(clip,t,n) for t,n in
+                    [(back,inside),(junction,inside),(junction,outside),(back,outside)]])
+anchors = extrude("Pad", "ClipRoots", "4.4 x 3.3 mm reinforced clip anchors", roots, 7.3)
+base_edges = [xy(clip,t,n) for clip in clips for t,n in
+              [((back+junction)/2,inside), (back,(inside+outside)/2),
+               (junction,(inside+outside)/2)]]
+feet = round_at(anchors, "AnchorFootFillets", "Anchor feet - R1.0", base_edges, 1.0)
+round_at(feet, "LocatorFootFillets", "Lid-facing foot edges - R0.18",
+         [xy(c,(back+junction)/2,outside) for c in clips], 0.18)
+
+arms = sketch("SpringArmOutlines", -3.25)
+for clip in clips:
+    # Two equal, tangent arcs ease the thicker root into the original leaf.
+    run, rise = 5.0, -1.60-inside
+    radius = (run**2 + rise**2) / (4*rise)
+    angle = 2*math.atan(rise/run)
+    arc_mid_t = radius*math.sin(angle/2)
+    arc_mid_n = radius*(1-math.cos(angle/2))
+    # A straight land accommodates the out-of-plane corner fillet before the
+    # in-plane taper begins. This keeps the two blends independent in the B-rep.
+    taper_start = junction + 1.25
+    start = xy(clip,taper_start,inside)
+    middle = xy(clip,taper_start+run/2,inside+rise/2)
+    end = xy(clip,taper_start+run,-1.60)
+    fixed(arms, Part.Arc(start,xy(clip,taper_start+arc_mid_t,inside+arc_mid_n),middle))
+    fixed(arms, Part.Arc(middle,xy(clip,taper_start+run-arc_mid_t,-1.60-arc_mid_n),end))
+    path = [end,xy(clip,2.8,-1.60),xy(clip,2.8,outside),
+            xy(clip,-14,outside),xy(clip,-14,inside),start]
+    for a,b in zip(path,path[1:]):
+        fixed(arms, Part.LineSegment(a,b))
+leaves = extrude("Pad", "SpringArms", "Flex arms with tangent root transitions", arms, 4.05)
+round_at(leaves, "ArmRootFillets", "Arm-to-anchor junctions - R1.0",
+         [xy(c,junction,(inside+outside)/2)+V(0,0,-3.25) for c in clips], 1.0)
+
+# Local sketch axes are outward and global Z. Each profile is padded across
+# the edge to form a retaining ledge, insertion ramp and inward release tail.
+section = [(-1.60,-catch_depth), (0.85,-catch_depth), (0.85,-3.18),
+           (-0.36,-5.65), (-0.36,-9.65), (-0.65,-10.0),
+           (-1.85,-10.0), (-1.98,-9.75), (-1.60,-7.25)]
+for clip in clips:
+    name, _, _, (nx,ny) = clip
+    normal = V(nx,ny,0)
+    along = normal.cross(V(0,0,1))
+    center = xy(clip, 0, 0)
+    profile = sketch(name + "ReleaseProfile")
+    profile.Placement = App.Placement(center-along*2.8,
+                                       App.Rotation(normal,V(0,0,1),along,"XYZ"))
+    polygon(profile, [V(n,z,0) for n,z in section])
+    tip = extrude("Pad", name+"Clip", name+" release tab", profile, 5.6, False)
+
+# Keep the actual cut contour in the document as the single reference for the
+# full-size template and the lid fit checks. Both reference objects are hidden.
+cutout = doc.addObject("Sketcher::SketchObject", "LidCutout")
+cutout.Label = "Lid cutout - 72 x 72 mm R4"
+for curve in rounded_wire(4,4,72,72,4):
+    fixed(cutout, curve)
+doc.recompute()
+cut_face = Part.Face(cutout.Shape.Wires[0])
+lid = Part.makeBox(100,100,lid_thickness,V(-10,-10,-lid_thickness)).cut(
+    cut_face.extrude(V(0,0,-lid_thickness)))
+lid_ref = doc.addObject("Part::Feature","ReferenceLid")
+lid_ref.Label = "2.5 mm enclosure lid - fit reference"
+lid_ref.Shape = lid
+doc.recompute()
+body_shape = panel.Shape
+if not body_shape.isValid() or body_shape.common(lid).Volume > 1e-6:
+    raise ValueError("Enclosure lid interference")
+if body_shape.common(doc.ReferencePCB.Shape).Volume > 1e-6:
+    raise ValueError("Display PCB interference")
+
+if App.GuiUp:
+    import FreeCADGui as Gui
+    import MeshPart
+
+    doc.Label = "Controller holder - screen offset"
+    for obj in panel.Group:
+        obj.Visibility = obj == tip
+    for obj in (panel, tip):
+        obj.ViewObject.ShapeColor = (0.25, 0.40, 0.45)
+    for obj in (cutout, lid_ref, doc.ReferencePCB):
+        obj.Visibility = False
+    view = Gui.activeDocument().activeView()
+    view.viewTop()
+    view.fitAll()
+    if not target.exists():
+        doc.saveAs(str(target))
+        print_shape = body_shape.copy()
+        print_shape.rotate(V(0,40,2), V(1,0,0), 180)
+        mesh = MeshPart.meshFromShape(Shape=print_shape, LinearDeflection=0.025,
+                                      AngularDeflection=0.12, Relative=False)
+        if not mesh.isSolid():
+            raise ValueError("Open print mesh")
+        mesh.write(str(target.with_suffix(".stl")))
+        Gui.updateGui()
+        view.saveImage(str(target.with_suffix(".png")), 760, 760, "White")

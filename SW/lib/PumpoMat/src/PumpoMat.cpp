@@ -1,0 +1,704 @@
+#include "PumpoMat.h"
+#include "sprinkl.h"
+#include <stdio.h>
+
+namespace pumpomat {
+void Application::playIntro() {
+  Display& screen=hal.display();
+  if (!screen.buffered()) return;
+  const uint32_t start = hal.millis();
+  while (hal.millis() - start < sprinkl::durationMs) {
+    uint32_t now = hal.millis();
+    sprinkl::draw(screen, now - start);
+    screen.present(0, 0, 160, 128);
+    uint32_t spent = hal.millis() - now;
+    hal.delayMs(spent < 33 ? 33 - spent : 1);
+  }
+}
+
+void Application::setup() {
+  hal.begin();
+  control.alerts.restore(hal);
+  const auto stored=hal.meterSettings();
+  auto& screen=control.flow.settings.screen;
+  if (stored.screen.brightness>=1 && stored.screen.brightness<=100) screen.brightness=stored.screen.brightness;
+  if (stored.screen.minutes<=10) screen.minutes=stored.screen.minutes;
+  brightness=screen.brightness;
+  hal.startBacklight(brightness);
+  playIntro();
+  lastKey=hal.millis();
+  control.flow.settings.decode(stored.word);
+  control.calibration={stored.tank,stored.lastCalibration};
+  const auto volume=stored.usableMl==UINT32_MAX ? stored.tank.usableMl : stored.usableMl;
+  control.flow.settings.usableMl=volume<=MeterSettings::maxUsableMl ? unsigned(volume) : 0;
+  control.credit.restore(stored.rain,hal.millis());
+  control.flow.settings.rain=control.credit.settings();
+  control.flow.settings.timing=stored.timing;
+  control.flow.settings.timing.resolve(stored.tank);
+  auto& cfg=control.flow.settings;
+  cfg.protection=stored.protection;
+  cfg.protection.validate();
+  cfg.timeoutFactor=TimeoutFactor::validated(stored.timeoutFactor);
+  cfg.runLimit=stored.runLimit && stored.runLimit<=maxRunLitres ? stored.runLimit : 1;
+  cfg.weekly=stored.weekly;
+  // A legacy or incomplete record must never silently enable unattended timing.
+  if (cfg.timedWeekly() && (stored.timedWeeklyApproved!=1 || !stored.timing.valid() || cfg.weeklyError())) {
+    cfg.weekly.enabled=0;
+    control.storageWarning=true;
+    hal.log("Timed weekly watering disabled: review setup\n");
+  }
+  if (cfg.weekly.invalid(cfg.rain.waterArea10,cfg.weekly.enabled ? cfg.runLimit : maxRunLitres)) {
+    if (cfg.weekly.enabled) control.storageWarning=true;
+    cfg.weekly=Weekly{};
+  }
+  schedule.last=stored.last;
+  keys.begin(hal);
+  hal.log(hal.display().buffered() ? "TFT framebuffer ready\r\n" : "TFT direct drawing\r\n");
+  updateAlertClock();
+  control.alerts.observe(Alert::Save,control.storageError(),hal.millis());
+  control.update();
+  refresh();
+}
+
+// Both network and front panel pass through this gate. Test permission
+// expires even if the caller leaves the browser without sending Stop.
+void Application::dispatch(Command cmd) {
+  if (cmd==Command::None) return;
+  if (cmd==Command::Stop) {
+    const bool rain=control.draining();
+    control.stop();
+    nav=Navigation{};
+    hal.log(rain ? "Rain pump-out cancelled\n" : "Test stopped\n");
+    return;
+  }
+  if (cmd==Command::EnterTest) {
+    if (nav.page==Page::Home) {
+      nav.page=Page::Test;
+      lastAction=hal.millis();
+      hal.log("Hardware test\n");
+    }
+    return;
+  }
+  if (!nav.testing() || control.tripped()) return;
+  lastAction=hal.millis();
+  switch (cmd) {
+    case Command::Rearm: control.rearm(); break;
+    case Command::PumpOn: case Command::PumpOff:
+      control.set(control.pump,cmd==Command::PumpOn); break;
+    case Command::ValveOn: case Command::ValveOff:
+      control.set(control.valve,cmd==Command::ValveOn); break;
+    default: break;
+  }
+}
+
+void Application::startWatering(unsigned litres) {
+  job.start(control,litres,hal.millis(),false,keys.pressed!=0);
+  nav.page=Page::Job;
+  hal.log(job.active() ? "Manual watering started\n" : "Manual start blocked\n");
+}
+
+bool Application::persist(const MeterSettings& settings,const CalibrationResult& calibration,Reset reset) {
+  MeterRecord record;
+  record.word=settings.encode();
+  record.screen=settings.screen;
+  record.weekly=settings.weekly;
+  record.timedWeeklyApproved=settings.timedWeekly();
+  record.runLimit=settings.runLimit;
+  if (reset!=Reset::Factory) record.last=schedule.last;
+  record.usableMl=settings.usableMl;
+  record.protection=settings.protection;
+  record.timeoutFactor=settings.timeoutFactor;
+  record.tank=calibration.tank;
+  record.lastCalibration=calibration.info;
+  record.timing=settings.timing;
+  record.rain=control.credit.snapshot(settings.rain,network ? network->utc : 0);
+  if (reset!=Reset::None) record.rain.creditNm=0;
+  const bool ok=hal.saveMeterSettings(record);
+  const auto now=hal.millis();
+  control.storageWarning=!ok;
+  control.alerts.observe(Alert::Save,control.storageError(),now);
+  if (ok) {
+    control.credit.saved(record.rain,now);
+    schedule.dirty=false;
+  }
+  return ok;
+}
+
+void Application::factoryReset() {
+  // Commit one complete record before changing live settings. Keep the
+  // separate diagnostic history, live interlocks and hardware counters.
+  const MeterSettings defaults;
+  if (!persist(defaults,CalibrationResult{},Reset::Factory)) {
+    nav.saveFailed=true;
+    return;
+  }
+  control.stop();
+  control.flow.settings=defaults;
+  control.flow.rain=RainBalance{};
+  control.level=TankLevel{};
+  control.calibration=CalibrationResult{};
+  schedule.last=Occurrence{};
+  job=Watering{};
+  nav=Navigation{};
+}
+
+void Application::save(const MeterSettings& settings,const CalibrationResult& calibration) {
+  if ((!settings.inlet || settings.timedWeekly()) && !settings.usableMl) {
+    nav.row=SetupRow::Usable;
+    nav.page=Page::Calibration;
+    return;
+  }
+  const auto error=settings.weeklyError();
+  if (error && (settings.weekly.enabled || settings.weekly!=control.flow.settings.weekly)) {
+    // A new calibration can push an approved timed dose over the pump limit.
+    // The weekly editor would only show the old, still valid draft.
+    if (nav.page==Page::Wizard) {
+      nav.run.stage=CalibrationRun::Stage::Failed;
+      nav.run.error=error;
+      return;
+    }
+    nav.page=Page::Weekly;
+    nav.weekRow=WeekRow::Save;
+    nav.saveFailed=false;
+    return;
+  }
+  // All settings saves pass here, including disabling the outlet on a live schedule.
+  if (settings.timedWeekly() && !control.flow.settings.timedWeekly() && nav.page!=Page::ConfirmTimed) {
+    nav.confirmFrom=nav.page;
+    nav.page=Page::ConfirmTimed;
+    nav.saveFailed=false;
+    return;
+  }
+  if (persist(settings,calibration)) {
+    control.calibration=calibration;
+    auto& flow=control.flow;
+    if (flow.settings.inletPpl!=settings.inletPpl || flow.settings.outletPpl!=settings.outletPpl)
+      flow.rain=RainBalance{};
+    flow.settings=settings;
+    nav=Navigation{};
+  } else {
+    nav.saveFailed=true;
+  }
+}
+
+void Application::navigate(unsigned edges,unsigned step) {
+  const bool left=edges&1, middle=edges&2, right=edges&4;
+  if (nav.page==Page::TestHome) {
+    if (middle) dispatch(Command::Stop);
+    else if (right) nav.page=Page::Test;
+    return;
+  }
+  if (nav.page==Page::Test) {
+    if (middle && control.active() && !control.tripped()) {
+      nav.page=Page::TestHome;
+      return;
+    }
+    lastAction=hal.millis();
+    bool enabled=control.pump.rearmed || control.valve.rearmed;
+    if (control.tripped()) {
+      if (middle) control.acknowledge(control.primaryTrip());
+      if (middle || left) dispatch(Command::Stop);
+    } else if (middle) {
+      dispatch(enabled ? Command::Stop : Command::Rearm);
+    } else if (!enabled) {
+      if (left) dispatch(Command::Stop);
+    } else {
+      if (left) dispatch(control.valve.command ? Command::ValveOff : Command::ValveOn);
+      if (right) dispatch(control.pump.command ? Command::PumpOff : Command::PumpOn);
+    }
+    return;
+  }
+  if (nav.page==Page::Alerts) {
+    const auto count=control.alerts.size();
+    if (left) {
+      nav.page=Page::Meters;
+      nav.row=SetupRow::Alerts;
+    }
+    else if (middle && count && (control.alerts.at(nav.row).canAck() || control.alerts.at(nav.row).canClear())) {
+      if (keys.pressed==2) control.acknowledge(control.alerts.at(nav.row).code);
+    }
+    // History starts at the newest entry. Next always browses, even on a trip.
+    else if (middle && count>1) nav.row=(nav.row+count-1)%count;
+    else if (right && count>1) nav.row=(nav.row+1)%count;
+    return;
+  }
+  if (nav.page==Page::Wizard) {
+    using Stage=CalibrationRun::Stage;
+    if (nav.run.stage==Stage::History) {
+      if (left) nav.run.stage=Stage::Preview;
+    } else if (middle && nav.run.stage==Stage::Preview && control.calibration.tank.available()) {
+      nav.run.stage=Stage::History;
+    } else if (left) {
+      nav.page=Page::Meters;
+      nav.saveFailed=false;
+    } else if (right && keys.pressed==4) {
+      if (nav.run.stage==Stage::Preview && !CalibrationRun::blocked(control,nav.draft))
+        nav.run.begin(hal.millis());
+      else if (nav.run.stage==Stage::Review) {
+        auto settings=nav.draft;
+        const auto& result=nav.run.result;
+        if (settings.outlet) settings.outletPpl=result.info.outletPpl;
+        settings.usableMl=unsigned(result.tank.usableMl);
+        settings.timing=FlowTiming{};
+        settings.timing.resolve(result.tank);
+        save(settings,result);
+      }
+    }
+    return;
+  }
+  if (nav.page==Page::Job) {
+    if (!job.active()) nav=Navigation{};
+    return;
+  }
+  if (nav.page==Page::Review) {
+    if (left) nav=Navigation{};
+    else if (middle) nav.page=Page::Dose;
+    else if (right && keys.pressed==4 && Watering::check(control,nav.dose)==Watering::Result::None)
+      startWatering(nav.dose);
+    return;
+  }
+  if (nav.page==Page::Calibration && nav.row==SetupRow::Usable) {
+    auto& ml=nav.draft.usableMl;
+    // Keep calibrated millilitres intact until the user explicitly edits.
+    const unsigned delta=step*1000;
+    if (left || right) ml=((ml+500)/1000)*1000;
+    if (middle) nav.page=Page::Meters;
+    else if (left) ml=ml>delta ? ml-delta : 0;
+    else if (right) ml=ml+delta>MeterSettings::maxUsableMl ? MeterSettings::maxUsableMl : ml+delta;
+    return;
+  }
+  if (nav.page==Page::Calibration && (nav.row==SetupRow::RainLimit || nav.row==SetupRow::OffFlow)) {
+    const bool rain=nav.row==SetupRow::RainLimit;
+    auto& value=rain ? nav.draft.protection.rainMinutes : nav.draft.protection.offLitres;
+    const unsigned maximum=rain ? ProtectionSettings::unlimitedMinutes : ProtectionSettings::maxLitres;
+    if (middle) nav.page=Page::Meters;
+    else if (left && value>1) --value;
+    else if (right && value<maximum) ++value;
+    return;
+  }
+  if (nav.page==Page::Calibration && nav.row==SetupRow::Factor) {
+    auto& value=nav.draft.timeoutFactor;
+    if (middle) nav.page=Page::Meters;
+    else if (left && value>TimeoutFactor::minimum) value-=TimeoutFactor::step;
+    else if (right && value<TimeoutFactor::maximum) value+=TimeoutFactor::step;
+    return;
+  }
+  if (nav.page==Page::Dose || nav.page==Page::Calibration) {
+    const bool dose=nav.page==Page::Dose;
+    auto& value=nav.row==SetupRow::Brightness && !dose ? nav.draft.screen.brightness :
+                dose ? nav.dose : nav.row==SetupRow::Limit ? nav.draft.runLimit :
+                nav.row==SetupRow::InletPpl ? nav.draft.inletPpl :
+                nav.row==SetupRow::OutletPpl ? nav.draft.outletPpl :
+                nav.row==SetupRow::Fill ? nav.draft.timing.fill : nav.draft.timing.drain;
+    const unsigned limit=dose ? control.flow.settings.runLimit :
+                         nav.row==SetupRow::Brightness ? 100u :
+                         nav.row==SetupRow::Limit ? maxRunLitres :
+                         SetupRow::timing(nav.row) ? FlowTiming::maximum : MeterSettings::maxPpl;
+    if (middle) nav.page=dose ? Page::Review : Page::Meters;
+    else if (left) value=value>step ? value-step : 1;
+    else if (right) value=value+step>limit ? limit : value+step;
+    return;
+  }
+  if (nav.page==Page::ConfirmTimed) {
+    // Save is the right key. Require a separate, unchorded centre press.
+    if (left) {
+      nav.page=nav.confirmFrom;
+      nav.saveFailed=false;
+    } else if (middle && keys.pressed==2) save(nav.draft,control.calibration);
+    return;
+  }
+  if (nav.weeklyPage()) {
+    if (nav.editWeek(edges,step)) save(nav.draft,control.calibration);
+    return;
+  }
+  if (nav.page==Page::ClearRain || nav.page==Page::FactoryReset) {
+    if (left) {
+      nav.saveFailed=false;
+      nav.page=Page::Meters;
+    } else if (middle && keys.pressed==2) {
+      if (nav.page==Page::FactoryReset) {
+        factoryReset();
+        return;
+      }
+      // Commit only the live settings. Other edits stay in the setup draft.
+      nav.saveFailed=!persist(control.flow.settings,control.calibration,Reset::Rain);
+      if (!nav.saveFailed) nav.page=Page::Meters;
+    }
+    return;
+  }
+  if (nav.page==Page::RainEdit) {
+    auto& rain=nav.draft.rain;
+    const bool area=nav.row==SetupRow::CollectArea || nav.row==SetupRow::WaterArea;
+    auto& value=nav.row==SetupRow::CollectArea ? rain.collectArea10 :
+                nav.row==SetupRow::WaterArea ? rain.waterArea10 :
+                nav.row==SetupRow::Efficiency ? rain.efficiency :
+                nav.row==SetupRow::Decay ? rain.decay10 : rain.cap10;
+    const unsigned limit=area ? RainPolicy::maxArea10 :
+                         nav.row==SetupRow::Efficiency ? RainPolicy::maxEfficiency : RainPolicy::maxDepth10;
+    if (middle) nav.page=Page::Meters;
+    else {
+      if (area) {
+        value=((value+5)/10)*10;
+        step*=10;
+      }
+      if (left) value=value>step ? value-step : (area ? 10u : 0u);
+      else if (right) value=value+step>limit ? limit : value+step;
+    }
+    return;
+  }
+  if (nav.page==Page::Volume) {
+    auto& value=nav.draft.outlet ? nav.draft.rainLitres : nav.draft.rainTimeout;
+    const auto maximum=nav.draft.outlet ? MeterSettings::maxRain : MeterSettings::maxTimeout;
+    if (middle) nav.page=Page::Meters;
+    else if (right && value<maximum) ++value;
+    else if (left && value) --value;
+    return;
+  }
+  if (nav.page==Page::Meters) {
+    if (left) nav=Navigation{};
+    else if (middle) nav.row=(nav.row+1)%SetupRow::Count;
+    else if (right) {
+      auto& draft=nav.draft;
+      switch (nav.row) {
+        case SetupRow::Alerts:
+          nav.page=Page::Alerts;
+          nav.row=0;
+          break;
+        case SetupRow::Inlet: draft.inlet=!draft.inlet; break;
+        case SetupRow::Outlet: draft.outlet=!draft.outlet; break;
+        case SetupRow::Delay: draft.seconds=draft.seconds%MeterSettings::maxDelay+1; break;
+        case SetupRow::Rain: nav.page=Page::Volume; break;
+        case SetupRow::Timeout: draft.screen.minutes=(draft.screen.minutes+1)%11; break;
+        case SetupRow::MaxFill: case SetupRow::MaxDrain: break; // Read only
+        case SetupRow::RainLimit: case SetupRow::OffFlow:
+        case SetupRow::Factor:
+        case SetupRow::Brightness:
+        case SetupRow::Limit: case SetupRow::InletPpl: case SetupRow::OutletPpl:
+        case SetupRow::Usable: case SetupRow::Fill: case SetupRow::Drain: nav.page=Page::Calibration; break;
+        case SetupRow::CollectArea: case SetupRow::WaterArea:
+        case SetupRow::Efficiency: case SetupRow::Decay: case SetupRow::Cap:
+          nav.page=Page::RainEdit;
+          break;
+        case SetupRow::Save:
+          save(draft,control.calibration);
+          break;
+        case SetupRow::FactoryReset:
+          nav.saveFailed=false;
+          nav.page=Page::FactoryReset;
+          break;
+        case SetupRow::ClearRain:
+          nav.saveFailed=false;
+          nav.page=Page::ClearRain;
+          break;
+        case SetupRow::Weekly:
+          nav.saveFailed=false;
+          nav.weekRow=0;
+          nav.page=Page::Weekly;
+          break;
+        case SetupRow::Wizard:
+          nav.run=CalibrationRun{};
+          nav.saveFailed=false;
+          nav.page=Page::Wizard;
+          break;
+      }
+    }
+    return;
+  }
+  if (nav.page!=Page::Home) return;
+  if (left) {
+    if (nav.dose>control.flow.settings.runLimit) nav.dose=control.flow.settings.runLimit;
+    nav.page=Page::Dose;
+  } else if (middle) {
+    nav.page=Page::Meters;
+    nav.row=SetupRow::Alerts;
+    nav.draft=control.flow.settings;
+  } else if (right) dispatch(Command::EnterTest);
+}
+
+void Application::finishSchedule() {
+  auto& last=schedule.last;
+  last.deliveredMl=job.deliveredMl;
+  last.outcome=job.result!=Watering::Result::Complete ? Occurrence::Interrupted :
+               job.timed ? Occurrence::Estimated : Occurrence::Done;
+  schedule.dirty=true;
+}
+
+#ifdef PUMPOMAT_SIL
+// Called only with the simulation paused. Refresh the preview without
+// evaluating a due start or advancing the physical model.
+bool Application::resetSimulationHistory(int64_t utc) {
+  const auto previous=schedule.last;
+  const auto oldUtc=network->utc;
+  schedule.last=Occurrence{};
+  network->utc=utc;
+  if (!persist(control.flow.settings,control.calibration)) {
+    schedule.last=previous;
+    network->utc=oldUtc;
+    return false;
+  }
+  job=Watering{};
+  if (nav.page==Page::Job) nav=Navigation{};
+  lastUtc=-1;
+  updateCalendar();
+  publish();
+  refresh();
+  return true;
+}
+#endif
+
+void Application::updateCalendar() {
+  const auto now=hal.millis();
+  const auto utc=network->utc;
+  if (lastUtc!=utc || lastZone!=network->stockholm) {
+    lastUtc=utc;
+    lastZone=network->stockholm;
+    clockChanged=now;
+    zoneMinutes=network->offsetMinutes();
+    const auto local=utc/60+zoneMinutes;
+    schedule.today=utc>0 ? unsigned(local/1440) : 0;
+    schedule.minute=utc>0 ? int(local%1440) : -1;
+  } else if (now-clockChanged>=120000) schedule.minute=-1;
+}
+
+void Application::skipped() {
+  skippedAt=hal.millis();
+  // Two accelerated schedule events may occur inside the same indication minute.
+  control.alerts.observe(Alert::Skipped,false,skippedAt);
+  control.alerts.observe(Alert::Skipped,true,skippedAt);
+}
+
+void Application::updateAlertClock() {
+  const auto now=hal.millis();
+  const auto& weekly=control.flow.settings.weekly;
+  const bool moving=network && network->utc!=lastUtc;
+  const unsigned next=moving && schedule.minute>=0 && network->stockholm==lastZone
+                      ? schedule.next(weekly) : 0;
+  if (network) updateCalendar();
+  const bool valid=network && schedule.minute>=0;
+  const int64_t local=valid ? network->utc+zoneMinutes*60 : 0;
+  control.alerts.setTime(local>0 && local<=UINT32_MAX ? uint32_t(local) : 0);
+  if (control.alerts.active(Alert::Skipped) && now-skippedAt>=60000)
+    control.alerts.observe(Alert::Skipped,false,now);
+  // Detect crossing a scheduled minute while running, including a clock jump.
+  // Do not reconstruct missed jobs from the first time sample after boot.
+  if (valid && next && (schedule.today>next ||
+      (schedule.today==next && schedule.minute>int(weekly.minute)))) skipped();
+  const bool clockLost=!valid && (control.alerts.active(Alert::Clock) ||
+                       now-clockChanged>=120000);
+  control.alerts.observe(Alert::Clock,weekly.enabled && clockLost,now);
+}
+
+void Application::tickSchedule(bool idle) {
+  if (!network) return;
+  const auto& cfg=control.flow.settings;
+  const auto& w=cfg.weekly;
+  if (!schedule.due(w)) return;
+  auto& last=schedule.last;
+  last=Occurrence{};
+  last.day=schedule.today;
+  last.minute=w.minute;
+  last.area10=cfg.rain.waterArea10;
+  last.nominal=w.dose(Schedule::weekday(last.day),cfg.rain.waterArea10);
+  last.outcome=Occurrence::Missed;
+  schedule.dirty=true;
+  if (!idle || cfg.weeklyError() ||
+      Watering::check(control,last.nominal)!=Watering::Result::None) {
+    skipped();
+    hal.log("Weekly watering skipped: busy or blocked\n");
+    return;
+  }
+  last.deducted=Schedule::discount(w,last.nominal,control.credit.amount());
+  const auto litres=last.nominal-last.deducted;
+  last.outcome=litres ? Occurrence::Claimed : Occurrence::Rain;
+  // Claim the local date and spend rain in a single save before either output.
+  const auto before=control.credit;
+  if (last.deducted) control.credit.consume(uint64_t(last.deducted)*1000000);
+  if (!persist(cfg,control.calibration)) {
+    control.credit=before;
+    last.outcome=Occurrence::Failed;
+    last.deducted=0;
+    schedule.dirty=false;
+    skipped();
+    hal.log("Weekly watering blocked: claim save failed\n");
+    return;
+  }
+  if (!litres) { hal.log("Weekly watering skipped: rain\n"); return; }
+  job.start(control,litres,hal.millis(),true);
+  if (!job.active()) {
+    skipped();
+    control.credit=before;
+    last.deducted=0;
+    finishSchedule();
+    return;
+  }
+  nav=Navigation{};
+  hal.log("Weekly watering started\n");
+}
+
+void Application::publish() {
+  auto& n=*network;
+  n.ready=true;
+  n.activeAlerts=control.alerts.activeMask();
+  n.latestAlert=control.alerts.size() ? unsigned(control.alerts.at(0).code) : 0;
+  n.draining=control.draining();
+  n.fillVolumeTrip=control.fillVolumeTrip;
+  n.drainVolumeTrip=control.drainVolumeTrip;
+  n.fillTimeout=control.fillTimeout;
+  n.drainTimeout=control.drainTimeout;
+  n.rainLimitTrip=control.rainLimitTrip;
+  n.inletOffFlow=control.flow.inlet.off.warning;
+  n.outletOffFlow=control.flow.outlet.off.warning;
+  n.rainTimeout=control.rainTimeoutTrip;
+  n.stillFull=control.extended();
+  n.testing=nav.testing();
+  n.calibrating=nav.page==Page::Wizard && nav.run.active();
+  n.manualBusy=job.active();
+  n.manualAllowed=!job.active() && nav.page==Page::Home && !keys.pressed &&
+                  Watering::check(control)==Watering::Result::None;
+  n.testAllowed=!job.active() && nav.page==Page::Home;
+  n.requested=job.target;
+  n.delivered=job.deliveredMl;
+  n.jobTimed=job.timed;
+  n.weeklyEnabled=control.flow.settings.weekly.enabled;
+  n.weeklyJob=job.scheduled;
+  n.runLimit=control.flow.settings.runLimit;
+  n.drainMsPerL=control.flow.settings.timing.drain;
+  n.tankPercent=control.level.percent();
+  n.rainCreditMl=unsigned(control.credit.amount()/1000);
+  n.inletMl=control.flow.inlet.microlitres/1000;
+  n.outletMl=control.flow.outlet.microlitres/1000;
+  n.manualStatus=job.status();
+  n.inletEnabled=control.flow.settings.inlet;
+  n.outletEnabled=control.flow.settings.outlet;
+  n.inletWarning=control.flow.inlet.missing;
+  n.outletTrip=control.flow.blocked;
+  n.pump=control.pump.command;
+  n.valve=control.valve.command;
+  n.pumpRearmed=control.pump.rearmed;
+  n.valveRearmed=control.valve.rearmed;
+  n.field=control.field;
+  n.low=control.low;
+  n.high=control.high;
+  n.inlet=control.flow.inlet.pulses;
+  n.outlet=control.flow.outlet.pulses;
+
+}
+
+void Application::refresh() {
+  auto now=hal.millis();
+  if (light.update(now,control.severity())) hal.write(Output::Led,light.on);
+  const auto& screen=control.flow.settings.screen;
+  const bool preview=nav.page==Page::Meters || nav.page==Page::Calibration;
+  const unsigned target=asleep ? 0 : preview ? nav.draft.screen.brightness : screen.brightness;
+  if (target!=brightness) {
+    hal.setBacklight(target);
+    brightness=target;
+  }
+  if (!asleep) dashboard.render(nav,control,job,waking ? 0 : keys.pressed,light.on,now,schedule);
+}
+
+void Application::loop() {
+  const bool wasBusy=job.active() || control.active() || nav.testing();
+  const bool wasDraining=control.draining();
+  const bool backgroundTest=nav.page==Page::TestHome;
+  control.credit.advance(hal.millis(),network ? network->utc : 0);
+  const auto revision=control.alerts.revision();
+  updateAlertClock();
+  control.update(nav.page==Page::Wizard && nav.run.active());
+  const auto now=hal.millis();
+  unsigned edges=keys.poll(hal,now);
+  // Never acknowledge a different trip from the one displayed. Keep Stop
+  // and the output keys responsive when an unrelated warning changes.
+  if (control.alerts.revision()!=revision &&
+      (nav.page==Page::Alerts || (nav.page==Page::Test && control.tripped())))
+    edges&=~2u;
+  const unsigned minutes=control.flow.settings.screen.minutes;
+  if (keys.pressed) {
+    lastKey=now;
+    if (asleep) {
+      asleep=false;
+      waking=true;
+    }
+  } else {
+    waking=false;
+    if (minutes && now-lastKey>=minutes*60000u) asleep=true;
+  }
+  // Consume the entire wake gesture, including chords and held-key repeats.
+  if (waking) edges=0;
+  const Command remote=network ? network->pending : Command::None;
+  if (network) network->pending=Command::None;
+  // Remote tests require renewed operator activity. A disconnected client
+  // must not leave outputs on for the longer local test interval.
+  const uint32_t timeout=remoteTest ? 45000u : 300000u;
+  const bool expired=nav.testing() && now-lastAction>=timeout;
+  if (expired) control.alerts.record(Alert::TestExpired,now);
+  if (nav.page==Page::Wizard && nav.run.active()) {
+    nav.run.update(control,now,(edges&2) || remote==Command::Stop,!keys.pressed);
+  }
+  else if (job.active()) {
+    const bool cancel=(edges&2) || remote==Command::Stop;
+    if (!cancel) {
+      if (nav.page==Page::Job && (edges&1)) nav.page=Page::Home;
+      else if (nav.page==Page::Home && (edges&1)) nav.page=Page::Job;
+    }
+    job.update(control,now,cancel,!keys.pressed);
+    if (!job.active()) {
+      if (job.scheduled) finishSchedule();
+      char message[96];
+      snprintf(message,sizeof(message),"%s %u L: %s, %u mL %s\n",
+               job.scheduled ? "Weekly" : "Manual",job.target,Watering::description(job.result),job.deliveredMl,job.timed ? "estimated" : "delivered");
+      hal.log(message);
+    }
+  }
+  else if (remote==Command::Stop || expired || (backgroundTest && !control.active())) dispatch(Command::Stop);
+  else if (wasDraining) {
+    if (edges&2) dispatch(Command::Stop);
+  }
+  else if (edges) {
+    navigate(edges);
+    heldSince=now;
+    repeatAt=now+500;
+    // Viewing the dashboard or returning to Test does not renew a remote lease.
+    if (!backgroundTest && nav.page!=Page::TestHome) remoteTest=false;
+  } else if (remote==Command::Water || remote==Command::TimedWater) {
+    if (nav.page==Page::Home && !keys.pressed &&
+        (remote==Command::Water)==control.flow.settings.outlet)
+      startWatering(network->pendingLitres);
+  } else if (remote!=Command::None) {
+    dispatch(remote);
+    remoteTest=true;
+  }
+  if (nav.page==Page::Job && !job.active() && now-job.finishedAt>=15000) nav=Navigation{};
+  if (!waking && (nav.page==Page::WeekValue || nav.page==Page::RainEdit || nav.page==Page::Volume || nav.page==Page::Dose || nav.page==Page::Calibration) &&
+      (keys.pressed==1 || keys.pressed==4) &&
+      int32_t(now-repeatAt)>=0) {
+    const unsigned step=nav.page==Page::Volume ? 1 :
+                        nav.page==Page::Calibration && nav.row==SetupRow::Brightness ? 1 :
+                        (nav.page==Page::WeekValue || nav.page==Page::Dose) && now-heldSince>=3000 ? 100 :
+                        nav.page==Page::RainEdit && nav.row!=SetupRow::Efficiency && now-heldSince>=3000 ? 100 :
+                        nav.page==Page::Calibration && (nav.row==SetupRow::Usable || SetupRow::timing(nav.row)) && now-heldSince>=4000 ? 1000 :
+                        nav.page==Page::Calibration && now-heldSince>=2500 ? 100 :
+                        now-heldSince>=1200 ? 10 : 1;
+    navigate(keys.pressed,step);
+    repeatAt=now+75;
+  }
+  const bool idle=!job.active() && (nav.page==Page::Home || nav.page==Page::Alerts) &&
+                  !keys.pressed && !wasDraining && remote==Command::None;
+  // Keep flash writes outside active actuator commands and calibration.
+  tickSchedule(idle && !wasBusy && !edges && nav.page==Page::Home);
+  if ((schedule.dirty || control.credit.due(hal.millis())) && !control.active() && !nav.run.active() &&
+      !persist(control.flow.settings,control.calibration)) {
+    schedule.dirty=false;
+    control.credit.retryLater(now);
+  }
+  if (!control.active() && !job.active() && !nav.run.active()) {
+    control.alerts.checkpoint(hal,hal.millis());
+    control.alerts.observe(Alert::Save,control.storageError(),hal.millis());
+  }
+  control.checkRain(idle && !job.active());
+  if (control.draining()) nav=Navigation{};
+  if (network) publish();
+  refresh();
+  hal.delayMs(1);
+}
+}

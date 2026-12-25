@@ -1,0 +1,378 @@
+#include "Runtime.h"
+#include <cstdio>
+#include <cstdlib>
+#include <stdexcept>
+
+using namespace sil;
+
+#define CHECK(expr) do { if (!(expr)) { \
+  std::fprintf(stderr, "Line %d failed: %s\n", __LINE__, #expr); \
+  std::exit(1); \
+} } while (false)
+
+bool recorded(const Runtime& r, Time t, const char* source, const char* value) {
+  for (const auto& e : r.events())
+    if (e.us == t && e.source == source && e.value == value) return true;
+  return false;
+}
+
+void scheduleRun(Runtime& r) {
+  r.at(120, [](Runtime& s) { s.pulse(Meter::Inlet, 29999); });
+  r.at(4030000,[](Runtime& s){ s.setInput(Input::PumpKey,false); }); // Enter Test
+  r.at(4055000,[](Runtime& s){ s.setInput(Input::PumpKey,true); });
+  r.at(4100000, [](Runtime& s) { s.setInput(Input::RearmKey, false); });
+  r.at(4150000, [](Runtime& s) { s.setInput(Input::RearmKey, true); });
+  r.at(4200000, [](Runtime& s) {
+    s.setInput(Input::PumpKey, false);
+    s.pulse(Meter::Inlet, 3);
+    s.pulse(Meter::Outlet, 5);
+  });
+  r.at(4300500, [](Runtime& s) { s.setInput(Input::LowOk, false); });
+}
+
+void deterministicExecution() {
+  Runtime a, b;
+  scheduleRun(a);
+  scheduleRun(b);
+  a.advance(5100000);
+  while (b.now() < a.now()) b.advance(a.now() - b.now() > 2317 ? 2317 : a.now() - b.now());
+  CHECK(a.events().size() == b.events().size());
+  for (size_t i = 0; i < a.events().size(); ++i) {
+    const auto& x = a.events()[i];
+    const auto& y = b.events()[i];
+    CHECK(x.us == y.us && x.source == y.source && x.value == y.value);
+  }
+  CHECK(recorded(a, 4026000, "serial", "TFT framebuffer ready\r\n"));
+  CHECK(recorded(a, 4120000, "pump-rearm", "1"));
+  CHECK(recorded(a, 4122000, "pump-rearm", "0"));
+  CHECK(recorded(a, 4122000, "valve-rearm", "1"));
+  CHECK(recorded(a, 4124000, "valve-rearm", "0"));
+  CHECK(recorded(a, 4220000, "pump", "1"));
+  CHECK(recorded(a, 4301000, "pump", "0"));
+  CHECK(recorded(a, 4226000, "display", "FLOW IN  30002"));
+  CHECK(recorded(a, 4226000, "display", "FLOW OUT 5"));
+  CHECK(!a.output(Output::Led) && a.count(Meter::Inlet) == 2);
+}
+
+void duringDelay() {
+  Runtime r;
+  scheduleRun(r);
+  // Changing the high float inside the pump pulse must prevent valve re-arm.
+  r.at(4120123, [](Runtime& s) {
+    CHECK(s.output(Output::PumpRearm));
+    s.setInput(Input::HighOk, false);
+  });
+  r.advance(4120123);
+  CHECK(r.now() == 4120123 && r.output(Output::PumpRearm));
+  r.advance(1876);
+  CHECK(r.output(Output::PumpRearm));
+  r.advance(1);
+  CHECK(!r.output(Output::PumpRearm) && !r.output(Output::ValveRearm));
+  r.stepLoop();
+  CHECK(r.now() == 4123000);
+  r.reset();
+  CHECK(r.now() == 0 && r.loops() == 0 && r.events().empty());
+  CHECK(r.input(Input::HighOk) && r.count(Meter::Inlet) == 0);
+  r.stepLoop();
+  CHECK(r.now() == 4027000 && r.loops() == 1);
+  r.advance(300000);
+  CHECK(r.input(Input::PumpKey) && !r.output(Output::Pump));
+}
+
+void pacingAndPwm() {
+  Runtime r;
+  r.tick(100);
+  CHECK(r.now() == 0 && r.events().empty());
+  r.play(0.5);
+  r.tick(1);
+  r.tick(1);
+  CHECK(r.now() == 1);
+  r.pause();
+  r.tick(9000);
+  CHECK(r.now() == 1);
+  for (int rate : {1, 2, 10, 100}) {
+    Time start = r.now();
+    r.play(rate);
+    r.tick(10);
+    CHECK(r.now() == start + 10 * rate);
+  }
+  auto pwm = r.backlight();
+  CHECK(pwm.frequency == 5000 && pwm.highTicks == 2048);
+  CHECK(pwm.highAt(0) && pwm.highAt(99) && !pwm.highAt(100));
+  CHECK(!pwm.highAt(199) && pwm.highAt(200));
+}
+
+void wrapAndOrdering() {
+  Runtime r(nullptr, (1ULL << 32) * 1000 - 2000000);
+  r.at(50, [](Runtime& s) { s.setInput(Input::FieldOk, false); });
+  r.at(50, [](Runtime& s) {
+    CHECK(!s.input(Input::FieldOk));
+    s.setInput(Input::FieldOk, true);
+  });
+  r.advance(1999999);
+  CHECK(r.millis() == UINT32_MAX && r.micros() == UINT32_MAX);
+  r.advance(1);
+  CHECK(r.millis() == 0 && r.micros() == 0);
+  r.stepLoop();
+  CHECK(r.now() == 4027000 && r.input(Input::FieldOk));
+  bool rejected = false;
+  try { r.at(0, [](Runtime&) {}); }
+  catch (const std::invalid_argument&) { rejected = true; }
+  CHECK(rejected);
+}
+
+void frontPanelAndProtection() {
+  Runtime r;
+  auto click=[&](Input pin) {
+    r.setInput(pin,false);
+    r.advance(25000);
+    r.setInput(pin,true);
+    r.advance(25000);
+  };
+  const auto left=Input::ValveKey, middle=Input::RearmKey, right=Input::PumpKey;
+  r.advance(4100000);
+  CHECK(!r.network().testing);
+  click(right);
+  click(middle);
+  click(left);
+  r.advance(5100000);
+  CHECK(r.network().inletWarning && r.output(Output::Valve));
+  r.pulse(Meter::Inlet,1);
+  r.advance(2000);
+  CHECK(!r.network().inletWarning && r.output(Output::Valve));
+  click(right);
+  r.advance(4000000);
+  r.pulse(Meter::Outlet,10);
+  r.advance(4000000);
+  CHECK(r.output(Output::Pump));
+  r.advance(1100000);
+  CHECK(!r.output(Output::Pump) && !r.output(Output::Valve) && r.network().outletTrip);
+  click(right);
+  CHECK(!r.output(Output::Pump));
+  click(middle); // Ack never re-arms.
+  CHECK(!r.network().testing && !r.network().outletTrip && !r.network().pumpRearmed);
+  for (const auto& e:r.events()) CHECK(e.source!="led" && e.value.find("GPIO16 LED")==std::string::npos);
+  r.logLed(true);
+  r.advance(2100000);
+  bool sawLed=false;
+  for (const auto& e:r.events()) if (e.source=="led") sawLed=true;
+  CHECK(sawLed);
+
+  click(middle); // Setup
+  for (unsigned i=0;i<pumpomat::SetupRow::Inlet;++i) click(middle);
+  click(right); // Disable inlet
+  click(middle);
+  click(right); // Disable outlet
+  for (unsigned i=pumpomat::SetupRow::Outlet;i<pumpomat::SetupRow::Count+pumpomat::SetupRow::Delay;++i) click(middle);
+  click(right); // Six seconds
+  for (unsigned i=pumpomat::SetupRow::Delay;i<pumpomat::SetupRow::Save;++i) click(middle);
+  click(right); // No inlet reference: Save must direct us to the usable tank editor.
+  CHECK(r.network().inletEnabled && r.network().outletEnabled);
+  for (int i=0;i<10;++i) click(right); // Enter 10 L
+  click(middle);
+  for (unsigned i=pumpomat::SetupRow::Usable;i<pumpomat::SetupRow::Save;++i) click(middle);
+  click(right); // Save
+  r.reset();
+  r.advance(4100000);
+  click(right);
+  click(middle);
+  click(right);
+  click(left);
+  r.pulse(Meter::Inlet,100);
+  r.pulse(Meter::Outlet,100);
+  r.advance(7000000);
+  CHECK(!r.network().inletWarning && !r.network().outletTrip);
+  CHECK(r.output(Output::Pump) && r.output(Output::Valve));
+  CHECK(!r.network().inlet && !r.network().outlet);
+  click(middle); // Home, both outputs still under Test supervision.
+  CHECK(r.network().testing && r.output(Output::Pump) && r.output(Output::Valve));
+  CHECK(r.network().post("/api/water/10",true)==409);
+  click(right); // Test
+  click(right);
+  CHECK(!r.output(Output::Pump) && r.output(Output::Valve));
+  click(right);
+  click(middle);
+  r.setInput(middle,false);
+  r.advance(19500);
+  r.network().pending=pumpomat::Command::PumpOn;
+  r.advance(2500);
+  CHECK(!r.network().testing && !r.output(Output::Pump) && !r.output(Output::Valve));
+}
+
+void settingsRange() {
+  pumpomat::MeterSettings cfg;
+  cfg.decode(0x01001e02); // Old 30 s timeout
+  CHECK(cfg.seconds==10 && cfg.outlet && !cfg.inlet && !cfg.rainLitres);
+  Runtime r;
+  uint64_t saved=0;
+  MeterRecord preset{cfg.encode(),{}};
+  preset.usableMl=240000;
+  r.configureMeters(preset,[&](const MeterRecord& value){saved=value.word; return true;});
+  r.advance(4100000);
+  auto key=[&](Input pin) {
+    r.setInput(pin,false);
+    r.advance(25000);
+    r.setInput(pin,true);
+    r.advance(25000);
+  };
+  const auto next=Input::RearmKey, change=Input::PumpKey;
+  key(next);
+  for (unsigned i=0;i<pumpomat::SetupRow::Delay;++i) key(next);
+  key(change); // 10 wraps to 1
+  key(next); key(change); // Volume editor
+  key(change); key(change);
+  for (unsigned i=0;i<=pumpomat::SetupRow::Save-pumpomat::SetupRow::Rain;++i) key(next);
+  key(change); // Done, skip calibration and timing, save
+  cfg.decode(saved);
+  CHECK(cfg.seconds==1 && cfg.rainLitres==2 && !cfg.inlet && cfg.outlet);
+  key(next);
+  for (unsigned i=0;i<pumpomat::SetupRow::InletPpl;++i) key(next);
+  key(change); key(Input::ValveKey); key(next);
+  key(next); key(change); key(change); key(next);
+  for (unsigned i=0;i<pumpomat::SetupRow::Save-pumpomat::SetupRow::OutletPpl;++i) key(next);
+  key(change);
+  cfg.decode(saved);
+  CHECK(cfg.inletPpl==659 && cfg.outletPpl==451);
+  r.reset();
+  r.advance(4100000);
+  CHECK(r.network().post("/api/water/1",true)==202);
+  r.advance(10000);
+  r.pulse(Meter::Outlet,450);
+  r.advance(2000);
+  CHECK(r.output(Output::Pump));
+  r.pulse(Meter::Outlet,1);
+  r.advance(2000);
+  CHECK(!r.output(Output::Pump));
+}
+
+void rainMeasurement() {
+  pumpomat::RainBalance rain;
+  rain.observe(true,true,1000,0,0);
+  rain.observe(true,true,1600,0,0);
+  CHECK(!rain.available());
+  rain.observe(true,false,2000,0,0);
+  rain.observe(true,false,2600,0,0);
+  rain.observe(true,true,3000,900,1800);
+  rain.observe(true,true,3600,900,1800);
+  CHECK(!rain.available());
+  rain.observe(true,false,4000,900,1800);
+  rain.observe(true,false,4600,900,1800);
+  rain.observe(true,true,5000,1350,3150);
+  rain.observe(true,true,5600,1350,3150);
+  CHECK(rain.available() && rain.microlitres()==900);
+  rain.observe(false,true,5700,1350,3150);
+  CHECK(!rain.available());
+}
+
+void independentTiming() {
+  // A legacy saved calibration supplies the timing defaults until edited.
+  for (bool fillTimed : {false,true}) {
+    Runtime r;
+    pumpomat::MeterSettings cfg;
+    cfg.inlet=!fillTimed;
+    cfg.outlet=fillTimed;
+    MeterRecord record{cfg.encode(),{100000,250000,160000}};
+    r.configureMeters(record);
+    r.advance(4100000);
+    CHECK(r.network().drainMsPerL==1600);
+    auto command=[&](const char* path) {
+      CHECK(r.network().post(path,true)==202);
+      r.advance(10000);
+    };
+    command("/api/test/enter");
+    command("/api/rearm");
+    command("/api/pump/on");
+    command("/api/valve/on");
+    const auto in=r.network().inletMl,out=r.network().outletMl;
+    r.pulse(Meter::Inlet,660);
+    r.pulse(Meter::Outlet,450);
+    r.advance(2000000);
+    CHECK(r.network().inletMl-in==(fillTimed ? 800 : 1000));
+    CHECK(r.network().outletMl-out==(fillTimed ? 1000 : 1250));
+    CHECK(r.network().inlet==(fillTimed ? 0 : 660));
+    CHECK(r.network().outlet==(fillTimed ? 450 : 0));
+    command("/api/stop");
+    const auto stoppedIn=r.network().inletMl,stoppedOut=r.network().outletMl;
+    r.advance(3000000);
+    CHECK(r.network().inletMl==stoppedIn && r.network().outletMl==stoppedOut);
+  }
+}
+
+void screenTimeout() {
+  Runtime r(nullptr,(uint64_t(1)<<32)*1000-30000000);
+  const auto left=Input::ValveKey,middle=Input::RearmKey,right=Input::PumpKey;
+  auto press=[&](Input key,Time duration=25000) {
+    r.setInput(key,false);
+    r.advance(duration);
+    r.setInput(key,true);
+    r.advance(25000);
+  };
+  const auto off=Backlight::resolution;
+  r.advance(303000000);
+  CHECK(r.backlight().highTicks==off/2);
+  r.advance(1100000);
+  CHECK(r.backlight().highTicks==off);
+  press(left);
+  CHECK(!r.network().testing && r.backlight().highTicks==off/2);
+  r.advance(299000000);
+  CHECK(r.backlight().highTicks==off/2);
+  r.advance(1100000);
+  press(middle);
+  CHECK(r.network().manualAllowed); // Still Home
+  press(left);
+  r.advance(301000000);
+  CHECK(r.backlight().highTicks==off);
+  press(right,3500000); // Long wake cannot change the selected dose.
+  press(middle);
+  press(right);
+  CHECK(r.network().requested==10 && r.output(Output::Pump));
+
+  MeterRecord rec;
+  rec.screen.minutes=1;
+  rec.screen.brightness=75;
+  r.configureMeters(rec);
+  r.resetMcu();
+  r.advance(65000000);
+  CHECK(r.backlight().highTicks==off);
+  CHECK(r.network().post("/api/water/10",true)==202);
+  r.advance(10000);
+  press(middle);
+  CHECK(r.output(Output::Pump) && r.backlight().highTicks==off/4);
+  press(middle);
+  CHECK(!r.output(Output::Pump));
+  rec.screen.minutes=0;
+  r.configureMeters(rec);
+  r.resetMcu();
+  r.advance(610000000);
+  CHECK(r.backlight().highTicks==off/4);
+}
+
+void blinkCodes() {
+  using pumpomat::Severity;
+  pumpomat::StatusLight led;
+  for (auto severity:{Severity::Normal,Severity::Warning,Severity::Error}) {
+    unsigned rises=0;
+    for (uint32_t ms=0;ms<4000;++ms) {
+      if (led.update(UINT32_MAX-500+ms,severity) && led.on) ++rises;
+      const unsigned phase=ms%2000;
+      bool expected=severity==Severity::Normal ? phase<1000 :
+        phase<150 || (phase>=300 && phase<450) ||
+        (severity==Severity::Error && phase>=600 && phase<750);
+      CHECK(led.on==expected);
+    }
+    CHECK(rises==(severity==Severity::Normal ? 2 : severity==Severity::Warning ? 4 : 6));
+  }
+}
+
+int main() {
+  frontPanelAndProtection();
+  independentTiming();
+  screenTimeout();
+  blinkCodes();
+  settingsRange();
+  rainMeasurement();
+  deterministicExecution();
+  duringDelay();
+  pacingAndPwm();
+  wrapAndOrdering();
+}

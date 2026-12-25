@@ -1,0 +1,114 @@
+#include "Preconditions.h"
+#include <QJsonArray>
+#include <cmath>
+
+namespace sil {
+namespace {
+using namespace pumpomat;
+
+// Use one field list for partial input and complete NVM readback.
+QJsonObject settings(MeterSettings& cfg,QJsonObject patch,bool& approved) {
+  QJsonObject out;
+  auto flag=[&](QString key,auto& value) {
+    if (patch.contains(key)) {
+      auto v=patch.take(key);
+      if (!v.isBool()) throw RequestError{"invalid_argument",key+" requires a boolean"};
+      value=v.toBool();
+    }
+    out[key]=bool(value);
+  };
+  auto number=[&](QString key,unsigned& value,unsigned lo,unsigned hi) {
+    if (patch.contains(key)) {
+      const int v=patch.take(key).toInt(-1);
+      if (v<0 || unsigned(v)<lo || unsigned(v)>hi)
+        throw RequestError{"invalid_argument",QString("%1 requires an integer in [%2, %3]").arg(key).arg(lo).arg(hi)};
+      value=unsigned(v);
+    }
+    out[key]=int(value);
+  };
+  flag("inlet",cfg.inlet);
+  flag("outlet",cfg.outlet);
+  number("inlet_ppl",cfg.inletPpl,1,MeterSettings::maxPpl);
+  number("outlet_ppl",cfg.outletPpl,1,MeterSettings::maxPpl);
+  number("no_flow_s",cfg.seconds,1,MeterSettings::maxDelay);
+  number("rain_pump_l",cfg.rainLitres,0,MeterSettings::maxRain);
+  number("rain_timeout_s",cfg.rainTimeout,0,MeterSettings::maxTimeout);
+  number("usable_ml",cfg.usableMl,0,MeterSettings::maxUsableMl);
+  number("fill_ms_per_l",cfg.timing.fill,1,FlowTiming::maximum);
+  number("drain_ms_per_l",cfg.timing.drain,1,FlowTiming::maximum);
+  number("timeout_percent",cfg.timeoutFactor,TimeoutFactor::minimum,TimeoutFactor::maximum);
+  number("run_limit_l",cfg.runLimit,1,maxRunLitres);
+  number("backlight_percent",cfg.screen.brightness,1,100);
+  number("screen_minutes",cfg.screen.minutes,0,10);
+  number("rain_limit_minutes",cfg.protection.rainMinutes,1,ProtectionSettings::unlimitedMinutes);
+  number("off_flow_l",cfg.protection.offLitres,1,ProtectionSettings::maxLitres);
+  number("collect_area10",cfg.rain.collectArea10,1,RainPolicy::maxArea10);
+  number("water_area10",cfg.rain.waterArea10,1,RainPolicy::maxArea10);
+  number("rain_efficiency",cfg.rain.efficiency,0,RainPolicy::maxEfficiency);
+  number("rain_decay10",cfg.rain.decay10,0,RainPolicy::maxDepth10);
+  number("rain_cap10",cfg.rain.cap10,0,RainPolicy::maxDepth10);
+  flag("weekly_enabled",cfg.weekly.enabled);
+  flag("weekly_depth",cfg.weekly.depth);
+  number("weekly_target",cfg.weekly.target,1,7*maxRunLitres);
+  number("weekly_days",cfg.weekly.days,1,127);
+  number("weekly_minute",cfg.weekly.minute,0,1439);
+  flag("weekly_rain",cfg.weekly.rain);
+  flag("approve_timed_weekly",approved);
+  if (!patch.isEmpty()) throw RequestError{"invalid_argument","Unknown setting: "+patch.begin().key()};
+  return out;
+}
+}
+
+void NvmImage::seed(const QJsonObject& patch,double rainMm,qint64 utc) {
+  MeterSettings cfg;
+  bool approved=false;
+  settings(cfg,patch,approved);
+  if (TimeoutFactor::validated(cfg.timeoutFactor)!=cfg.timeoutFactor)
+    throw RequestError{"invalid_argument","timeout_percent must be a multiple of 5"};
+  const auto error=cfg.weekly.enabled ? cfg.weeklyError() :
+    cfg.weekly.invalid(cfg.rain.waterArea10,maxRunLitres);
+  if (error) throw RequestError{"invalid_argument",error};
+  if (approved!=cfg.timedWeekly())
+    throw RequestError{"invalid_argument","approve_timed_weekly must match enabled weekly watering without an outlet meter"};
+  if (rainMm>cfg.rain.cap10/10.0)
+    throw RequestError{"invalid_argument","Rain credit exceeds configured cap"};
+  meters.word=cfg.encode();
+  meters.screen=cfg.screen;
+  meters.timing=cfg.timing;
+  meters.usableMl=cfg.usableMl;
+  meters.timeoutFactor=cfg.timeoutFactor;
+  meters.protection=cfg.protection;
+  meters.runLimit=cfg.runLimit;
+  meters.weekly=cfg.weekly;
+  meters.timedWeeklyApproved=approved;
+  meters.rain.policy=cfg.rain;
+  meters.rain.creditNm=uint64_t(std::llround(rainMm*1000000));
+  meters.rain.utc=utc;
+}
+
+QJsonObject NvmImage::describe() const {
+  MeterSettings cfg;
+  cfg.decode(meters.word);
+  cfg.screen=meters.screen;
+  cfg.timing=meters.timing;
+  cfg.timing.resolve(meters.tank);
+  cfg.usableMl=meters.usableMl==UINT32_MAX ? unsigned(meters.tank.usableMl) : meters.usableMl;
+  cfg.timeoutFactor=meters.timeoutFactor;
+  cfg.protection=meters.protection;
+  cfg.runLimit=meters.runLimit;
+  cfg.weekly=meters.weekly;
+  cfg.rain=meters.rain.policy;
+  bool approved=meters.timedWeeklyApproved==1;
+  const auto& last=meters.last;
+  static const char* const outcomes[]={"none","claimed","done","rain","missed","interrupted","failed","estimated"};
+  static_assert(Occurrence::Estimated+1==sizeof(outcomes)/sizeof(*outcomes),"Check outcome names");
+  const auto outcome=last.outcome<=Occurrence::Estimated ? outcomes[last.outcome] : "unknown";
+  QJsonArray history;
+  for (unsigned i=0;i<alerts.count;++i) history.append(alertId(alerts.events[i].code));
+  return {{"settings",settings(cfg,{},approved)},{"rain_mm",meters.rain.creditNm/1000000.0},
+          {"rain_utc",qint64(meters.rain.utc)},{"alert_ids",history},
+          {"last",QJsonObject{{"day",int(last.day)},{"minute",int(last.minute)},
+            {"nominal_l",int(last.nominal)},{"deducted_l",int(last.deducted)},
+            {"delivered_ml",int(last.deliveredMl)},{"outcome",outcome}}}};
+}
+}

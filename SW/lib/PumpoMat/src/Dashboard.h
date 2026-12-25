@@ -1,0 +1,64 @@
+#pragma once
+#include "CalibrationRun.h"
+#include "Watering.h"
+#include "Weekly.h"
+#include <array>
+
+namespace pumpomat {
+enum class Page { Home, Test, Meters, Volume, Alerts, Calibration, Dose, Review, Job, Wizard, RainEdit, ClearRain, Weekly, Days, WeekValue, ConfirmTimed, FactoryReset, TestHome };
+namespace SetupRow {
+enum : unsigned {
+  Alerts, Weekly, ClearRain, Wizard,
+  Brightness, Timeout,
+  Efficiency, Decay, Cap,
+  CollectArea, WaterArea,
+  Usable, Limit, Delay, Rain, RainLimit,
+  Inlet, Outlet, InletPpl, OutletPpl, Fill, Drain,
+  Factor, MaxFill, MaxDrain,
+  OffFlow,
+  Save, FactoryReset, Count
+};
+inline bool timing(unsigned row) { return row==Fill || row==Drain; }
+inline bool groupStart(unsigned row) {
+  return row==Brightness || row==Efficiency || row==CollectArea || row==Usable ||
+         row==Inlet || row==Factor || row==OffFlow || row==Save;
+}
+}
+namespace WeekRow {
+enum : unsigned { Enable, Units, Target, Days, Time, Rain, Save, Count };
+}
+struct Navigation {
+  Page page=Page::Home, confirmFrom=Page::Meters;
+  bool testing() const { return page==Page::Test || page==Page::TestHome; }
+  MeterSettings draft;
+  CalibrationRun run;
+  unsigned row=0, dose=10, weekRow=0, day=0;
+  bool weeklyPage() const { return page==Page::Weekly || page==Page::Days || page==Page::WeekValue || page==Page::ConfirmTimed; }
+  bool editWeek(unsigned edges,unsigned step);
+  bool saveFailed=false;
+};
+
+class Dashboard {
+ public:
+  explicit Dashboard(Display& display) : d(display) {}
+  void render(const Navigation&,const Controls&,const Watering&,unsigned pressed,bool led,
+              uint32_t now,const Schedule&);
+ private:
+  Display& d;
+  // Compare small display fields, without padding bytes or redraws for every pulse.
+  using View = std::array<int,59>;
+  View previous{};
+  uint32_t lastRefresh=0,lastHome=0;
+  bool initialized=false;
+  uint64_t in=0,out=0, inMl=0,outMl=0;
+  bool lit=false;
+  void scheduleLine(char* line,int y,uint16_t color);
+  void home(const Controls&,const Watering&,bool testing,unsigned pressed,const Schedule&,uint32_t now,bool full);
+  void weeklyPanel(const Navigation&,unsigned pressed);
+  void delivery(const Watering&,const MeterSettings&);
+  void wizard(const Navigation&,const Controls&,unsigned pressed);
+  void watering(const Navigation&,const Controls&,const Watering&,unsigned pressed);
+  void text(int x,int y,const char* value,uint16_t color,uint16_t background=0);
+  void keys(const char*,const char*,const char*,unsigned pressed);
+};
+}

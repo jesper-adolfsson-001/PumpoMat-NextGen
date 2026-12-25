@@ -1,0 +1,338 @@
+#include "PumpoMat.h"
+#include <cstdio>
+#include <cstdlib>
+#include <map>
+#include <string>
+#include <vector>
+
+using namespace pumpomat;
+
+#define CHECK(expr) do { if (!(expr)) { \
+  std::fprintf(stderr, "Line %d failed: %s\n", __LINE__, #expr); \
+  std::exit(1); \
+} } while (false)
+
+struct TestBoard : Hal, Display {
+  struct Edge { Output output; bool high; uint64_t us; };
+  std::vector<Edge> edges;
+  std::map<Input, bool> levels;
+  std::map<Output, bool> outputs;
+  std::map<Meter, int16_t> pulses;
+  std::string serial, text;
+  uint64_t us = 0;
+  bool buffer = false;
+  int frames = 0;
+  void begin() override { CHECK(us == 0); }
+  Display& display() override { return *this; }
+  uint32_t millis() override { return static_cast<uint32_t>(us / 1000); }
+  void delayMs(uint32_t ms) override { us += ms * 1000ULL; }
+  void delayUs(uint32_t amount) override { us += amount; }
+  bool read(Input pin) override { return !levels.count(pin) || levels.at(pin); }
+  void write(Output pin, bool high) override {
+    outputs[pin] = high;
+    edges.push_back({pin, high, us});
+  }
+  int16_t count(Meter meter) override { return pulses[meter]; }
+  void startBacklight(int percent) override { CHECK(percent == 50); }
+  void log(const char* message) override { serial += message; }
+  bool buffered() const override { return buffer; }
+  void present(int, int, int w, int h) override { if (w == 160 && h == 128) ++frames; }
+  void print(const char* message) override { text += message; }
+  void fillScreen(uint16_t) override {}
+  void drawPixel(int, int, uint16_t) override {}
+  void drawFastVLine(int, int, int, uint16_t) override {}
+  void drawFastHLine(int, int, int, uint16_t) override {}
+  void drawLine(int, int, int, int, uint16_t) override {}
+  void fillRect(int, int, int, int, uint16_t) override {}
+  void drawRoundRect(int, int, int, int, int, uint16_t) override {}
+  void fillRoundRect(int, int, int, int, int, uint16_t) override {}
+  void fillTriangle(int, int, int, int, int, int, uint16_t) override {}
+  void fillCircle(int, int, int, uint16_t) override {}
+  void introFont(bool) override {}
+  void setTextColor(uint16_t, uint16_t) override {}
+  void setCursor(int, int) override {}
+};
+
+struct Fixture {
+  TestBoard board;
+  Application app{board};
+  void loops(int n) { while (n-- > 0) app.loop(); }
+  void key(Input pin, bool pressed) {
+    board.levels[pin] = !pressed;
+    loops(21);
+  }
+  void click(Input pin) { key(pin, true); key(pin, false); }
+};
+
+void alertIds() {
+  const Alert codes[]={Alert::Inlet,Alert::StillFull,Alert::LowStop,Alert::TestExpired,
+    Alert::InletOff,Alert::OutletOff,Alert::Clock,Alert::Skipped,Alert::Overflow,
+    Alert::Supply,Alert::Floats,Alert::Outlet,Alert::Timeout,Alert::Save,Alert::Start,
+    Alert::JobTimeout,Alert::Calibration,Alert::StopFlow,Alert::Refill,Alert::FillTimeout,
+    Alert::DrainTimeout,Alert::FillVolume,Alert::DrainVolume,Alert::RainLimit};
+  Network n;
+  for (unsigned i=0;i<24;++i) {
+    char id[8];
+    snprintf(id,sizeof(id),"%c%02u",i<9 ? 'W':'E',i<9 ? i+1 : i-8);
+    const AlertEntry e{codes[i],0,true,0};
+    CHECK(std::string(alertId(e.code))==id && *e.text());
+    CHECK(e.severity()==(i<9 ? Severity::Warning : Severity::Error));
+    n.activeAlerts|=1u<<unsigned(e.code);
+  }
+  n.latestAlert=unsigned(Alert::RainLimit);
+  char json[1280];
+  n.status(json,sizeof(json));
+  const std::string status=json;
+  CHECK(status.find("W07 W08 W09 E01")!=std::string::npos);
+  CHECK(status.find("E14 E15")!=std::string::npos && status.back()=='}');
+}
+
+void alertStorage() {
+  struct Store : TestBoard {
+    AlertSnapshot stored;
+    unsigned writes=0;
+    bool writable=true;
+    void loadAlerts(AlertSnapshot& data) override { data=stored; }
+    bool saveAlerts(const AlertSnapshot& data) override {
+      ++writes;
+      if (!writable) return false;
+      stored=data;
+      return true;
+    }
+  } board;
+  AlertLog log;
+  log.record(Alert::Inlet,0);
+  log.checkpoint(board,4999);
+  CHECK(!board.writes);
+  log.checkpoint(board,5000);
+  CHECK(board.writes==1);
+  for (unsigned i=0;i<100;++i) {
+    log.setTime(1736139600+i);
+    log.record(Alert::Supply,6000+i*1000);
+    log.checkpoint(board,6000+i*1000);
+  }
+  CHECK(board.writes==1);
+  log.checkpoint(board,904999);
+  CHECK(board.writes==1);
+  log.checkpoint(board,905000);
+  CHECK(board.writes==2 && board.stored.count==16);
+  log.checkpoint(board,1905000);
+  CHECK(board.writes==2);
+  AlertLog restored;
+  restored.restore(board);
+  CHECK(restored.size()==16 && restored.at(0).local==1736139699 && restored.at(15).local==1736139684);
+  char line[40];
+  restored.at(0).formatTime(line,sizeof(line));
+  CHECK(std::string(line)=="2025-01-06 05:01:39");
+  board.writable=false;
+  restored.observe(Alert::Outlet,true,100);
+  restored.checkpoint(board,5100);
+  CHECK(board.writes==3 && restored.failed());
+  restored.checkpoint(board,905099);
+  CHECK(board.writes==3);
+  board.writable=true;
+  restored.checkpoint(board,905100);
+  CHECK(!restored.failed() && board.writes==4);
+  AlertLog afterReset;
+  afterReset.restore(board);
+  CHECK(afterReset.at(0).code==Alert::Outlet && !afterReset.at(0).canAck() && !afterReset.activeMask());
+  board.stored.count=17;
+  AlertLog bad;
+  bad.restore(board);
+  CHECK(!bad.size());
+
+  Controls c(board);
+  c.field=c.low=c.high=true;
+  c.flow.inlet.missing=true;
+  c.alerts.observe(Alert::Inlet,true,0);
+  c.acknowledge(Alert::Inlet);
+  c.alerts.observe(Alert::Inlet,true,1);
+  CHECK(!c.alerts.active(Alert::Inlet) && c.flow.inlet.missing && c.severity()==Severity::Normal);
+  c.alerts.observe(Alert::Inlet,false,2);
+  c.alerts.observe(Alert::Inlet,true,3);
+  CHECK(c.alerts.size()==2 && c.severity()==Severity::Warning);
+  c.storageWarning=true;
+  CHECK(c.severity()==Severity::Error);
+  c.storageWarning=false;
+  c.fillTimeout=c.drainVolumeTrip=true;
+  c.alerts.observe(Alert::FillTimeout,true,0);
+  c.alerts.observe(Alert::DrainVolume,true,0);
+  c.acknowledge(Alert::FillTimeout);
+  CHECK(!c.fillTimeout && c.tripped() && c.primaryTrip()==Alert::DrainVolume);
+  CHECK(c.alerts.at(0).canAck() && !c.alerts.at(1).canAck());
+  c.acknowledge(Alert::DrainVolume);
+  CHECK(!c.tripped() && !c.active());
+}
+
+void controls() {
+  Fixture f;
+  auto& b = f.board;
+  f.app.setup();
+  CHECK(b.millis() == 0 && b.frames == 1 && b.outputs[Output::Led]);
+  f.click(Input::PumpKey); // Test
+  f.loops(8);
+  CHECK(b.text.find("Pump BLOCKED")!=std::string::npos);
+  CHECK(b.text.find("Pump REARM") == std::string::npos);
+  f.loops(1);
+  CHECK(b.text.find("Pump REARM") != std::string::npos);
+  f.click(Input::ValveKey); // Back home
+  f.click(Input::PumpKey); // Enter Test
+  f.click(Input::PumpKey);
+  CHECK(!b.outputs[Output::Pump]);
+  b.edges.clear();
+  b.levels[Input::RearmKey] = false;
+  f.loops(20);
+  CHECK(b.edges.empty());
+  f.loops(1);
+  CHECK(b.edges.size() == 4);
+  for (int i : {0, 2}) {
+    auto& rise = b.edges[i];
+    auto& fall = b.edges[i+1];
+    CHECK(rise.output == (i == 0 ? Output::PumpRearm : Output::ValveRearm));
+    CHECK(fall.output == rise.output && rise.high && !fall.high);
+    CHECK(fall.us - rise.us == 2000);
+  }
+  f.key(Input::RearmKey, false);
+  f.click(Input::PumpKey);
+  f.click(Input::ValveKey);
+  CHECK(b.outputs[Output::Pump] && b.outputs[Output::Valve]);
+  b.levels[Input::LowOk] = false;
+  f.loops(1);
+  CHECK(!b.outputs[Output::Pump] && b.outputs[Output::Valve]);
+  b.levels[Input::LowOk] = true;
+  f.loops(51);
+  f.click(Input::PumpKey);
+  CHECK(!b.outputs[Output::Pump]);
+  b.levels[Input::HighOk] = false;
+  f.loops(1);
+  CHECK(!b.outputs[Output::Valve]);
+  b.levels[Input::HighOk] = true;
+  f.loops(51);
+  f.click(Input::RearmKey);
+  f.click(Input::PumpKey);
+  f.click(Input::ValveKey);
+  CHECK(b.outputs[Output::Pump] && b.outputs[Output::Valve]);
+  b.levels[Input::FieldOk] = false;
+  f.loops(1);
+  CHECK(!b.outputs[Output::Pump] && !b.outputs[Output::Valve]);
+  CHECK(b.serial.find("24 V LOW/OFF, tank level unknown") != std::string::npos);
+}
+
+void startupAndCounters() {
+  Fixture f;
+  auto& b = f.board;
+  b.buffer = true;
+  b.levels[Input::RearmKey] = false;
+  b.pulses[Meter::Inlet] = 29999;
+  f.app.setup();
+  CHECK(b.millis() == 4026 && b.frames == 123);
+  CHECK(b.text.find("Sprinkl") != std::string::npos);
+  CHECK(b.text.find("Nxt: --")!=std::string::npos);
+  CHECK(b.text.find("REARM")==std::string::npos && b.text.find("24 V")==std::string::npos);
+  f.loops(51);
+  f.click(Input::PumpKey); // Test shows accumulated pulses.
+  b.text.clear();
+  b.pulses[Meter::Inlet] = 2;
+  b.pulses[Meter::Outlet] = 7;
+  f.loops(107);
+  CHECK(b.text.find("FLOW") == std::string::npos);
+  f.loops(1);
+  CHECK(b.text.find("FLOW IN  30002") != std::string::npos);
+  CHECK(b.text.find("FLOW OUT 7") != std::string::npos);
+  // The initial 29,999 pulses exceed the off-flow threshold. Only the warning
+  // LED may toggle. The held rearm key must never cause an output pulse.
+  CHECK(b.edges.size()==2 && b.edges.front().high && !b.edges.back().high);
+  for (const auto& edge:b.edges) CHECK(edge.output==Output::Led);
+  const auto warning=b.serial.find("Warning: inlet flow with valve off");
+  CHECK(warning!=std::string::npos && warning==b.serial.rfind("Warning: inlet flow with valve off"));
+  f.loops(800);
+  CHECK(!b.outputs[Output::Led]);
+}
+
+void timeoutSettings() {
+  MeterSettings cfg;
+  CHECK(cfg.maxOnMs(cfg.timing.fill)==0);
+  cfg.usableMl=240000;
+  CHECK(cfg.maxOnMs(cfg.timing.fill)==720000 && cfg.maxOnMs(cfg.timing.drain)==432000);
+  cfg.usableMl=240001;
+  CHECK(cfg.maxOnMs(cfg.timing.drain)==432002);
+  cfg.usableMl=MeterSettings::maxUsableMl;
+  cfg.timeoutFactor=200;
+  CHECK(cfg.maxOnMs(FlowTiming::maximum)==199999800000ULL);
+  CHECK(TimeoutFactor::validated(109)==150 && TimeoutFactor::validated(151)==150 &&
+        TimeoutFactor::validated(205)==150);
+  Fixture f;
+  f.app.setup();
+  f.click(Input::RearmKey);
+  for (unsigned i=0;i<SetupRow::Factor;++i) f.click(Input::RearmKey);
+  f.click(Input::PumpKey);
+  CHECK(f.board.text.find("Max fillNot set")!=std::string::npos);
+  for (int i=0;i<12;++i) f.click(Input::ValveKey);
+  CHECK(f.board.text.find("110%")!=std::string::npos && f.board.text.find("105%")==std::string::npos);
+  for (int i=0;i<21;++i) f.click(Input::PumpKey);
+  CHECK(f.board.text.find("200%")!=std::string::npos && f.board.text.find("205%")==std::string::npos);
+}
+
+void settingsRows() {
+  Fixture f;
+  auto& text=f.board.text;
+  f.app.setup();
+  text.clear();
+  f.click(Input::RearmKey);
+  CHECK(text.find("AlertsWeekly watering")!=std::string::npos);
+  CHECK(text.find("Clear rain meter0 LCalib. FlowMet./Timing")!=std::string::npos);
+  CHECK(text.find("Backlight50%Screen timeout5 minRain efficiency100%")!=std::string::npos);
+  CHECK(text.find("Rain decay")==std::string::npos);
+  for (unsigned i=0;i<SetupRow::Timeout;++i) f.click(Input::RearmKey);
+  text.clear();
+  f.click(Input::RearmKey); // Seventh row moves up to reveal the next setting.
+  CHECK(text.find("Weekly watering")!=std::string::npos && text.find("Alerts")==std::string::npos);
+  CHECK(text.find("Rain efficiency100%Rain decay0.5 mm/day")!=std::string::npos);
+  for (unsigned i=SetupRow::Efficiency;i<SetupRow::Save;++i) f.click(Input::RearmKey);
+  CHECK(text.find("Rain cap10.0 mmCollect area30 m2Water area140 m2")!=std::string::npos);
+  CHECK(text.find("Max/run1000 LNo flow delay5 sRain pump-outOFFRain pump limit30 min")!=std::string::npos);
+  CHECK(text.find("Inlet meterONOutlet meterONInlet pulses/L660Outlet pulses/L450")!=std::string::npos);
+  CHECK(text.find("Fill s/L2.000Drain s/L1.200Timeout factor150%")!=std::string::npos);
+  text.clear();
+  f.click(Input::PumpKey); // TestBoard rejects saves.
+  CHECK(text.find("Max fill timeNot setMax drain timeNot setOff flow alert5 L")!=std::string::npos);
+  CHECK(text.find("Save settingsFAILEDFactory Reset")!=std::string::npos);
+  text.clear();
+  f.click(Input::RearmKey);
+  CHECK(text.find("Factory Reset")!=std::string::npos);
+  text.clear();
+  f.click(Input::RearmKey); // Wrap to Alerts.
+  CHECK(text.find("AlertsWeekly watering")!=std::string::npos);
+  CHECK(text.find("Diagnostics")==std::string::npos);
+  CHECK(text.find("Inlet pulses/L")==std::string::npos);
+}
+
+void doseDisplay() {
+  Fixture f;
+  f.app.setup();
+  f.loops(60);
+  for (auto key:{Input::ValveKey,Input::RearmKey,Input::PumpKey}) {
+    f.board.text.clear();
+    f.click(key);
+    CHECK(f.board.text.find("10 L / 0.07 mm")!=std::string::npos);
+  }
+  CHECK(f.board.text.find("Left 10 L / 0.07 mm")!=std::string::npos);
+  f.click(Input::ValveKey);
+  f.board.pulses[Meter::Outlet]=4500;
+  f.loops(1100);
+  CHECK(!f.board.outputs[Output::Pump]);
+  f.board.text.clear();
+  f.click(Input::ValveKey);
+  CHECK(f.board.text.find("WATER NOW")!=std::string::npos);
+}
+
+int main() {
+  alertIds();
+  alertStorage();
+  doseDisplay();
+  timeoutSettings();
+  settingsRows();
+  controls();
+  startupAndCounters();
+  return 0;
+}

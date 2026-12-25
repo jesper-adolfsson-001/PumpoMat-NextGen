@@ -1,0 +1,7 @@
+{"id":1,"version":1,"cmd":"reset","args":{"initialL":150,"rainLpm":0}}
+{"id":2,"cmd":"boot"}
+{"id":3,"cmd":"advance","args":{"us":100000}}
+{"id":4,"cmd":"water","args":{"litres":2}}
+{"id":5,"cmd":"advance","args":{"us":1000000}}
+{"id":6,"cmd":"advance","args":{"us":4000000}}
+{"id":7,"cmd":"quit"}

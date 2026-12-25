@@ -1,0 +1,1 @@
+(sym_lib_table (version 7) (lib (name "WiringModules") (type "KiCad") (uri "${KIPRJMOD}/WiringModules.kicad_sym") (options "") (descr "Logical module connections; not physical header numbering")))

@@ -1,0 +1,1058 @@
+#include "Window.h"
+#include <QApplication>
+#include <QSettings>
+#include <QTemporaryDir>
+#include <QFile>
+#include <QFileDialog>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QFontDatabase>
+#include <QTest>
+#include <QCheckBox>
+#include <QDoubleSpinBox>
+#include <QDialog>
+#include <QDialogButtonBox>
+#include <QTabWidget>
+#include <QLabel>
+#include <QLineEdit>
+#include <QPushButton>
+#include <QPlainTextEdit>
+#include <QSpinBox>
+#include <QComboBox>
+#include <cstdio>
+#include <cstdlib>
+
+using namespace sil;
+#define CHECK(expr) do { if (!(expr)) { \
+  std::fprintf(stderr, "Line %d failed: %s\n", __LINE__, #expr); \
+  std::exit(1); \
+} } while (false)
+
+int main(int argc, char** argv) {
+  QApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
+  QApplication app(argc, argv);
+  for (auto file : {"segoeui.ttf","segoeuib.ttf","seguisb.ttf","consola.ttf"}) {
+    QFontDatabase::addApplicationFont(qEnvironmentVariable("WINDIR")+"/Fonts/"+file);
+  }
+  Panel display;
+  display.fillScreen(0x07e0);
+  display.present(2,3,4,5);
+  CHECK(display.pixels.pixelColor(2,3) == QColor(Qt::green));
+  CHECK(display.pixels.pixelColor(5,7) == QColor(Qt::green));
+  CHECK(display.pixels.pixelColor(6,7) == QColor(Qt::black));
+  CHECK(display.pixels.pixelColor(2,8) == QColor(Qt::black));
+
+  {
+    Panel lcd;
+    Runtime r(&lcd);
+    MeterRecord record;
+    record.tank.usableMl=240000;
+    r.configureMeters(record);
+    auto checkFloats=[&](bool bottom,bool top) {
+      CHECK((lcd.pixels.pixelColor(5,68)==QColor(Qt::green))==bottom);
+      CHECK((lcd.pixels.pixelColor(5,34)==QColor(Qt::green))==top);
+    };
+    r.setInput(Input::LowOk,false);
+    r.advance(5100000);
+    checkFloats(false,false);
+    const auto header=lcd.pixels.pixelColor(75,14);
+    CHECK(lcd.pixels.pixelColor(65,14).blue()==255 && lcd.pixels.pixelColor(65,14).red()<80);
+    CHECK(lcd.pixels.pixelColor(58,14).green()>200);
+    for (int y=15;y<20;++y)
+      for (int x=57;x<=69;++x) CHECK(lcd.pixels.pixelColor(x,y)==header);
+    CHECK(r.network().tankPercent==0 && lcd.pixels.save("sprinkl-low.png"));
+    r.setInput(Input::LowOk,true);
+    for (int i=0;i<4;++i) {
+      r.pulse(Meter::Inlet,25740);
+      r.advance(100000);
+    }
+    r.advance(2600000);
+    CHECK(r.network().tankPercent==65);
+    checkFloats(true,false);
+    CHECK(lcd.pixels.save("sprinkl-partial.png"));
+    auto water=lcd.pixels.copy(15,43,48,6);
+    r.advance(150000);
+    CHECK(lcd.pixels.copy(15,43,48,6)!=water);
+    const auto idleTap=lcd.pixels.copy(69,27,17,17);
+    const auto idlePump=lcd.pixels.copy(69,44,17,15);
+    r.pulse(Meter::Inlet,165);
+    r.pulse(Meter::Outlet,180);
+    r.advance(430000);
+    CHECK(lcd.pixels.save("sprinkl-flow.png"));
+    const auto flowingTap=lcd.pixels.copy(69,27,17,17);
+    const auto flowingPump=lcd.pixels.copy(69,44,17,15);
+    CHECK(flowingTap!=idleTap && flowingPump!=idlePump);
+    r.advance(150000);
+    CHECK(flowingTap!=lcd.pixels.copy(69,27,17,17));
+    CHECK(flowingPump!=lcd.pixels.copy(69,44,17,15));
+    r.advance(2500000);
+    CHECK(idleTap==lcd.pixels.copy(69,27,17,17));
+    CHECK(idlePump==lcd.pixels.copy(69,44,17,15));
+    r.setInput(Input::HighOk,false);
+    r.advance(800000);
+    CHECK(r.network().tankPercent==100 && r.network().rainCreditMl>20000);
+    checkFloats(true,true);
+    for (int x : {15,63}) {
+      CHECK(lcd.pixels.pixelColor(x,33)==QColor(Qt::black));
+      CHECK(lcd.pixels.pixelColor(x,34).blue()==255);
+      CHECK(lcd.pixels.pixelColor(x,68).blue()>100);
+      CHECK(lcd.pixels.pixelColor(x,69)==QColor(Qt::black));
+    }
+    CHECK(lcd.pixels.save("sprinkl-full.png"));
+    r.setInput(Input::RearmKey,false);
+    r.advance(25000);
+    r.setInput(Input::RearmKey,true);
+    r.advance(25000);
+    CHECK(lcd.pixels.save("rain-details.png"));
+  }
+
+  {
+    Panel lcd;
+    Runtime r(&lcd);
+    pumpomat::MeterSettings config;
+    config.rainLitres=1;
+    r.configureMeters(config.encode());
+    r.advance(5000000);
+    r.setInput(Input::HighOk,false);
+    r.advance(600000);
+    CHECK(r.network().draining && lcd.labels[1]=="STOP");
+    r.pulse(Meter::Outlet,450);
+    r.advance(200000);
+    CHECK(r.network().stillFull && lcd.pixels.pixelColor(141,17)==QColor(Qt::yellow));
+    CHECK(lcd.pixels.save("sprinkl-warning.png"));
+  }
+
+  {
+    Panel lcd;
+    Runtime r(&lcd);
+    MeterRecord record;
+    record.rain.creditNm=10000000;
+    r.configureMeters(record);
+    r.advance(4200000);
+    CHECK(lcd.pixels.save("sprinkl-rain-cap.png"));
+    CHECK(lcd.pixels.pixelColor(20,67).blue()>100);
+    r.setInput(Input::FieldOk,false);
+    r.advance(200000);
+    CHECK(lcd.pixels.pixelColor(20,67)==QColor(Qt::black));
+    CHECK(lcd.pixels.pixelColor(77,60)==QColor(Qt::black));
+    CHECK(lcd.pixels.pixelColor(77,63)==QColor(Qt::white));
+    CHECK(lcd.pixels.pixelColor(77,70)!=QColor(Qt::black));
+    // Both letters of "mm" must fit beside the tank on the same row.
+    CHECK(lcd.pixels.copy(147,64,6,8)==lcd.pixels.copy(153,64,6,8));
+    CHECK(lcd.pixels.copy(153,64,6,8)!=lcd.pixels.copy(153,73,6,8));
+  }
+
+  {
+    Panel lcd;
+    Runtime r(&lcd);
+    MeterRecord rec;
+    unsigned saves=0;
+    r.configureMeters(rec,[&](const MeterRecord& record){ rec=record; ++saves; return true; });
+    r.advance(4200000);
+    auto key=[&](Input button){
+      r.setInput(button,false);
+      r.advance(25000);
+      r.setInput(button,true);
+      r.advance(25000);
+    };
+    auto next=[&](unsigned n){while(n--) key(Input::RearmKey);};
+    auto edit=[&]{key(Input::PumpKey);};
+    auto back=[&]{key(Input::ValveKey);};
+    next(1);
+    next(pumpomat::SetupRow::Limit);
+    CHECK(lcd.pixels.save("setup-limit.png"));
+    edit();
+    CHECK(lcd.pixels.save("run-limit.png"));
+    back(); // Lower the shared cap by one litre.
+    next(1);
+    next(pumpomat::SetupRow::Count-pumpomat::SetupRow::Limit+pumpomat::SetupRow::Weekly);
+    edit(); edit(); // Open and enable
+    CHECK(lcd.pixels.save("weekly.png"));
+    next(3); edit();
+    CHECK(lcd.pixels.save("weekly-days.png"));
+    edit(); back(); // Remove Monday, 1050 L > 999 L
+    next(3);
+    CHECK(lcd.labels[2].isEmpty() && lcd.pixels.save("weekly-limit.png"));
+    edit();
+    CHECK(!saves);
+    back();
+    next(pumpomat::SetupRow::Save-pumpomat::SetupRow::Weekly);
+    edit();
+    CHECK(!saves && lcd.labels[2].isEmpty());
+    next(4); edit(); edit(); back(); // Restore Monday
+    next(3); edit();
+    CHECK(saves==1 && rec.weekly.enabled && rec.weekly.days==21);
+    CHECK(rec.runLimit==999 && r.network().runLimit==999);
+    CHECK(r.network().post("/api/water/1000",true)==400);
+    r.network().stockholm=false;
+    r.network().utc=1736139540;
+    r.advance(150000);
+    CHECK(lcd.pixels.save("weekly-home.png"));
+    r.network().utc+=60;
+    r.advance(50000);
+    CHECK(r.network().manualBusy && lcd.labels[1]=="STOP");
+    key(Input::ValveKey); // Water reopens the running weekly job.
+    CHECK(lcd.labels[0]=="Home" && lcd.pixels.save("weekly-job.png"));
+    next(1);
+    CHECK(!r.output(Output::Pump));
+  }
+
+  {
+    Panel lcd;
+    Runtime r(&lcd);
+    MeterRecord saved;
+    saved.weekly.enabled=1;
+    saved.last.day=20092;
+    saved.last.minute=300;
+    saved.last.outcome=pumpomat::Occurrence::Done;
+    saved.last.area10=1400;
+    saved.last.deliveredMl=694000;
+    r.configureMeters(saved,[&](const MeterRecord& record){ saved=record; return true; });
+    r.advance(4200000);
+    r.network().utc=1736139500;
+    r.network().stockholm=false;
+    r.advance(200000);
+    CHECK(lcd.pixels.save("schedule-depth.png"));
+    auto tap=[&](Input key) {
+      r.setInput(key,false); r.advance(25000);
+      r.setInput(key,true); r.advance(25000);
+    };
+    auto next=[&](unsigned n){while(n--) tap(Input::RearmKey);};
+    auto edit=[&]{tap(Input::PumpKey);};
+    next(1);
+    next(pumpomat::SetupRow::Brightness);
+    edit(); edit();
+    CHECK(lcd.pixels.save("backlight.png") && r.backlight().highTicks==2007);
+    next(2);
+    CHECK(lcd.pixels.save("screen-timeout.png"));
+    for (int i=0;i<5;++i) edit();
+    CHECK(lcd.labels[2]=="Never");
+    edit(); // Never
+    edit(); // 1 minute
+    next(pumpomat::SetupRow::Save-pumpomat::SetupRow::Timeout);
+    edit();
+    CHECK(saved.screen.brightness==51 && saved.screen.minutes==1);
+    r.resetMcu();
+    r.advance(4200000);
+    CHECK(r.backlight().highTicks==2007);
+    r.advance(60100000);
+    CHECK(r.backlight().highTicks==4096);
+    edit();
+    CHECK(r.backlight().highTicks==2007 && lcd.labels[0]=="Water");
+  }
+
+  {
+    QTemporaryDir config;
+    CHECK(config.isValid());
+    Window faults(config.path());
+    faults.show();
+    auto button=[&](const char* name){return faults.findChild<QPushButton*>(name);};
+    button("play")->click();
+    button("waterMode")->click();
+    auto panel=faults.findChild<QWidget*>("faultPanel");
+    CHECK(panel && panel->isVisible() && !panel->isWindow());
+    panel->findChild<QComboBox*>("highFault")->setCurrentIndex(2);
+    panel->findChild<QComboBox*>("lowFault")->setCurrentIndex(1);
+    panel->findChild<QComboBox*>("valveFault")->setCurrentIndex(1);
+    panel->findChild<QComboBox*>("pumpFault")->setCurrentIndex(2);
+    panel->findChild<QSpinBox*>("inPercent")->setValue(70);
+    panel->findChild<QSpinBox*>("outPercent")->setValue(200);
+    QApplication::processEvents();
+    CHECK(faults.findChild<QWidget*>("inputsPanel")->grab().save("sensor-faults.png"));
+    const auto& board=faults.runtime().board();
+    CHECK(!board.circuit(Channel::Pump).contact && board.circuit(Channel::Valve).contact);
+    CHECK(board.faults().percent[0]==70 && board.faults().percent[1]==200);
+    CHECK(board.circuit(Channel::Pump).engaged && board.circuit(Channel::Valve).engaged);
+    CHECK(button("clearFaults")->text().contains("6"));
+    button("clearFaults")->click();
+    CHECK(board.circuit(Channel::Pump).contact && board.faults().floats[1]==FloatFault::Normal);
+    CHECK(board.faults().percent[0]==100 && board.faults().percent[1]==100);
+    CHECK(!board.circuit(Channel::Pump).engaged && !board.circuit(Channel::Valve).engaged);
+    CHECK(!button("clearFaults")->isEnabled());
+  }
+
+  {
+    Panel lcd;
+    Runtime r(&lcd);
+    MeterRecord rec;
+    pumpomat::MeterSettings cfg;
+    cfg.outlet=false;
+    rec.word=cfg.encode();
+    rec.usableMl=240000;
+    rec.timing={2000,1200};
+    r.configureMeters(rec,[&](const MeterRecord& saved){rec=saved;return true;});
+    r.advance(4200000);
+    auto key=[&](Input button){
+      r.setInput(button,false);
+      r.advance(25000);
+      r.setInput(button,true);
+      r.advance(25000);
+    };
+    auto next=[&](unsigned n){while(n--) key(Input::RearmKey);};
+    next(1+pumpomat::SetupRow::Weekly);
+    key(Input::PumpKey);
+    key(Input::PumpKey);
+    next(pumpomat::WeekRow::Save);
+    key(Input::PumpKey);
+    CHECK(lcd.labels[1]=="Enable" && lcd.pixels.save("timed-weekly.png"));
+    key(Input::ValveKey);
+    CHECK(!rec.weekly.enabled && !rec.timedWeeklyApproved);
+    key(Input::PumpKey);
+    next(1);
+    CHECK(rec.weekly.enabled && rec.timedWeeklyApproved && r.network().weeklyEnabled);
+  }
+  {
+    Panel lcd;
+    Runtime r(&lcd);
+    MeterRecord rec;
+    r.configureMeters(rec,[&](const MeterRecord& saved){rec=saved;return true;});
+    r.advance(4200000);
+    auto key=[&](Input button){
+      r.setInput(button,false); r.advance(25000);
+      r.setInput(button,true); r.advance(25000);
+    };
+    const auto next=Input::RearmKey,edit=Input::PumpKey,less=Input::ValveKey;
+    for (unsigned i=0;i<=pumpomat::SetupRow::RainLimit;++i) key(next);
+    key(edit);
+    CHECK(lcd.pixels.save("rain-limit.png"));
+    for (unsigned i=0;i<92;++i) key(edit);
+    key(next);
+    for (unsigned i=pumpomat::SetupRow::RainLimit;i<pumpomat::SetupRow::OffFlow;++i) key(next);
+    CHECK(lcd.pixels.save("protection-settings.png"));
+    key(edit);
+    for (unsigned i=0;i<6;++i) key(less);
+    CHECK(lcd.pixels.save("off-flow.png"));
+    key(next);
+    key(next);
+    key(edit);
+    CHECK(rec.protection.rainMinutes==121 && rec.protection.offLitres==1);
+    r.resetMcu();
+    r.advance(4200000);
+    r.network().utc=1736139600;
+    r.pulse(Meter::Inlet,660);
+    r.advance(100000);
+    CHECK(r.network().inletOffFlow);
+    key(next);
+    key(edit);
+    CHECK(lcd.labels[1]=="Clear" && lcd.labels[2].isEmpty() && lcd.pixels.save("off-flow-alert.png"));
+    key(next);
+    CHECK(!r.network().inletOffFlow && !r.alerts().at(0).active && r.alerts().size()==1);
+    r.pulse(Meter::Inlet,659);
+    r.advance(25000);
+    CHECK(!r.network().inletOffFlow);
+    r.pulse(Meter::Inlet,1);
+    r.advance(25000);
+    CHECK(r.network().inletOffFlow && r.alerts().size()==2);
+    key(less); // Setup
+    key(less); // Home
+    key(edit); // Test
+    key(next); // Rearm
+    key(edit); // Pump without outlet pulses
+    r.advance(5500000);
+    CHECK(r.network().outletTrip && r.alerts().size()==3);
+    key(less); // Leave Test without acknowledging
+    key(next); // Setup
+    key(edit); // Alerts, newest first
+    const auto middle=Input::RearmKey, forward=Input::PumpKey;
+    CHECK(lcd.labels[1]=="Ack" && lcd.labels[2]=="Next");
+    key(forward);
+    CHECK(lcd.labels[1]=="Clear" && lcd.labels[2]=="Next");
+    key(forward);
+    CHECK(lcd.labels[1]=="Previous" && lcd.labels[2]=="Next");
+    CHECK(lcd.pixels.save("alert-navigation.png"));
+    key(middle);
+    CHECK(lcd.labels[1]=="Clear");
+    key(forward);
+    key(forward); // Wrap from oldest to newest
+    CHECK(lcd.labels[1]=="Ack" && r.network().outletTrip && r.network().inletOffFlow);
+    key(middle); // Ack just the newest trip
+    CHECK(!r.network().outletTrip && r.network().inletOffFlow && lcd.labels[1]=="Previous");
+    key(middle); // Wrap from newest to oldest
+    CHECK(lcd.labels[1]=="Previous");
+    key(middle);
+    CHECK(lcd.labels[1]=="Clear" && r.network().inletOffFlow);
+  }
+  {
+    QTemporaryDir history;
+    CHECK(history.isValid());
+    {
+      Window first(history.path());
+      first.findChild<QPushButton*>("play")->click();
+      auto& sim=first.runtime();
+      first.findChild<QPushButton*>("loop")->click();
+      first.findChild<QSpinBox*>("pulses1")->setValue(2250);
+      first.findChild<QPushButton*>("send1")->click();
+      first.findChild<QPushButton*>("loop")->click();
+      CHECK(sim.alerts().active(pumpomat::Alert::OutletOff));
+    }
+    Window reopened(history.path());
+    reopened.findChild<QPushButton*>("play")->click();
+    auto& sim=reopened.runtime();
+    reopened.findChild<QPushButton*>("loop")->click();
+    CHECK(sim.alerts().size()==1 && !sim.alerts().at(0).active);
+    CHECK(sim.alerts().at(0).code==pumpomat::Alert::OutletOff && sim.alerts().at(0).local);
+  }
+  {
+    Panel lcd;
+    Runtime r(&lcd);
+    MeterRecord stored;
+    pumpomat::MeterSettings custom;
+    custom.seconds=1;
+    custom.inlet=false;
+    stored.word=custom.encode();
+    stored.screen.brightness=75;
+    stored.runLimit=1500;
+    stored.weekly.enabled=1;
+    stored.last.day=20094;
+    stored.tank={240000,400000,300000};
+    stored.lastCalibration.outletPpl=123;
+    stored.protection.offLitres=7;
+    stored.rain.creditNm=1000000;
+    stored.rain.policy.decay10=0;
+    unsigned attempts=0;
+    r.configureMeters(stored,[&](const MeterRecord& data){
+      if (++attempts==1) return false;
+      stored=data;
+      return true;
+    });
+    r.advance(4200000);
+    auto tap=[&](Input key){
+      r.setInput(key,false); r.advance(25000);
+      r.setInput(key,true); r.advance(25000);
+    };
+    const auto left=Input::ValveKey, middle=Input::RearmKey, right=Input::PumpKey;
+    tap(right); tap(middle); tap(right); // Cause a real no-flow trip
+    r.advance(1200000);
+    CHECK(r.network().outletTrip);
+    tap(left);
+    tap(middle);
+    for (unsigned i=0;i<pumpomat::SetupRow::FactoryReset;++i) {
+      if (i==pumpomat::SetupRow::Outlet) tap(right); // Unsaved draft
+      tap(middle);
+    }
+    CHECK(lcd.labels[0]=="Cancel" && lcd.pixels.save("factory-row.png"));
+    tap(right);
+    CHECK(lcd.labels[1]=="Reset" && lcd.pixels.save("factory-reset.png"));
+    tap(right); // Repeating Open does not confirm
+    tap(left);
+    CHECK(!attempts && lcd.labels[0]=="Cancel" && r.network().weeklyEnabled);
+    tap(right);
+    tap(middle);
+    CHECK(attempts==1 && r.network().weeklyEnabled && r.network().runLimit==1500);
+    CHECK(r.network().rainCreditMl==140000 && lcd.labels[1]=="Reset");
+    tap(middle);
+    const pumpomat::MeterSettings defaults;
+    CHECK(attempts==2 && stored.word==defaults.encode() && !(stored.screen!=defaults.screen));
+    CHECK(!(stored.weekly!=defaults.weekly) && !stored.timedWeeklyApproved && !stored.last.day);
+    CHECK(!stored.tank.available() && !stored.usableMl && !stored.lastCalibration.outletPpl);
+    CHECK(!(stored.timing!=defaults.timing) && !(stored.protection!=defaults.protection));
+    CHECK(!stored.rain.creditNm && !(stored.rain.policy!=defaults.rain));
+    CHECK(r.network().outletTrip && r.alerts().active(pumpomat::Alert::Outlet));
+    CHECK(!r.output(Output::Valve) && !r.output(Output::Pump));
+    CHECK(lcd.labels[0]=="Water" && !r.network().weeklyEnabled && r.network().runLimit==1000);
+    r.resetMcu();
+    r.advance(4200000);
+    CHECK(!r.network().weeklyEnabled && r.network().inletEnabled && !r.network().rainCreditMl);
+    CHECK(r.network().runLimit==1000 && r.backlight().highTicks==2048);
+  }
+  QTemporaryDir settings;
+  CHECK(settings.isValid());
+  Window w(settings.path());
+  QFile defaults(settings.filePath("default.json"));
+  auto readDefaults = [&]{
+    CHECK(defaults.open(QIODevice::ReadOnly));
+    auto bytes = defaults.readAll();
+    defaults.close();
+    return bytes;
+  };
+  auto factory = QJsonDocument::fromJson(readDefaults()).object();
+  CHECK(factory.size()==15 && factory["initial"].toDouble()==150);
+  auto checkLayout = [&] {
+    auto lcd = w.findChild<QWidget*>("lcd");
+    auto pad = w.findChild<QPushButton*>("key0");
+    CHECK(lcd->mapTo(&w, QPoint(0,lcd->height())).y() <= pad->mapTo(&w,QPoint(0,0)).y());
+    CHECK(w.rect().contains(pad->mapTo(&w,pad->rect().bottomRight())));
+  };
+  w.show();
+  w.activateWindow();
+  QApplication::processEvents();
+  auto& sim = w.runtime();
+  auto get = [&](const char* name) {
+    auto b = w.findChild<QPushButton*>(name);
+    CHECK(b);
+    return b;
+  };
+  auto click = [&](const char* name) { QTest::mouseClick(get(name),Qt::LeftButton); };
+  auto loops = [&](int n) { while (n--) get("loop")->click(); };
+  click("play");
+  const auto time = sim.now();
+  QTest::qWait(30);
+  CHECK(sim.now()==time);
+  click("step");
+  CHECK(sim.now()==time+1000);
+  CHECK(w.frame().pixelColor(0,0) != QColor(Qt::black));
+  click("loop");
+  CHECK(sim.loops()==1 && sim.output(Output::Led));
+  CHECK(w.frame().pixelColor(146,12)==QColor(Qt::green));
+  CHECK(sim.network().tankPercent==-1);
+  CHECK(w.frame().save("sprinkl-unknown.png"));
+  CHECK(w.frame().pixelColor(20,67).blue()>100);
+  CHECK(w.frame().pixelColor(56,35)==QColor(Qt::black));
+  loops(51);
+  w.resize(1050,905);
+  QApplication::processEvents();
+  checkLayout();
+  CHECK(w.grab().save("controller.png"));
+  auto tabs = w.findChild<QTabWidget*>("views");
+  tabs->setCurrentIndex(2);
+  click("preset20");
+  loops(2);
+  CHECK(sim.board().logicOk() && !sim.board().fieldOk() && sim.loops()>50);
+  CHECK(w.findChild<QLabel*>("rail1")->text()=="5.00 V");
+  QApplication::processEvents();
+  CHECK(w.frame().pixelColor(141,17)==QColor(Qt::red));
+  CHECK(w.frame().save("sprinkl-error.png"));
+  CHECK(w.grab().save("power.png"));
+  click("preset24");
+  loops(52);
+  tabs->setCurrentIndex(0);
+  auto pressKey = [&](const char* name) {
+    QTest::mousePress(get(name),Qt::LeftButton);
+    loops(21);
+    QTest::mouseRelease(get(name),Qt::LeftButton);
+    loops(21);
+  };
+  CHECK(get("key0")->text().startsWith("Water"));
+  CHECK(get("key1")->text().startsWith("Setup"));
+  CHECK(get("key2")->text().startsWith("Test"));
+  auto logLed=w.findChild<QCheckBox*>("logLed");
+  CHECK(logLed && !logLed->isChecked());
+  tabs->setCurrentIndex(3);
+  click("waterMode");
+  pressKey("key0");
+  pressKey("key1");
+  CHECK(get("key0")->text().startsWith("Cancel") && get("key1")->text().startsWith("Edit"));
+  CHECK(get("key2")->text().startsWith("Start") && !sim.output(Output::Pump));
+  CHECK(w.frame().save("review-keys.png"));
+  QApplication::processEvents();
+  CHECK(w.grab().save("manual-review.png"));
+  pressKey("key2");
+  CHECK(get("key1")->text().startsWith("STOP") && sim.output(Output::Pump));
+  CHECK(get("key0")->text().startsWith("Home"));
+  loops(5266);
+  pressKey("key0");
+  CHECK(get("key0")->text().startsWith("Water") && sim.output(Output::Pump));
+  CHECK(w.frame().save("watering-home.png"));
+  pressKey("key0");
+  CHECK(get("key0")->text().startsWith("Home") && sim.output(Output::Pump));
+  CHECK(w.frame().save("watering-job.png"));
+  CHECK(sim.water()->state().pumped>4 && sim.water()->state().pumped<4.1);
+  CHECK(sim.water()->state().supplied==0);
+  QApplication::processEvents();
+  CHECK(w.grab().save("manual-progress.png"));
+  pressKey("key1");
+  CHECK(!sim.output(Output::Pump));
+  loops(1010);
+  CHECK(get("key1")->text().startsWith("Home"));
+  QApplication::processEvents();
+  CHECK(w.grab().save("manual-result.png"));
+  click("waterMode");
+  tabs->setCurrentIndex(0);
+  pressKey("key1");
+  pressKey("key1");
+  CHECK(get("key2")->text().startsWith("Open"));
+  pressKey("key2");
+  CHECK(get("key0")->text().startsWith("Back"));
+  CHECK(w.grab().save("alerts.png"));
+  pressKey("key0");
+  pressKey("key1"); // Weekly watering directly below Alerts
+  CHECK(w.frame().save("setup-weekly.png"));
+  pressKey("key2");
+  CHECK(get("key0")->text().startsWith("Back") && !sim.network().testing);
+  CHECK(get("key2")->text().startsWith("Change"));
+  pressKey("key0");
+  for (unsigned i=pumpomat::SetupRow::Weekly;i<pumpomat::SetupRow::Outlet;++i) pressKey("key1");
+  CHECK(get("key0")->text().startsWith("Home"));
+  pressKey("key2");
+  CHECK(get("key0")->text().startsWith("Cancel"));
+  pressKey("key2");
+  CHECK(get("key0")->text().startsWith("Home"));
+  pressKey("key2"); // disable outlet
+  for (unsigned i=pumpomat::SetupRow::Outlet;i<pumpomat::SetupRow::Count+pumpomat::SetupRow::Rain;++i) pressKey("key1");
+  pressKey("key2"); // timeout editor
+  CHECK(get("key2")->text().startsWith("+1 s"));
+  pressKey("key2");
+  CHECK(w.grab().save("rain-timeout.png"));
+  pressKey("key1");
+  pressKey("key0");
+  pressKey("key1");
+  CHECK(get("key0")->text().startsWith("Home"));
+  for (unsigned i=0;i<pumpomat::SetupRow::Delay;++i) pressKey("key1");
+  CHECK(get("key2")->text().startsWith("+1 s"));
+  CHECK(w.grab().save("meter-settings.png"));
+  pressKey("key1");
+  pressKey("key2");
+  CHECK(get("key2")->text().startsWith("+1 L"));
+  pressKey("key2");
+  CHECK(w.grab().save("rain-volume.png"));
+  pressKey("key1");
+  pressKey("key0");
+  pressKey("key1");
+  for (unsigned i=0;i<pumpomat::SetupRow::Wizard;++i) pressKey("key1");
+  CHECK(get("key2")->text().startsWith("Open"));
+  CHECK(w.frame().save("calibration-menu.png"));
+  pressKey("key2");
+  CHECK(get("key2")->text().startsWith("Start"));
+  CHECK(w.grab().save("calibration.png"));
+  pressKey("key0");
+  pressKey("key0");
+  pressKey("key2");
+  CHECK(get("key1")->text().startsWith("Rearm"));
+  QTest::keyPress(&w,Qt::Key_R);
+  CHECK(!sim.input(Input::RearmKey));
+  loops(21);
+  QTest::keyRelease(&w,Qt::Key_R);
+  loops(21);
+  QTest::mousePress(get("key2"),Qt::LeftButton);
+  CHECK(!sim.input(Input::PumpKey));
+  loops(21);
+  CHECK(sim.output(Output::Pump));
+  QTest::mouseRelease(get("key2"),Qt::LeftButton);
+  CHECK(sim.input(Input::PumpKey));
+  loops(21);
+  CHECK(get("key1")->text().startsWith("Home"));
+  pressKey("key1");
+  CHECK(get("key2")->text().startsWith("Test") && sim.output(Output::Pump));
+  CHECK(w.frame().save("test-home.png"));
+  pressKey("key2");
+  CHECK(get("key2")->text().startsWith("Pump") && sim.output(Output::Pump));
+  tabs->setCurrentIndex(1);
+  QApplication::processEvents();
+  CHECK(w.findChild<QLabel*>("state0_7")->text()=="Closed");
+  click("freeze");
+  CHECK(sim.frozen() && !get("loop")->isEnabled());
+  tabs->setCurrentIndex(0);
+  click("contact0");
+  CHECK(!sim.board().circuit(Channel::Pump).coil);
+  CHECK(sim.board().circuit(Channel::Pump).armed);
+  click("step");
+  CHECK(!sim.board().circuit(Channel::Pump).armed && sim.output(Output::Pump));
+  tabs->setCurrentIndex(1);
+  QApplication::processEvents();
+  for (int i=0;i<4;++i) click("step");
+  CHECK(w.findChild<QLabel*>("state0_7")->text()=="Open");
+  CHECK(w.grab().save("hardware.png"));
+  click("freeze");
+  tabs->setCurrentIndex(0);
+  loops(2);
+  CHECK(!sim.output(Output::Pump));
+  click("contact2");
+  loops(1);
+  CHECK(!sim.input(Input::FieldOk));
+  click("send0");
+  CHECK(sim.count(Meter::Inlet)==0); // Unpowered sensor.
+  click("contact2");
+  click("send0");
+  CHECK(sim.count(Meter::Inlet)==10);
+  click("contact2");
+  QTest::keyPress(&w,Qt::Key_V);
+  QTest::keyPress(&w,Qt::Key_P);
+  CHECK(!sim.input(Input::ValveKey) && !sim.input(Input::PumpKey));
+  QTest::keyRelease(&w,Qt::Key_P);
+  QTest::keyRelease(&w,Qt::Key_V);
+  w.resize(900,710);
+  QApplication::processEvents();
+  checkLayout();
+  CHECK(w.grab().save("compact.png"));
+  tabs->setCurrentIndex(1);
+  click("logic");
+  CHECK(!sim.board().logicOk() && !get("reset")->isEnabled());
+  CHECK(!sim.output(Output::Led));
+  click("step");
+  CHECK(sim.loops()==0);
+  click("logic");
+  CHECK(sim.board().logicOk() && get("reset")->isEnabled());
+  tabs->setCurrentIndex(2);
+  QApplication::processEvents();
+  checkLayout();
+  CHECK(w.grab().save("power-small.png"));
+  QTimer::singleShot(0,[&w]{
+    w.findChild<QDoubleSpinBox*>("band0_0")->setValue(8.5);
+    w.findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
+  });
+  click("thresholds");
+  CHECK(sim.board().thresholds().converter.minimum==8500);
+  click("preset0");
+  CHECK(!sim.board().logicOk() && !get("reset")->isEnabled());
+  auto usb = w.findChild<QCheckBox*>("usb");
+  usb->click();
+  CHECK(sim.board().logicOk() && !sim.board().supply().converter);
+  usb->click();
+  click("preset24");
+  CHECK(sim.board().logicOk());
+  w.findChild<QSpinBox*>("duration")->setValue(1);
+  click("dip");
+  CHECK(sim.board().supply().inputMv==19000);
+  click("step");
+  CHECK(sim.board().supply().inputMv==24000);
+  click("ramp");
+  click("step");
+  CHECK(sim.board().supply().inputMv==19000);
+  click("preset24");
+  click("power");
+  CHECK(sim.now()==0 && !sim.output(Output::Led));
+  CHECK(!get("step")->isEnabled() && !get("send0")->isEnabled());
+  CHECK(w.frame().pixelColor(146,12)==QColor(Qt::black));
+  click("power");
+  CHECK(!sim.input(Input::FieldOk));
+  CHECK(sim.board().thresholds().converter.minimum==8500);
+  auto speed = w.findChild<QComboBox*>("speed");
+  speed->setCurrentIndex(3);
+  QTest::qWait(80);
+  CHECK(sim.now()>0);
+  click("reset");
+  CHECK(sim.millis()==0 && sim.count(Meter::Inlet)==0);
+  click("play");
+  tabs->setCurrentIndex(3);
+  click("waterMode");
+  CHECK(sim.water() && !get("contact0")->isEnabled() && !get("send1")->isEnabled());
+  click("rain1");
+  CHECK(sim.water()->state().rain==5);
+  click("rain2");
+  CHECK(sim.water()->state().rain==80);
+  click("step");
+  CHECK(sim.water()->state().volume>150);
+  QTimer::singleShot(0,[&w]{
+    auto dlg = QApplication::activeModalWidget();
+    dlg->findChild<QDoubleSpinBox*>("initial")->setValue(300);
+    dlg->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
+  });
+  click("waterConfig");
+  click("step");
+  CHECK(sim.water()->state().overflow>0);
+  CHECK(w.grab().save("water-small.png"));
+  tabs->setCurrentIndex(0);
+  click("contact2"); // Restore the field link.
+  CHECK(sim.board().fieldOk());
+  click("loop"); // Finish startup.
+  loops(51);
+  for (auto key : {"key2","key1","key2"}) {
+    QTest::mousePress(get(key),Qt::LeftButton);
+    loops(21);
+    QTest::mouseRelease(get(key),Qt::LeftButton);
+    loops(21);
+  }
+  CHECK(sim.board().circuit(Channel::Pump).armed);
+  CHECK(sim.output(Output::Pump));
+  tabs->setCurrentIndex(3);
+  w.resize(1050,905);
+  speed->setCurrentIndex(4);
+  click("play");
+  for (int i=0;i<100 && sim.water()->state().pumped<=1;++i) QTest::qWait(20);
+  CHECK(sim.water()->state().pumped>1);
+  click("play");
+  CHECK(sim.water()->state().spill==30);
+  CHECK(w.grab().save("water.png"));
+  const auto paused = sim.now();
+  auto verifyOverview = [&](int width, int height, const char* filename) {
+    w.resize(width,height);
+    QApplication::processEvents();
+    checkLayout();
+    CHECK(w.width()==width);
+    QList<QRect> occupied;
+    for (const char* id : {"unit","inputsPanel","hardwarePanel","waterPanel","powerPanel"}) {
+      if (QString(id)=="powerPanel" && width<1720) continue;
+      auto pane = w.findChild<QWidget*>(id);
+      CHECK(pane && pane->isVisible());
+      const QRect area(pane->mapTo(&w,QPoint(0,0)),pane->size());
+      CHECK(w.rect().contains(area));
+      for (auto other : occupied) CHECK(!area.intersects(other));
+      occupied.append(area);
+    }
+    CHECK(sim.now()==paused && sim.water()->state().spill==30);
+    CHECK(w.grab().save(filename));
+  };
+  verifyOverview(1880,945,"overview.png");
+  // Emulate both Windows editor palettes without changing the system theme.
+  for (auto base : {Qt::white, Qt::black}) {
+    auto palette = app.palette();
+    palette.setColor(QPalette::Window,base);
+    palette.setColor(QPalette::Base,base);
+    palette.setColor(QPalette::Text,base==Qt::white ? Qt::black : Qt::white);
+    app.setPalette(palette);
+    QApplication::processEvents();
+    QTimer::singleShot(0,[base]{
+      auto dlg = QApplication::activeModalWidget();
+      CHECK(dlg && dlg->palette().color(QPalette::Window)==QColor("#ebf0f3"));
+      auto labels = dlg->findChildren<QLabel*>();
+      CHECK(!labels.isEmpty());
+      for (auto label : labels)
+        CHECK(label->palette().color(QPalette::WindowText)==QColor("#203544"));
+      if (base==Qt::black) CHECK(dlg->grab().save("tank-parameters-dark.png"));
+      dlg->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Cancel)->click();
+    });
+    click("waterConfig");
+    for (auto id : {"target","rainRate","voltage"}) {
+      auto box = w.findChild<QDoubleSpinBox*>(id);
+      CHECK(box && box->isVisible());
+      auto editor = box->findChild<QLineEdit*>();
+      CHECK(editor && editor->palette().color(QPalette::Base)==Qt::white);
+      CHECK(editor->palette().color(QPalette::Text)==QColor("#203544"));
+    }
+  }
+  CHECK(w.grab().save("overview-dark.png"));
+  verifyOverview(1366,710,"overview-laptop.png");
+  verifyOverview(1280,720,"overview-1280.png");
+  verifyOverview(1256,690,"overview-small.png");
+  w.resize(950,730);
+  QApplication::processEvents();
+  CHECK(tabs->isVisible() && tabs->count()==4);
+  tabs->setCurrentIndex(3);
+  auto saved = readDefaults();
+  // Save a distinct scenario, cancel the edits, then load it as a preview.
+  const auto scenario = settings.filePath("storm.json");
+  for (bool save : {true,false}) {
+    QTimer::singleShot(0,[&,save]{
+      auto dlg = QApplication::activeModalWidget();
+      auto initial = dlg->findChild<QDoubleSpinBox*>("initial");
+      auto rate = dlg->findChild<QDoubleSpinBox*>("scenarioRain");
+      CHECK(initial->value()==300 && rate->value()==80);
+      if (save) { initial->setValue(290); rate->setValue(95.5); }
+      QTimer::singleShot(0,[&]{
+        auto picker = qobject_cast<QFileDialog*>(QApplication::activeModalWidget());
+        CHECK(picker);
+        picker->selectFile(scenario);
+        static_cast<QDialog*>(picker)->accept();
+      });
+      auto actions = dlg->findChild<QDialogButtonBox*>();
+      for (auto button : actions->buttons())
+        if (button->text()==(save ? "Save JSON":"Load JSON")) button->click();
+      CHECK(initial->value()==290 && rate->value()==95.5);
+      actions->button(QDialogButtonBox::Cancel)->click();
+    });
+    click("waterConfig");
+    CHECK(QFile::exists(scenario) && readDefaults()==saved);
+  }
+  {
+    Window reopened(settings.path());
+    CHECK(!reopened.runtime().water());
+    reopened.findChild<QPushButton*>("waterMode")->click();
+    CHECK(reopened.runtime().water()->state().volume==300);
+    CHECK(reopened.runtime().water()->state().rain==80);
+    QTimer::singleShot(0,[]{
+      auto dlg = QApplication::activeModalWidget();
+      dlg->findChild<QDoubleSpinBox*>("initial")->setValue(10);
+      dlg->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Cancel)->click();
+    });
+    reopened.findChild<QPushButton*>("waterConfig")->click();
+    CHECK(readDefaults()==saved);
+  }
+  click("rain0");
+  CHECK(sim.water()->state().rain==0);
+  CHECK(QJsonDocument::fromJson(readDefaults()).object()["rainRate"].toDouble(-1)==0);
+  click("waterMode");
+  CHECK(!sim.water() && get("contact0")->isEnabled());
+  click("clear");
+  CHECK(w.findChild<QPlainTextEdit*>("trace")->toPlainText().isEmpty());
+  auto replaceDefaults = [&](const QByteArray& bytes){
+    CHECK(defaults.open(QIODevice::WriteOnly));
+    CHECK(defaults.write(bytes)==bytes.size());
+    defaults.close();
+  };
+  factory.remove("rainRate");
+  factory.insert("pump",62.5);
+  replaceDefaults(QJsonDocument(factory).toJson());
+  {
+    Window legacy(settings.path());
+    legacy.findChild<QPushButton*>("waterMode")->click();
+    CHECK(legacy.runtime().water()->config().pump==62.5);
+    CHECK(legacy.runtime().water()->state().rain==0);
+  }
+  factory.insert("initial",400);
+  auto invalid = QJsonDocument(factory).toJson();
+  replaceDefaults(invalid);
+  Window fallback(settings.path());
+  fallback.findChild<QPushButton*>("waterMode")->click();
+  fallback.findChild<QPushButton*>("rain2")->click();
+  CHECK(fallback.runtime().water()->config().pump==50);
+  CHECK(readDefaults()==invalid);
+
+  // A timing-only run needs a saved volume and shows the pump warning before Start.
+  for (unsigned volume : {0u,5000u}) {
+    Panel lcd;
+    Runtime r(&lcd);
+    pumpomat::MeterSettings cfg;
+    cfg.inlet=cfg.outlet=false;
+    MeterRecord record{cfg.encode(),{}};
+    record.usableMl=volume;
+    r.configureMeters(record);
+    WaterConfig tank;
+    tank.initial=31;
+    tank.high=35;
+    tank.hysteresis=0.5;
+    tank.pump=tank.inlet=120;
+    r.startWater(tank);
+    r.advance(4100000);
+    auto key=[&](Input pin) {
+      r.setInput(pin,false); r.advance(25000);
+      r.setInput(pin,true); r.advance(25000);
+    };
+    key(Input::RearmKey);
+    for (unsigned i=0;i<pumpomat::SetupRow::Wizard;++i) key(Input::RearmKey);
+    key(Input::PumpKey);
+    CHECK(lcd.labels[2]==(volume ? "Start" : ""));
+    CHECK(lcd.pixels.save(volume ? "timed-preview.png" : "missing-tank.png"));
+    key(Input::PumpKey);
+    CHECK(r.network().calibrating==bool(volume));
+    r.advance(13000000);
+    CHECK(!r.output(Output::Valve) && !r.output(Output::Pump));
+    if (volume) CHECK(lcd.labels[2]=="Save" && lcd.pixels.save("timed-review.png"));
+    else CHECK(!r.water()->state().pumped && !r.water()->state().supplied);
+  }
+
+  // Calibrate a short float span, close the program and read it back.
+  factory.insert("initial",31);
+  factory.insert("high",35);
+  factory.insert("hysteresis",0.5);
+  factory.insert("pump",120);
+  factory.insert("inlet",120);
+  replaceDefaults(QJsonDocument(factory).toJson());
+  for (bool reopen : {false,true}) {
+    Window controller(settings.path());
+    auto button=[&](const char* name){ return controller.findChild<QPushButton*>(name); };
+    button("play")->click();
+    auto stepController=[&](int n){ while (n--) button("loop")->click(); };
+    auto tap=[&](const char* name){
+      QTest::mousePress(button(name),Qt::LeftButton);
+      stepController(21);
+      QTest::mouseRelease(button(name),Qt::LeftButton);
+      stepController(21);
+    };
+    stepController(55);
+    button("waterMode")->click();
+    tap("key1");
+    for (unsigned i=0;i<pumpomat::SetupRow::ClearRain;++i) tap("key1");
+    if (reopen) {
+      tap("key2");
+      CHECK(button("key1")->text().startsWith("Clear"));
+      CHECK(controller.frame().save("clear-rain.png"));
+      tap("key0");
+      CHECK(controller.runtime().network().rainCreditMl>0);
+    }
+    tap("key1"); // Calibration follows Clear rain meter.
+    tap("key2");
+    if (reopen) {
+      CHECK(button("key1")->text().startsWith("Last"));
+      tap("key1");
+      CHECK(controller.frame().save("tank-history.png"));
+      tap("key0"); // Back to wizard
+      tap("key0"); // Setup
+      auto scroll=[&](unsigned from,unsigned to) {
+        while (from!=to) {
+          tap("key1");
+          from=(from+1)%pumpomat::SetupRow::Count;
+        }
+      };
+      scroll(pumpomat::SetupRow::Wizard,pumpomat::SetupRow::Usable);
+      CHECK(controller.frame().save("usable-tank.png"));
+      tap("key2");
+      CHECK(button("key2")->text().startsWith("+1 L"));
+      tap("key2");
+      CHECK(controller.frame().save("usable-editor.png"));
+      tap("key1");
+      scroll(pumpomat::SetupRow::Usable,pumpomat::SetupRow::Fill);
+      tap("key2");
+      CHECK(button("key2")->text().startsWith("+1 ms"));
+      tap("key2");
+      tap("key1");
+      tap("key1");
+      tap("key2"); // Drain timing
+      tap("key0");
+      CHECK(controller.frame().save("timing-editor.png"));
+      tap("key1");
+      tap("key1");
+      tap("key2"); // Timeout factor
+      CHECK(button("key2")->text().startsWith("+5%"));
+      tap("key2");
+      CHECK(controller.frame().save("timeout-factor.png"));
+      tap("key1"); tap("key1");
+      for (int i=0;i<2;++i) {
+        CHECK(!button("key2")->text().contains("Edit"));
+        tap("key2"); // Calculated rows cannot be edited
+        CHECK(button("key1")->text().startsWith("Next"));
+        if (!i) tap("key1");
+      }
+      CHECK(controller.frame().save("timing-settings.png"));
+      scroll(pumpomat::SetupRow::MaxDrain,pumpomat::SetupRow::Efficiency);
+      CHECK(controller.runtime().network().rainCreditMl>=14997 && controller.runtime().network().rainCreditMl<=15000);
+      for (int i=0;i<5;++i) {
+        tap("key2");
+        CHECK(button("key2")->text().startsWith(i>=3 ? "+1 m2" : i==0 ? "+1%" : "+0.1"));
+        tap("key2"); // Increment each area, efficiency, decay and cap.
+        tap("key1");
+        tap("key1");
+      }
+      CHECK(controller.frame().save("rain-settings.png"));
+      scroll(pumpomat::SetupRow::Usable,pumpomat::SetupRow::RainLimit);
+      for (const char* label : {"+1 min","+1 L"}) {
+        tap("key2");
+        CHECK(button("key2")->text().startsWith(label));
+        tap("key2");
+        tap("key1");
+        if (QString(label)=="+1 min") scroll(pumpomat::SetupRow::RainLimit,pumpomat::SetupRow::OffFlow);
+        else tap("key1");
+      }
+      CHECK(button("key2")->text().startsWith("Save"));
+      tap("key2");
+      QSettings ini(settings.filePath("firmware.ini"),QSettings::IniFormat);
+      const auto ml=ini.value("tank/usableMl").toUInt();
+      CHECK(ml && ini.value("tank/activeMl").toUInt()==((ml+500)/1000+1)*1000);
+      CHECK(ini.value("tank/timeoutFactor").toUInt()==155);
+      CHECK(ini.value("protection/rainMinutes").toUInt()==31);
+      CHECK(ini.value("protection/offLitres").toUInt()==6);
+      CHECK(ini.value("rain/collectArea10").toUInt()==310);
+      CHECK(ini.value("rain/waterArea10").toUInt()==1410);
+      CHECK(ini.value("rain/efficiency").toUInt()==101);
+      CHECK(ini.value("rain/decay10").toUInt()==6);
+      CHECK(ini.value("rain/cap10").toUInt()==101);
+      CHECK(ini.value("tank/fillMsPerL").toUInt()==1+(ini.value("tank/fillMs").toUInt()*1000+ml/2)/ml);
+      CHECK(ini.value("tank/drainMsPerL").toUInt()+1==(ini.value("tank/drainMs").toUInt()*1000+ml/2)/ml);
+      tap("key1"); // Setup
+      for (unsigned i=0;i<pumpomat::SetupRow::Outlet;++i) tap("key1");
+      tap("key2"); // Outlet off
+      for (unsigned i=pumpomat::SetupRow::Outlet;i<pumpomat::SetupRow::Save;++i) tap("key1");
+      tap("key2");
+      CHECK(controller.frame().save("timing-home.png"));
+      tap("key0"); tap("key1");
+      CHECK(controller.frame().save("timing-warning.png"));
+      CHECK(!controller.runtime().output(Output::Pump));
+      CHECK(button("key2")->text().startsWith("Start"));
+    } else {
+      tap("key2");
+      stepController(13000);
+      CHECK(button("key0")->text().startsWith("Discard"));
+      CHECK(controller.frame().save("tank-review.png"));
+      tap("key2");
+      QSettings ini(settings.filePath("firmware.ini"),QSettings::IniFormat);
+      CHECK(ini.value("tank/usableMl").toUInt()>=5000);
+      CHECK(ini.value("tank/usableMl").toUInt()==ini.value("tank/activeMl").toUInt());
+      CHECK(ini.value("tank/lastOutletPpl").toUInt()>0);
+      CHECK(ini.value("tank/fillMs").toUInt()>2000);
+      CHECK(ini.value("tank/drainMs").toUInt()>2000);
+      // The next window must load this balance and preserve it through edits.
+      ini.remove("rain"); // Simulate a pre-upgrade balance in microlitres.
+      ini.setValue("rain/creditUl",15000000);
+      ini.sync();
+    }
+  }
+  Window timed(settings.path());
+  timed.findChild<QPushButton*>("play")->click();
+  timed.findChild<QPushButton*>("loop")->click();
+  QSettings persisted(settings.filePath("firmware.ini"),QSettings::IniFormat);
+  CHECK(!timed.runtime().network().outletEnabled && timed.runtime().network().inletEnabled);
+  const auto savedDepth=persisted.value("rain/creditNm").toULongLong();
+  CHECK(savedDepth>=107100 && savedDepth<=107143);
+  CHECK(timed.runtime().network().rainCreditMl==(savedDepth*141)/1000);
+  CHECK(timed.runtime().network().drainMsPerL==persisted.value("tank/drainMsPerL").toUInt());
+  CHECK(persisted.value("tank/timeoutFactor").toUInt()==155);
+}

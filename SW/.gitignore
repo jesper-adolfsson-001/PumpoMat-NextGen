@@ -1,0 +1,7 @@
+.pio/
+/build/
+/.venv/
+__pycache__/
+.pytest_cache/
+
+/src/NetworkConfig.h

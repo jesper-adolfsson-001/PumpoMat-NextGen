@@ -1,0 +1,251 @@
+"""Build the first-fit controller panel. Coordinates are millimetres, seen from outside."""
+import math
+from pathlib import Path
+
+import FreeCAD as App
+import Part
+import Sketcher
+
+
+V = App.Vector
+C = Sketcher.Constraint
+doc = App.newDocument("ControllerHolder")
+doc.Label = "Controller holder - PETG snap fit"
+panel = doc.addObject("PartDesign::Body", "Faceplate")
+plate_thickness = 4
+board_center = (36, 53)
+display_x, display_y = board_center
+tft_height = 3.0
+seal_gap = 0.3
+seal_width = 0.8
+post_centers = [(board_center[0] + dx, board_center[1] + dy)
+                for dx in (-26, 26) for dy in (-14.2, 14.2)]
+fixings = [(5, 5), (40, 5), (75, 5), (5, 40), (75, 40),
+           (5, 75), (40, 75), (75, 75)]
+buttons = [(20, 19), (40, 19), (60, 19)]
+
+
+def sketch(body, name, z):
+    profile = body.newObject("Sketcher::SketchObject", name)
+    if isinstance(z, str):
+        profile.setExpression("Placement.Base.z", z)
+    else:
+        profile.Placement = App.Placement(V(0, 0, z), App.Rotation())
+    return profile
+
+
+def rectangle(profile, x, y, width, height, radius):
+    r = radius
+    right, top = x + width, y + height
+    sides = [((x+r, y), (right-r, y)), ((right, y+r), (right, top-r)),
+             ((right-r, top), (x+r, top)), ((x, top-r), (x, y+r))]
+    centers = [(right-r, y+r), (right-r, top-r), (x+r, top-r), (x+r, y+r)]
+    for i, (start, end) in enumerate(sides):
+        profile.addGeometry(Part.LineSegment(V(*start, 0), V(*end, 0)), False)
+        circle = Part.Circle(V(*centers[i], 0), V(0, 0, 1), r)
+        profile.addGeometry(Part.ArcOfCircle(circle, (i-1)*math.pi/2, i*math.pi/2), False)
+    profile.addConstraint([C("Tangent", i, 2, (i+1) % 8, 1) for i in range(8)])
+    profile.addConstraint([C("Horizontal", 0), C("Vertical", 2),
+                           C("Horizontal", 4), C("Vertical", 6)])
+    profile.addConstraint([C("Equal", 3, i) for i in (1, 5, 7)])
+    profile.addConstraint(C("DistanceX", 6, 1, x) if x else C("PointOnObject", 6, 1, -2))
+    profile.addConstraint(C("DistanceY", 0, 1, y) if y else C("PointOnObject", 0, 1, -1))
+    for name, constraint in [
+        ("Width", C("DistanceX", 6, 1, 2, 1, width)),
+        ("Height", C("DistanceY", 0, 1, 4, 1, height)),
+        ("CornerRadius", C("Radius", 3, r))]:
+        profile.renameConstraint(profile.addConstraint(constraint), name)
+
+
+def circles(profile, centers, diameter):
+    for i, (x, y) in enumerate(centers):
+        profile.addGeometry(Part.Circle(V(x, y, 0), V(0, 0, 1), diameter/2), False)
+        profile.addConstraint([C("DistanceX", i, 3, x), C("DistanceY", i, 3, y)])
+        profile.addConstraint(C("Equal", 0, i) if i else C("Diameter", i, diameter))
+
+
+def extrude(body, kind, name, label, profile, length, reverse=False, taper=0):
+    doc.recompute()
+    if not profile.FullyConstrained:
+        raise ValueError(profile.Label)
+    feature = body.newObject("PartDesign::" + kind, name)
+    feature.Label = label
+    feature.Profile = profile
+    feature.Reversed = reverse
+    if taper:
+        feature.TaperAngle = taper
+    if isinstance(length, str):
+        feature.setExpression("Length", length)
+    else:
+        feature.Length = length
+    doc.recompute()
+    if feature.Shape.isNull() or not feature.Shape.isValid() or len(feature.Shape.Solids) != 1:
+        raise ValueError(label)
+    return feature
+
+
+def front_fillet(name, label, source, outline_sketch, radius):
+    outline_edges = outline_sketch.Shape.Edges
+    names = []
+    for i, edge in enumerate(source.Shape.Edges, start=1):
+        middle = edge.CenterOfMass
+        if abs(middle.z - plate_thickness) > 1e-6 or edge.BoundBox.ZLength > 1e-6:
+            continue
+        if any(math.hypot(middle.x - e.CenterOfMass.x, middle.y - e.CenterOfMass.y) < 1e-6
+               and abs(edge.Length - e.Length) < 1e-6 for e in outline_edges):
+            names.append(f"Edge{i}")
+    if len(names) != len(outline_edges):
+        raise ValueError(f"Incomplete edge selection: {label}")
+    feature = panel.newObject("PartDesign::Fillet", name)
+    feature.Label = label
+    feature.Base = (source, names)
+    feature.Radius = radius
+    doc.recompute()
+    if feature.Shape.isNull() or not feature.Shape.isValid():
+        raise ValueError(label)
+    return feature
+
+
+outline = sketch(panel, "PanelOutline", 0)
+rectangle(outline, 0, 0, 80, 80, 5)
+plate = extrude(panel, "Pad", "PlatePad", "Faceplate thickness", outline, plate_thickness)
+top = "PlatePad.Length"
+front_fillet("PerimeterFillet", "Front perimeter round", plate, outline, 1.2)
+
+mounts = sketch(panel, "LidScrewPattern", top)
+circles(mounts, fixings, 3.4)
+lid_holes = panel.newObject("PartDesign::Hole", "LidHoles")
+lid_holes.Label = "Eight M3 countersinks - 90 degrees"
+lid_holes.Profile = mounts
+lid_holes.ThreadType = "ISOMetricProfile"
+lid_holes.ThreadSize = "M3x0.5"
+lid_holes.ThreadFit = "Medium"
+lid_holes.HoleCutType = "ISO 10642"
+lid_holes.DepthType = "ThroughAll"
+doc.recompute()
+
+controls = sketch(panel, "ButtonPattern", top)
+circles(controls, buttons, 12.2)
+extrude(panel, "Pocket", "ButtonHoles", "Pushbutton clearances", controls, top)
+
+window = sketch(panel, "ViewingOutline", top)
+rectangle(window, display_x - 18.1, display_y - 14.6, 36.2, 29.2, 0.5)
+opening = extrude(panel, "Pocket", "ViewingWindow", "Landscape display opening", window, top)
+front_fillet("WindowFillet", "Front screen bezel round", opening, window, 0.8)
+
+# The upper face of the glass is 0.3 mm behind the faceplate. Relieving the
+# last 0.5 mm of the bezel leaves a 0.8 x 0.8 mm channel open into the window.
+groove = sketch(panel, "SealOutline", 0)
+rectangle(groove, display_x - 18.1 - seal_width, display_y - 14.6 - seal_width,
+          36.2 + 2*seal_width, 29.2 + 2*seal_width, 0.5 + seal_width)
+extrude(panel, "Pocket", "SealGroove", "Front-fill silicone groove at glass",
+        groove, seal_width - seal_gap, True)
+
+indicator = sketch(panel, "LightOpening", top)
+circles(indicator, [(display_x + 33, display_y + 8)], 5.2)
+extrude(panel, "Pocket", "LedHole", "5 mm LED through-hole", indicator, top)
+
+posts = sketch(panel, "PcbPattern", 0)
+circles(posts, post_centers, 5.5)
+extrude(panel, "Pad", "RearPosts", "Flat PCB seating shoulders", posts, tft_height + seal_gap, True)
+
+# The ring carries the board, while the two arms flex independently inside it.
+seat_plane = "-RearPosts.Length"
+well = sketch(panel, "FlexWellCircles", seat_plane)
+circles(well, post_centers, 3.8)
+extrude(panel, "Pocket", "FlexWells", "Clearance inside shoulders", well, "RearPosts.Length - 0.45 mm", True)
+root_plane = "-RearPosts.Length + FlexWells.Length"
+stems = sketch(panel, "StemCircles", root_plane)
+circles(stems, post_centers, 2.68)
+extrude(panel, "Pad", "PinStems", "Flexible stems and PCB clearance", stems, "FlexWells.Length + 1.68 mm", True)
+lip_start = root_plane + " - PinStems.Length"
+lips = sketch(panel, "LipCircles", lip_start)
+circles(lips, post_centers, 2.68)
+extrude(panel, "Pad", "CatchRamps", "Retaining lips", lips, 0.32, True, math.degrees(math.atan(0.36/0.32)))
+lip_peak = lip_start + " - CatchRamps.Length"
+noses = sketch(panel, "NoseCircles", lip_peak)
+circles(noses, post_centers, 3.4)
+extrude(panel, "Pad", "LeadIns", "Tapered lead-in tips", noses, 0.9, True, -math.degrees(math.atan(0.7/0.9)))
+tip_plane = lip_peak + " - LeadIns.Length"
+
+
+def cut_box(profile, x, y, width, height):
+    corners = [V(x,y,0), V(x+width,y,0), V(x+width,y+height,0), V(x,y+height,0)]
+    for i, start in enumerate(corners):
+        index = profile.addGeometry(Part.LineSegment(start, corners[(i+1) % 4]), False)
+        profile.addConstraint(C("Block", index))
+
+
+# The two flats let the lips squeeze through a *round* hole along the split axis.
+flats = sketch(panel, "TipFlats", tip_plane)
+for x, y in post_centers:
+    cut_box(flats, x-2, y-2, 4, 1)
+    cut_box(flats, x-2, y+1, 4, 1)
+extrude(panel, "Pocket", "HeadFlats", "Side clearance on snap heads", flats,
+        "CatchRamps.Length + LeadIns.Length + 0.1 mm", True)
+split = sketch(panel, "SplitSlots", tip_plane)
+for x, y in post_centers:
+    cut_box(split, x-0.38, y-1.72, 0.76, 3.44)
+slots = extrude(panel, "Pocket", "PinSplits", "Twin prongs with 0.76 mm split", split,
+                "LeadIns.Length + CatchRamps.Length + PinStems.Length - 0.35 mm", True)
+
+# Round the two inside corners at the bottom of each spring slot.
+edges = []
+root_z = split.Placement.Base.z + slots.Length.Value
+for i, edge in enumerate(slots.Shape.Edges, start=1):
+    box = edge.BoundBox
+    if abs(box.ZMin-root_z) < 1e-6 and box.ZLength < 1e-6 and box.XLength < 1e-6 and box.YLength > 2:
+        edges.append(f"Edge{i}")
+if len(edges) != 8:
+    raise ValueError(f"Expected eight snap root edges, found {len(edges)}")
+last = panel.newObject("PartDesign::Fillet", "SplitRootFillets")
+last.Label = "Rounded flex roots"
+last.Base = (slots, edges)
+last.Radius = 0.28
+doc.recompute()
+if last.Shape.isNull() or not last.Shape.isValid() or len(last.Shape.Solids) != 1:
+    raise ValueError("Invalid snap roots")
+
+# The reference board uses the four measured mounting axes. Its XY position is
+# nominal until the lit area can be checked against the first physical panel.
+pcb = Part.makeBox(58, 34, 1.6, V(display_x - 29, display_y - 17, -1.6))
+for x, y in post_centers:
+    pcb = pcb.cut(Part.makeCylinder(1.5, 1.6, V(x, y, -1.6)))
+reference = doc.addObject("Part::Feature", "ReferencePCB")
+reference.Label = "Display PCB - fit reference"
+reference.Shape = pcb
+reference.setExpression("Placement.Base.z", "-RearPosts.Length")
+doc.recompute()
+if panel.Shape.common(reference.Shape).Volume > 0.00001:
+    raise ValueError("PCB interference")
+
+for x, y in fixings:
+    bore = Part.makeCylinder(1.7, 12, V(x, y, -7))
+    if bore.distToShape(reference.Shape)[0] < 0.01:
+        raise ValueError(f"Mounting screw lacks clearance at {(x, y)}")
+
+if App.GuiUp:
+    import FreeCADGui as Gui
+
+    for obj in panel.Group:
+        obj.Visibility = obj == last
+    for feature in (panel, last):
+        feature.ViewObject.ShapeColor = (0.25, 0.40, 0.45)
+    reference.Visibility = False
+    view = Gui.activeDocument().activeView()
+    view.setCameraOrientation(App.Rotation(V(0,0,1), -22).multiply(App.Rotation(V(1,0,0), 148)))
+    Gui.activeDocument().activeView().fitAll()
+    target = Path(__file__).resolve().with_name("Controller Holder - PETG snap fit.FCStd")
+    if not target.exists():
+        doc.saveAs(str(target))
+        import MeshPart
+
+        print_shape = panel.Shape.copy()
+        print_shape.rotate(V(0,40,2), V(1,0,0), 180)
+        mesh = MeshPart.meshFromShape(Shape=print_shape, LinearDeflection=0.025,
+                                      AngularDeflection=0.12, Relative=False)
+        if not mesh.isSolid():
+            raise ValueError("Print mesh is not closed")
+        mesh.write(str(target.with_suffix(".stl")))
+        Gui.updateGui()
+        Gui.activeDocument().activeView().saveImage(str(target.with_suffix(".png")), 760, 760, "White")

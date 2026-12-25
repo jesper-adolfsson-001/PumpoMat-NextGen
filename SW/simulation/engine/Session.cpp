@@ -1,0 +1,241 @@
+#include "Session.h"
+#include "Lab.h"
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <algorithm>
+#include <cmath>
+#include <stdexcept>
+
+namespace sil {
+namespace {
+QString imageName(const QJsonObject& args) {
+  const auto name=args.value("nvm").toString();
+  if (name.trimmed().isEmpty() || name.size()>64)
+    throw RequestError{"invalid_argument","nvm requires a name of 1 to 64 characters"};
+  return name;
+}
+
+void fields(const QJsonObject& obj,std::initializer_list<QString> allowed) {
+  for (auto it=obj.begin();it!=obj.end();++it)
+    if (std::find(allowed.begin(),allowed.end(),it.key())==allowed.end())
+      throw RequestError{"invalid_argument","Unexpected field: "+it.key()};
+}
+
+double number(const QJsonObject& obj,const QString& name,double low,double high,bool integer=false) {
+  const auto value=obj.value(name);
+  const double n=value.toDouble();
+  if (!value.isDouble() || !std::isfinite(n) || n<low || n>high || (integer && n!=std::floor(n)))
+    throw RequestError{"invalid_argument",QString("%1 requires %2 in [%3, %4]").arg(name,
+      integer ? "an integer" : "a number").arg(low).arg(high)};
+  return n;
+}
+
+void setCalendar(Runtime& r,const QJsonObject& args) {
+  const auto zone=args.value("zone");
+  if (!zone.isUndefined() && zone!="UTC" && zone!="Europe/Stockholm")
+    throw RequestError{"invalid_argument","zone must be UTC or Europe/Stockholm"};
+  const auto utc=qint64(number(args,"utc",0,4102444799.0,true));
+  if (!zone.isUndefined()) r.network().stockholm=zone=="Europe/Stockholm";
+  r.setClock(utc,true);
+}
+}
+
+Session::Session() { reset({}); }
+
+void Session::reset(const QJsonObject& args) {
+  fields(args,{"initialL","rainLpm","settings","rainMm","nvm","utc","zone","physics","thresholds"});
+  auto tank=tankConfig(args);
+  if (args.contains("initialL")) tank.initial=number(args,"initialL",0,tank.capacity);
+  const double rain=args.contains("rainLpm") ? number(args,"rainLpm",0,100000) : 0;
+  // Runtime::reset keeps virtual NVM. A new test must start with a fresh owner.
+  auto display=std::make_unique<Frame>();
+  auto next=std::make_unique<Runtime>(display.get());
+  next->retainExternalClock(true);
+  next->configurePower(powerConfig(args));
+  auto calendar=args;
+  if (!calendar.contains("utc")) calendar["utc"]=0;
+  setCalendar(*next,calendar);
+  NvmImage seed;
+  if (args.contains("nvm")) {
+    if (args.contains("settings") || args.contains("rainMm"))
+      throw RequestError{"invalid_argument","Choose saved NVM or fresh settings and rain credit"};
+    const auto name=imageName(args);
+    if (!images.contains(name)) throw RequestError{"unknown_nvm","No saved NVM named "+name};
+    seed=images.value(name);
+  } else if (args.contains("settings") || args.contains("rainMm")) {
+    if (args.contains("settings") && !args.value("settings").isObject())
+      throw RequestError{"invalid_argument","settings must be an object"};
+    const auto mm=args.contains("rainMm") ? number(args,"rainMm",0,999.9) : 0;
+    seed.seed(args.value("settings").toObject(),mm,next->network().utc);
+  }
+  next->configureMeters(seed.meters);
+  next->configureAlerts(seed.alerts);
+  next->startWater(tank);
+  next->setRain(rain);
+  runtime=std::move(next);
+  frame=std::move(display);
+  recorder.begin(*runtime,{},[this]{ return snapshot(); });
+}
+
+QJsonObject Session::snapshot() const {
+  const auto& r=*runtime;
+  const auto& tank=*r.water();
+  const auto& w=r.water()->state();
+  // Share the firmware status contract with the local controller dashboard.
+  char json[2048];
+  r.network().status(json,sizeof(json));
+  const auto status=QJsonDocument::fromJson(json);
+  if (!status.isObject()) throw std::runtime_error("Invalid firmware status");
+  return {
+    {"loops",qint64(r.loops())},{"utcUs",qint64(r.calendarUs())},
+    {"firmware",status.object()},
+    {"hardware",hardwareState(r)},
+    {"water",QJsonObject{
+      {"capacityL",tank.config().capacity},{"lowL",tank.config().low},{"highL",tank.config().high},
+      {"pumpRateLpm",tank.pumpRate()},{"inletRateLpm",tank.inletRate()},{"leakRateLpm",tank.leakRate()},
+      {"leakLpm",w.leak},{"leakedL",w.leaked},{"spillLpm",w.spill},{"starting",w.starting},
+      {"volumeL",w.volume},{"inletLpm",w.inlet},{"outletLpm",w.outlet},{"rainLpm",w.rain},
+      {"suppliedL",w.supplied},{"pumpedL",w.pumped},{"collectedL",w.collected},
+      {"overflowL",w.overflow},{"dry",w.dry},{"lowClosed",w.lowClosed},{"highClosed",w.highClosed}}}
+  };
+}
+
+QJsonObject Session::dispatch(const QString& cmd,const QJsonObject& args) {
+  if (done) throw RequestError{"closed","Session has ended"};
+  if (cmd=="hello") {
+    fields(args,{});
+    return {{"commands",QJsonArray{"hello","reset","boot","status","step","advance","rain","press","water","stop","clock","power_cycle","nvm","inject","clear_faults","control","record","trace","screenshot","quit"}}};
+  }
+  if (cmd=="quit") {
+    fields(args,{});
+    done=true;
+    return {};
+  }
+  if (cmd=="reset") {
+    reset(args);
+    return snapshot();
+  }
+  auto& r=*runtime;
+  if (cmd=="record") {
+    fields(args,{"events","samples","periodUs","capacity"});
+    recorder.begin(r,args,[this]{ return snapshot(); });
+    return snapshot();
+  }
+  if (cmd=="trace") {
+    fields(args,{"stop"});
+    if (args.contains("stop") && !args.value("stop").isBool())
+      throw RequestError{"invalid_argument","stop must be boolean"};
+    return recorder.trace(r,args.value("stop").toBool());
+  }
+  if (cmd=="screenshot") {
+    fields(args,{});
+    return {{"width",160},{"height",128},{"format","rgb565le"},
+            {"pixels",QString::fromLatin1(frame->pixels.toBase64())},
+            {"labels",QJsonArray::fromStringList(frame->labels)},{"revision",qint64(frame->revision)}};
+  }
+  if (cmd=="nvm") {
+    fields(args,{"nvm"});
+    NvmImage image{r.savedMeters(),r.savedAlerts()};
+    if (args.contains("nvm")) {
+      const auto name=imageName(args);
+      if (images.size()>=32 && !images.contains(name))
+        throw RequestError{"invalid_argument","Maximum 32 NVM images per session"};
+      images.insert(name,image);
+    }
+    return image.describe();
+  }
+  if (cmd=="inject" || cmd=="clear_faults") {
+    changeLab(r,args,cmd=="clear_faults");
+  } else if (cmd=="clock") {
+    fields(args,{"utc","zone"});
+    setCalendar(r,args);
+  } else if (cmd=="power_cycle") {
+    fields(args,{"offUs"});
+    r.cyclePower(Time(number(args,"offUs",1,3600000000.0,true)));
+  } else if (cmd=="status") fields(args,{});
+  else if (cmd=="boot" || cmd=="step") {
+    fields(args,{});
+    if (r.frozen() || !r.board().logicOk())
+      throw RequestError{"not_ready","Restore controller power and resume execution before stepping"};
+    if (cmd=="step" || !r.network().ready) r.stepLoop();
+  } else if (cmd=="advance") {
+    fields(args,{"us"});
+    Time remaining=Time(number(args,"us",1,3600000000.0,true));
+    while (remaining) {
+      const auto chunk=std::min<Time>(remaining,1000000);
+      r.advance(chunk);
+      remaining-=chunk;
+      r.clearEvents(); // Keep memory bounded through large time jumps.
+    }
+  } else if (cmd=="rain") {
+    fields(args,{"lpm"});
+    r.setRain(number(args,"lpm",0,100000));
+  } else if (cmd=="press") {
+    fields(args,{"key"});
+    const QString key=args.value("key").toString();
+    Input pin;
+    if (key=="left") pin=Input::ValveKey;
+    else if (key=="middle") pin=Input::RearmKey;
+    else if (key=="right") pin=Input::PumpKey;
+    else throw RequestError{"invalid_argument","key must be left, middle or right"};
+    if (!r.network().ready) throw RequestError{"not_ready","Boot the controller first"};
+    r.setInput(pin,false);
+    r.advance(30000);
+    r.setInput(pin,true);
+    r.advance(30000);
+  } else if (cmd=="water" || cmd=="stop" || cmd=="control") {
+    QByteArray path="/api/stop";
+    if (cmd=="water") {
+      fields(args,{"litres"});
+      const int litres=int(number(args,"litres",1,pumpomat::maxRunLitres,true));
+      path="/api/water/"+QByteArray::number(litres);
+    } else if (cmd=="control") {
+      fields(args,{"action"});
+      static const QMap<QString,QByteArray> routes{
+        {"enter","/api/test/enter"},{"rearm","/api/rearm"},
+        {"valve_on","/api/valve/on"},{"valve_off","/api/valve/off"},
+        {"pump_on","/api/pump/on"},{"pump_off","/api/pump/off"}};
+      path=routes.value(args.value("action").toString());
+      if (path.isEmpty()) throw RequestError{"invalid_argument","Unknown Test action"};
+    } else fields(args,{});
+    if (r.frozen()) throw RequestError{"not_ready","Resume the frozen controller first"};
+    // Exercise the real local request checks. No GPIO shortcuts.
+    const int code=r.network().post(path.constData(),true);
+    if (code==503) throw RequestError{"not_ready","Boot the controller first"};
+    if (code!=202) throw RequestError{"rejected",QString("Firmware rejected command (%1)").arg(code)};
+    // A caller can advance into a HAL delay in the middle of an iteration.
+    // Finish that iteration and, if necessary, the one that consumes the request.
+    r.stepLoop();
+    if (r.network().pending!=pumpomat::Command::None) r.stepLoop();
+  } else throw RequestError{"unknown_command","Unknown command: "+cmd};
+  r.clearEvents();
+  return snapshot();
+}
+
+QJsonObject Session::execute(const QJsonObject& request) {
+  QJsonObject reply{{"version",version},{"ok",false}};
+  try {
+    if (request.contains("id")) {
+      const auto id=request.value("id");
+      if (!id.isString()) number(request,"id",0,9007199254740991.0,true);
+      reply["id"]=id;
+    }
+    fields(request,{"version","id","cmd","args"});
+    if (request.contains("version") && request.value("version").toInt(-1)!=version)
+      throw RequestError{"unsupported_version","Expected protocol version 1"};
+    if (!request.value("cmd").isString() || request.value("cmd").toString().isEmpty() ||
+        (request.contains("args") && !request.value("args").isObject()))
+      throw RequestError{"invalid_request","Expected a command string and optional args object"};
+    reply["result"]=dispatch(request.value("cmd").toString(),request.value("args").toObject());
+    reply["ok"]=true;
+  } catch (const RequestError& error) {
+    reply["error"]=QJsonObject{{"code",error.code},{"message",error.message}};
+  } catch (const std::invalid_argument& error) {
+    reply["error"]=QJsonObject{{"code","invalid_argument"},{"message",QString::fromUtf8(error.what())}};
+  } catch (const std::exception& error) {
+    reply["error"]=QJsonObject{{"code","runtime_error"},{"message",QString::fromUtf8(error.what())}};
+  }
+  reply["timeUs"]=qint64(runtime->now());
+  return reply;
+}
+}

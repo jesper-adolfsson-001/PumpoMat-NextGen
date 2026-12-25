@@ -1,0 +1,48 @@
+name: Build firmware and simulator
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: SW
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.12'
+      - name: Install PlatformIO and Qt installer
+        run: python -m pip install platformio==6.2.0 aqtinstall==3.3.0
+      - name: Install Qt for MSVC
+        run: python -m aqt install-qt windows desktop 6.8.3 win64_msvc2022_64 --archives qtbase -O build/Qt
+      - name: Configure Windows simulator with required Qt GUI
+        run: cmake -S . -B build/ci -G "Visual Studio 17 2022" -A x64 -DREQUIRE_GUI:BOOL=ON
+      # The esp32_check dependency builds both profiles and supplies Adafruit GFX to SIL.
+      - name: Build watercontroller, network_check and Windows Release
+        run: cmake --build build/ci --config Release --parallel 2
+      - name: Verify firmware and simulator outputs
+        run: |
+          foreach ($file in @(
+            '.pio/build/watercontroller/firmware.bin',
+            '.pio/build/network_check/firmware.bin',
+            'build/ci/Release/PumpoMat.exe',
+            'build/ci/Release/pumpomat_sil.exe',
+            'build/ci/Release/pumpomat_engine.exe'
+          )) {
+            if (!(Test-Path -LiteralPath $file -PathType Leaf) -or (Get-Item -LiteralPath $file).Length -eq 0) {
+              throw "Missing or empty build output $file"
+            }
+          }

@@ -1,0 +1,155 @@
+cmake_minimum_required(VERSION 3.20)
+project(PumpoMat LANGUAGES CXX)
+
+find_program(PIO NAMES pio platformio HINTS "$ENV{USERPROFILE}/.platformio/penv/Scripts" REQUIRED)
+add_custom_target(esp32_check
+  COMMAND "${PIO}" run -e watercontroller -e network_check
+  WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+  VERBATIM)
+
+add_library(pumpomat STATIC
+  lib/PumpoMat/src/Network.cpp
+  lib/PumpoMat/src/Watering.cpp
+  lib/PumpoMat/src/Weekly.cpp
+  lib/PumpoMat/src/WeeklyPanel.cpp
+  lib/PumpoMat/src/CalibrationRun.cpp
+  lib/PumpoMat/src/Flow.cpp
+  lib/PumpoMat/src/WaterBalance.cpp
+  lib/PumpoMat/src/Home.cpp
+  lib/PumpoMat/src/Alerts.cpp
+  lib/PumpoMat/src/Controls.cpp
+  lib/PumpoMat/src/Dashboard.cpp
+  lib/PumpoMat/src/PumpoMat.cpp
+  lib/PumpoMat/src/sprinkl.cpp)
+target_include_directories(pumpomat PUBLIC lib/PumpoMat/src)
+target_compile_features(pumpomat PUBLIC cxx_std_11)
+target_compile_definitions(pumpomat PUBLIC PUMPOMAT_SIL)
+add_dependencies(pumpomat esp32_check)
+
+enable_testing()
+add_executable(controller_tests tests/controller_tests.cpp)
+target_link_libraries(controller_tests PRIVATE pumpomat)
+add_test(NAME controller COMMAND controller_tests)
+
+add_library(sil_runtime STATIC targets/sil/Runtime.cpp simulation/hardware/Board.cpp simulation/physics/Water.cpp)
+target_include_directories(sil_runtime PUBLIC targets/sil simulation/hardware simulation/physics)
+target_compile_features(sil_runtime PUBLIC cxx_std_17)
+target_link_libraries(sil_runtime PUBLIC pumpomat)
+
+add_executable(pumpomat_sil targets/sil/main.cpp)
+target_link_libraries(pumpomat_sil PRIVATE sil_runtime)
+add_test(NAME sil_cli COMMAND pumpomat_sil --us 4200000 --at 4030000 pump-key 0 --at 4055000 pump-key 1 --at 4100000 rearm-key 0)
+set_tests_properties(sil_cli PROPERTIES PASS_REGULAR_EXPRESSION "4120000.pump-rearm.1")
+add_executable(sil_tests tests/sil_tests.cpp)
+target_link_libraries(sil_tests PRIVATE sil_runtime)
+add_test(NAME sil_runtime COMMAND sil_tests)
+set_tests_properties(sil_cli sil_runtime PROPERTIES TIMEOUT 15)
+add_executable(hardware_tests tests/hardware_tests.cpp)
+target_link_libraries(hardware_tests PRIVATE sil_runtime)
+add_test(NAME board_hardware COMMAND hardware_tests)
+set_tests_properties(board_hardware PROPERTIES TIMEOUT 15)
+
+add_executable(power_tests tests/power_tests.cpp)
+target_link_libraries(power_tests PRIVATE sil_runtime)
+add_test(NAME supply_voltage COMMAND power_tests)
+add_test(NAME voltage_cli COMMAND pumpomat_sil --us 4500000 --threshold monitor 21000 21500
+  --at 4100000 mv 21100 --dip 4200000 19000 100000 --ramp 4350000 24000 50000)
+set_tests_properties(voltage_cli PROPERTIES PASS_REGULAR_EXPRESSION "4200000.field-ok.0")
+set_tests_properties(supply_voltage voltage_cli PROPERTIES TIMEOUT 15)
+
+add_executable(calibration_tests tests/calibration_tests.cpp)
+target_link_libraries(calibration_tests PRIVATE sil_runtime)
+add_test(NAME bypass_calibration COMMAND calibration_tests)
+
+add_executable(weekly_tests tests/weekly_tests.cpp)
+target_link_libraries(weekly_tests PRIVATE sil_runtime)
+add_test(NAME weekly_watering COMMAND weekly_tests)
+set_tests_properties(weekly_watering PROPERTIES TIMEOUT 60)
+
+add_executable(balance_tests tests/balance_tests.cpp)
+target_link_libraries(balance_tests PRIVATE sil_runtime)
+add_test(NAME rain_credit COMMAND balance_tests)
+
+add_executable(manual_tests tests/manual_tests.cpp)
+target_link_libraries(manual_tests PRIVATE sil_runtime)
+add_test(NAME manual_watering COMMAND manual_tests)
+set_tests_properties(manual_watering PROPERTIES TIMEOUT 30)
+
+add_executable(water_tests tests/water_tests.cpp)
+target_link_libraries(water_tests PRIVATE sil_runtime)
+add_test(NAME water_balance COMMAND water_tests)
+add_test(NAME rain_cli COMMAND pumpomat_sil --initial 299 --rain 0 heavy --rain 1500000 off --us 2000000)
+set_tests_properties(rain_cli PROPERTIES PASS_REGULAR_EXPRESSION "2000000.overflow-L.1.000000")
+set_tests_properties(water_balance rain_cli PROPERTIES TIMEOUT 30)
+
+list(APPEND CMAKE_PREFIX_PATH "${PROJECT_SOURCE_DIR}/build/Qt/6.8.3/msvc2022_64")
+option(REQUIRE_GUI "Fail configuration if Qt is unavailable" OFF)
+if(REQUIRE_GUI)
+  find_package(Qt6 6.5 REQUIRED COMPONENTS Widgets Test Network)
+else()
+  find_package(Qt6 6.5 QUIET COMPONENTS Widgets Test Network)
+endif()
+set(have_desktop ${Qt6_FOUND})
+find_package(Qt6 6.5 QUIET COMPONENTS Core)
+if(TARGET Qt6::Core)
+  # Both display adapters use the GFX implementation installed by PlatformIO.
+  add_library(sil_panel STATIC desktop/Panel.cpp desktop/Canvas.cpp)
+  add_dependencies(sil_panel esp32_check)
+  target_link_libraries(sil_panel PUBLIC sil_runtime Qt6::Core)
+  target_include_directories(sil_panel PUBLIC desktop desktop/compat
+    "${PROJECT_SOURCE_DIR}/.pio/libdeps/watercontroller/Adafruit GFX Library")
+  target_compile_definitions(sil_panel PUBLIC ARDUINO=10800 PRIVATE _CRT_SECURE_NO_WARNINGS)
+endif()
+if(have_desktop)
+  add_subdirectory(desktop)
+else()
+  message(STATUS "Qt unavailable. Building headless SIL only. See SIL.md")
+endif()
+
+# The script interface uses Qt Core only. Keep the standalone CLI Qt-free.
+if(TARGET sil_panel)
+  add_library(sil_engine STATIC simulation/engine/Session.cpp simulation/engine/Preconditions.cpp simulation/engine/Lab.cpp simulation/engine/Recorder.cpp)
+  target_include_directories(sil_engine PUBLIC simulation/engine)
+  target_link_libraries(sil_engine PUBLIC sil_panel)
+  add_executable(pumpomat_engine targets/sil/engine_main.cpp)
+  target_link_libraries(pumpomat_engine PRIVATE sil_engine)
+  add_custom_command(TARGET pumpomat_engine POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:Qt6::Core>" "$<TARGET_FILE_DIR:pumpomat_engine>"
+    VERBATIM)
+  add_executable(engine_tests tests/engine_tests.cpp)
+  target_link_libraries(engine_tests PRIVATE sil_engine)
+  add_dependencies(engine_tests pumpomat_engine)
+  add_test(NAME script_engine COMMAND engine_tests "$<TARGET_FILE:pumpomat_engine>")
+  set_tests_properties(script_engine PROPERTIES TIMEOUT 30)
+
+  # A local uv/venv installation opts this build into Python scenarios.
+  set(sil_python "${PROJECT_SOURCE_DIR}/.venv/Scripts/python.exe")
+  if(NOT EXISTS "${sil_python}")
+    find_package(Python3 3.10 QUIET COMPONENTS Interpreter)
+    set(sil_python "${Python3_EXECUTABLE}")
+  endif()
+  execute_process(COMMAND "${sil_python}" -c "import pytest"
+    RESULT_VARIABLE pytest_check ERROR_QUIET)
+  if(TARGET controller_ui)
+    target_compile_definitions(controller_ui PRIVATE
+      SIL_PROJECT_ROOT="${PROJECT_SOURCE_DIR}" SIL_PYTHON="${sil_python}")
+    add_dependencies(PumpoMatGui pumpomat_engine)
+  endif()
+  if(pytest_check STREQUAL "0")
+    add_test(NAME python_scenarios
+      COMMAND "${sil_python}" -m pytest -q tests/python --engine "$<TARGET_FILE:pumpomat_engine>"
+        --sil-report "${CMAKE_BINARY_DIR}/sil-reports/$<CONFIG>/suite.html"
+      WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
+    set_tests_properties(python_scenarios PROPERTIES TIMEOUT 120)
+    if(TARGET controller_ui)
+      add_executable(runner_tests tests/runner_tests.cpp)
+      target_link_libraries(runner_tests PRIVATE controller_ui Qt6::Test)
+      target_compile_definitions(runner_tests PRIVATE SIL_PROJECT_ROOT="${PROJECT_SOURCE_DIR}")
+      add_dependencies(runner_tests pumpomat_engine)
+      add_test(NAME gui_test_runner COMMAND runner_tests -platform offscreen)
+      set_tests_properties(gui_test_runner PROPERTIES TIMEOUT 90)
+    endif()
+  else()
+    message(STATUS "Python scenarios disabled. Run uv sync in software to enable pytest.")
+  endif()
+endif()
