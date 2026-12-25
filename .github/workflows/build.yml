@@ -1,4 +1,4 @@
-name: Build firmware and simulator
+name: Build firmware and test simulator
 
 on:
   push:
@@ -24,8 +24,11 @@ jobs:
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: '3.12'
-      - name: Install PlatformIO and Qt installer
-        run: python -m pip install platformio==6.2.0 aqtinstall==3.3.0
+      - name: Install build tools and uv
+        run: python -m pip install platformio==6.2.0 aqtinstall==3.3.0 uv==0.11.28
+      # CMake discovers pytest in SW/.venv during configuration.
+      - name: Install locked SIL test dependencies
+        run: uv sync --locked --python 3.12
       - name: Install Qt for MSVC
         run: python -m aqt install-qt windows desktop 6.8.3 win64_msvc2022_64 --archives qtbase -O build/Qt
       - name: Configure Windows simulator with required Qt GUI
@@ -46,3 +49,31 @@ jobs:
               throw "Missing or empty build output $file"
             }
           }
+      - name: Run native SIL and Python regressions
+        id: tests
+        working-directory: SW/build/ci
+        run: |
+          ctest -C Release --no-tests=error --output-on-failure --output-log ctest.log --output-junit results.xml
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          [xml]$results = Get-Content -Raw results.xml
+          foreach ($required in 'sil_runtime', 'virtual_controller', 'gui_test_runner', 'python_scenarios') {
+            if ($required -notin $results.testsuite.testcase.name) {
+              throw "CTest did not run $required"
+            }
+          }
+          if (!(Select-String -LiteralPath sil-reports/Release/suite.html -SimpleMatch '"complete":true' -Quiet)) {
+            throw 'Missing or incomplete SIL report'
+          }
+      - name: Save SIL report, logs and failure evidence
+        if: ${{ always() && steps.tests.outcome != 'skipped' }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: sil-results
+          retention-days: 14
+          if-no-files-found: error
+          path: |
+            SW/build/ci/sil-reports/Release/suite.html
+            SW/build/ci/ctest.log
+            SW/build/ci/results.xml
+            SW/build/ci/Testing/Temporary/*.log
+            SW/build/sil-failures/

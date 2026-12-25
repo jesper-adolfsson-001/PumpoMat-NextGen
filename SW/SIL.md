@@ -4,7 +4,9 @@ From the SW folder, use PowerShell with the [baseline toolchain](BASELINE.md).
 
 ## GitHub Actions builds
 
-The [build workflow](../.github/workflows/build.yml) runs on branch pushes, pull requests and manual dispatch. It requires Qt and builds Release in `SW/build/ci` with Visual Studio 2022. CMake runs both PlatformIO environments before compiling the simulator. The workflow checks both firmware binaries and the GUI, CLI and test engine executables. It does not flash hardware, run CTest or publish releases.
+The [build workflow](../.github/workflows/build.yml) runs on branch pushes, pull requests and manual dispatch. It installs the locked Python dependencies before CMake discovers tests, requires Qt and builds Release in `SW/build/ci` with Visual Studio 2022. CMake runs both PlatformIO environments before compiling the simulator. The workflow checks both firmware binaries and the GUI, CLI and test engine executables, then runs the full Release CTest suite including pytest.
+
+In GitHub Actions, open the run summary and download **sil-results** under **Artifacts** within 14 days. Extract the ZIP and open `ci/sil-reports/Release/suite.html` offline. The archive includes CTest logs and JUnit XML. If a scenario using the `sil` fixture fails, look under `sil-failures/` for available traces, snapshots and TFT images. Failed tests keep the run red while the upload step collects available files. A build failure before CTest starts produces no test archive.
 
 Local builds still use `.\build.ps1 -Release -Test` independently of GitHub Actions.
 
