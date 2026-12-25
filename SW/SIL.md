@@ -4,7 +4,9 @@ From the SW folder, use PowerShell with the [baseline toolchain](BASELINE.md).
 
 ## GitHub Actions builds
 
-The [build workflow](../.github/workflows/build.yml) runs on branch pushes, pull requests and manual dispatch. It installs the locked Python dependencies before CMake discovers tests, requires Qt and builds Release in `SW/build/ci` with Visual Studio 2022. CMake runs both PlatformIO environments before compiling the simulator. The workflow checks both firmware binaries and the GUI, CLI and test engine executables, then runs the full Release CTest suite including pytest.
+The [build workflow](../.github/workflows/build.yml) runs on branch pushes and pull requests that change files under `SW/` or `.github/`, including documentation in those directories. Changes confined to the root README, `docs/`, `MECH/` or `HW/` skip software CI. Manual runs and `milestone-*` tags work regardless of which files changed.
+
+The workflow installs the locked Python dependencies before CMake discovers tests, requires Qt and builds Release in `SW/build/ci` with Visual Studio 2022. CMake runs both PlatformIO environments before compiling the simulator. The workflow checks both firmware binaries and the GUI, CLI and test engine executables, then runs the full Release CTest suite including pytest.
 
 In GitHub Actions, open the run **Summary** to see pass, failure and skip counts and elapsed times. CTest counts the Python suite once. The Python row breaks it down by scenario. Missing or incomplete reports show as unavailable.
 
@@ -47,7 +49,7 @@ Open **Network...** for the [local dashboard, NTP and outbound REST controls](NE
 
 ## Manual watering
 
-After the splash, enable the tank and press **V** for Water, **R** for Review and **V** to start the initial 10 L dose. Press **R** while pumping to cancel. Select **Setup** for firmware settings. See the [Phase B guide](PHASE-B.md).
+After the splash, enable the tank and press **V** for Water, **R** for Review and **P** to start the initial 10 L dose. Press **R** while pumping to cancel. Select **Setup** for firmware settings. See the [Phase B guide](PHASE-B.md).
 
 ## Sensor faults
 

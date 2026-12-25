@@ -41,7 +41,7 @@ flowchart TB
 
 Use the [firmware baseline](BASELINE.md) for GPIO assignments. Keep the simulated wiring independently testable against that table. Model buttons, LED, active-low backlight, a 160 x 128 RGB565 TFT with partial updates, two PCNT channels, supply monitoring, input conditioning, series float contacts, independent restart latches, drivers, pump relay and valve coil. Start with logical behaviour and configurable delays. Add measured bounce, thresholds, filtering and release times where relevant.
 
-Trace command, GPIO, latch permission, driver, coil, physical actuator and flow separately. A series float opening can interrupt coil power before a filtered trip clears permission. Check the selected board revision against the [interlock requirements](../TANK-INTERLOCK-REQUIREMENTS.md). Test power-up disarmed, field or logic supply loss, simultaneous trip and re-arm, held re-arm and command stuck high. A recognized trip requires a fresh valid edge with command off and safe inputs, followed by a separate command. Firmware has no latch readback. Verify circuit timing on hardware.
+Trace command, GPIO, latch permission, driver, coil, physical actuator and flow separately. A series float opening can interrupt coil power before a filtered trip clears permission. Check the selected board revision against the [interlock requirements](../HW/TANK-INTERLOCK-REQUIREMENTS.md). Test power-up disarmed, field or logic supply loss, simultaneous trip and re-arm, held re-arm and command stuck high. A recognized trip requires a fresh valid edge with command off and safe inputs, followed by a separate command. Firmware has no latch readback. Verify circuit timing on hardware.
 
 ## Physical model
 

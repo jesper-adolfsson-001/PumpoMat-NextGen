@@ -4,7 +4,14 @@ on:
   push:
     branches: ['**']
     tags: ['milestone-*']
+    # GitHub applies path filters to branch pushes, never to tags.
+    paths:
+      - 'SW/**'
+      - '.github/**'
   pull_request:
+    paths:
+      - 'SW/**'
+      - '.github/**'
   workflow_dispatch:
 
 permissions:
