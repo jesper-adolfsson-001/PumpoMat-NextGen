@@ -1,0 +1,66 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="458" viewBox="0 0 1120 458" role="img" aria-labelledby="title desc">
+  <title id="title">Controller, panel and field interfaces</title>
+  <desc id="desc">Buttons and a display connect to the ESP32. Flow pulses and float and supply states feed the controller. The ESP32 sends separate commands and re-arm pulses to two hardware channels. The high float is in series with the valve coil and the low float with the pump relay coil.</desc>
+  <rect width="1120" height="458" rx="20" fill="#0b1e2b"/>
+  <g font-family="Segoe UI, Arial, sans-serif" font-size="19" fill="#f0f8fa">
+    <g font-size="15" font-weight="bold" letter-spacing="2">
+      <text x="32" y="40" fill="#69e3f5">02   /   CONTROL INTERFACES</text>
+      <text x="1088" y="40" text-anchor="end" fill="#aec5d0">LOGIC   ·   3.3 V       /       FIELD   ·   24 V</text>
+    </g>
+    <g fill="#112f40" stroke="#365869" stroke-width="2">
+      <rect x="32" y="76" width="184" height="202" rx="14"/>
+      <rect x="354" y="76" width="205" height="202" rx="14"/>
+      <rect x="726" y="76" width="362" height="90" rx="14"/>
+      <rect x="726" y="188" width="362" height="90" rx="14"/>
+      <rect x="32" y="348" width="430" height="80" rx="14"/>
+      <rect x="586" y="348" width="502" height="80" rx="14"/>
+    </g>
+    <!-- Front panel, shown from outside. -->
+    <g stroke="#a3d9e5" stroke-width="2">
+      <rect x="68" y="96" width="112" height="112" rx="9" fill="#1b4053"/>
+      <rect x="95" y="112" width="56" height="44" rx="3" fill="#071c27"/>
+      <circle cx="165" cy="121" r="4" fill="#88e2b3"/>
+      <g fill="#102532">
+        <circle cx="96" cy="181" r="9"/><circle cx="124" cy="181" r="9"/><circle cx="152" cy="181" r="9"/>
+      </g>
+      <path d="M104 124h30m-30 9h38m-38 9h19" stroke="#69e3f5" stroke-linecap="round"/>
+    </g>
+    <g text-anchor="middle">
+      <text x="124" y="248" font-weight="bold">Front panel</text>
+      <text x="456" y="125" font-size="26" font-weight="bold">ESP32</text>
+      <g fill="#c7dde5">
+        <text x="456" y="163">Watering logic</text><text x="456" y="198">Pulse counters</text>
+        <text x="456" y="233">Display driver</text>
+      </g>
+    </g>
+    <g stroke="#69e3f5" stroke-width="2.5" fill="none" stroke-linejoin="round">
+      <path d="M216 133H349l-9-6m9 6-9 6M354 221H221l9-6m-9 6 9 6"/>
+      <path d="M246 348V310H413V283l-6 9m6-9 6 9"/>
+      <path d="M837 348V310H500V283l-6 9m6-9 6 9"/>
+    </g>
+    <g text-anchor="middle" fill="#99e9f4" font-size="17">
+      <text x="285" y="118">3 keys</text>
+      <text x="285" y="197">SPI + LED</text>
+      <text x="285" y="246">PWM light</text>
+      <text x="247" y="400" font-size="19" fill="#c7dde5">Inlet and outlet pulses</text>
+      <text x="837" y="400" font-size="19" fill="#c7dde5">Low float, high float and field supply OK</text>
+    </g>
+    <g font-weight="bold" text-anchor="middle">
+      <text x="247" y="375">Flow meters</text><text x="837" y="375">Field inputs</text>
+    </g>
+    <g fill="none" stroke="#ffc678" stroke-width="2.5">
+      <path d="M559 121H721l-9-6m9 6-9 6M559 233H721l-9-6m9 6-9 6"/>
+      <path d="M918 76v90m0 22v90" stroke="#365869"/>
+    </g>
+    <g fill="#ffcf90" text-anchor="middle" font-size="17">
+      <text x="642" y="108">Valve command</text><text x="642" y="146">+ re-arm</text>
+      <text x="642" y="220">Pump command</text><text x="642" y="258">+ re-arm</text>
+    </g>
+    <g text-anchor="middle">
+      <text x="822" y="112" font-weight="bold">Valve latch</text><text x="822" y="140" fill="#c7dde5">and driver</text>
+      <text x="822" y="224" font-weight="bold">Pump latch</text><text x="822" y="252" fill="#c7dde5">and driver</text>
+      <text x="1003" y="112" fill="#ffcf90">High float</text><text x="1003" y="140">Valve coil</text>
+      <text x="1003" y="224" fill="#ffcf90">Low float</text><text x="1003" y="252">Relay coil</text>
+    </g>
+  </g>
+</svg>

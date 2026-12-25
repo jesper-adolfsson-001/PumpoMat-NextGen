@@ -1,0 +1,71 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 394" width="1120" height="394" role="img" aria-labelledby="title desc">
+  <title id="title">PumpoMat water circuit</title>
+  <desc id="desc">All supply water passes through a normally closed valve and the inlet meter. Rain enters the tank independently. Pump discharge splits between an outlet meter and a parallel bypass, then rejoins before reaching the garden. The high float interrupts filling and the low float interrupts pumping.</desc>
+  <defs>
+    <linearGradient id="water" x2="0" y2="1">
+      <stop stop-color="#16849a"/><stop offset="1" stop-color="#104357"/>
+    </linearGradient>
+    <pattern id="grid" width="24" height="24" patternUnits="userSpaceOnUse">
+      <circle cx="12" cy="12" r="1" fill="#264250"/>
+    </pattern>
+    <g id="meter">
+      <circle r="29" fill="#0e2635" stroke="#58d9ed" stroke-width="3"/>
+      <path d="M-19 3h7V-9H0v18h12V-3h7" fill="none" stroke="#a2eff8" stroke-width="3" stroke-linejoin="round"/>
+    </g>
+    <path id="arrow" d="M-6-7 5 0-6 7" fill="none" stroke="#a2eff8" stroke-width="3" stroke-linecap="round"/>
+  </defs>
+  <rect width="1120" height="394" rx="20" fill="#0b1e2b"/>
+  <rect width="1120" height="394" rx="20" fill="url(#grid)"/>
+  <g font-family="Segoe UI, Arial, sans-serif" font-size="20" fill="#f0f8fa">
+    <g font-size="15" font-weight="bold" letter-spacing="2.4">
+      <text x="32" y="40" fill="#69e3f5">01   /   WATER PATH</text>
+      <text x="1088" y="40" text-anchor="end" fill="#aec5d0">PUMPOMAT   ·   SPRINKL</text>
+    </g>
+    <!-- Separate supply and rain paths. The meter on the outlet measures delivery. -->
+    <g fill="none" stroke="#58d9ed" stroke-width="6" stroke-linejoin="round">
+      <path d="M55 175H386V125Q386 113 398 113H485V162"/>
+      <path d="M656 266H1027V212"/>
+      <path d="M837 266V166Q837 154 849 154H957Q969 154 969 166V266"/>
+    </g>
+    <g fill="#a2eff8">
+      <circle cx="837" cy="266" r="6"/><circle cx="969" cy="266" r="6"/>
+    </g>
+    <g xmlns:xlink="http://www.w3.org/1999/xlink">
+      <use xlink:href="#arrow" x="118" y="175"/><use xlink:href="#arrow" x="249" y="175"/>
+      <use xlink:href="#arrow" x="432" y="113"/><use xlink:href="#arrow" x="707" y="266"/>
+      <use xlink:href="#arrow" x="857" y="266"/><use xlink:href="#arrow" x="996" y="266"/>
+      <use xlink:href="#arrow" x="903" y="154"/>
+      <use xlink:href="#meter" x="315" y="175"/><use xlink:href="#meter" x="903" y="266"/>
+    </g>
+    <g stroke="#a2eff8" stroke-width="3" fill="#103a4c" stroke-linejoin="round">
+      <path d="M55 144C51 153 37 165 37 177a18 18 0 0 0 36 0C73 165 59 153 55 144Z"/>
+      <path d="M157 154 215 196V154L157 196Z"/>
+      <path d="M186 175V143"/><rect x="171" y="122" width="30" height="22" rx="4"/>
+      <circle cx="774" cy="266" r="32"/><path d="M762 249 790 266 762 283Z" fill="#58d9ed"/>
+      <path d="M748 300h52M1007 212h40" stroke-linecap="round"/>
+      <path d="M1027 204q-13-42-45-31m45 31q13-42 45-31m-45 31v-56" fill="none" stroke-dasharray="6 7" stroke-linecap="round"/>
+    </g>
+    <!-- Tank section with two independent contact levels. -->
+    <path d="M450 207q26-11 52 0t52 0 52 0 52 0V295q0 12-12 12H462q-12 0-12-12Z" fill="url(#water)"/>
+    <path d="M450 207q26-11 52 0t52 0 52 0 52 0" stroke="#75e7f5" stroke-width="3" fill="none"/>
+    <path d="M450 140V295q0 12 12 12h184q12 0 12-12V140" stroke="#ccdee4" stroke-width="5" fill="none" stroke-linecap="round"/>
+    <path d="M485 169v19m-8-14v7m16-7v7M590 93l-6 15m26-15-6 15m26-15-6 15m-28 13-6 15m26-15-6 15" stroke="#58d9ed" stroke-width="4" stroke-linecap="round"/>
+    <g fill="#ffc678" stroke="#ffc678" stroke-width="3">
+      <path d="M658 166h-25l-16 9M658 286h-25l-16-9" fill="none"/>
+      <circle cx="612" cy="175" r="6"/><circle cx="612" cy="277" r="6"/>
+    </g>
+    <g fill="#ffe0a6" font-size="17" font-weight="bold" text-anchor="end">
+      <text x="594" y="181">High float</text><text x="594" y="283">Low float</text>
+    </g>
+    <g text-anchor="middle" font-weight="bold">
+      <text x="62" y="238">Supply</text><text x="186" y="238">Valve</text><text x="315" y="238">Inlet meter</text>
+      <text x="608" y="72">Rain</text><text x="554" y="345">Storage tank</text>
+      <text x="903" y="128" fill="#a2eff8">Bypass</text>
+      <text x="774" y="345">Pump</text><text x="903" y="345">Outlet meter</text><text x="1031" y="345">Garden</text>
+    </g>
+    <g fill="#b7d1dc" font-size="17" text-anchor="middle">
+      <text x="186" y="264">24 V · NC</text><text x="315" y="264">Fill volume</text>
+      <text x="774" y="370">Relay control</text><text x="903" y="370">Branch flow</text>
+    </g>
+  </g>
+</svg>

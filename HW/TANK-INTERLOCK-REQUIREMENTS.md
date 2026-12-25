@@ -1,6 +1,6 @@
 # Tank control hardware latch requirements
 
-Updated 2026-09-21. Implemented as schematic revision F; see `esp32-tank-design/TANK-CONTROL.md` for the circuit, timing, validation and remaining production checks. Independent series MOSFETs provide command and permission switching. The external Finder relay remains unchanged.
+These requirements describe the revision F design from 2026-09-21, which used independent series MOSFETs for command and permission switching. See [revision N tank controls](Test001/TANK-CONTROL.md) for the current circuit. It combines command and permission in logic and puts each float contact in series with its coil. The external Finder relay remains unchanged.
 
 ## Confirmed loads and interfaces
 
