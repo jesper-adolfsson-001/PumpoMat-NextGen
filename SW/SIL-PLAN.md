@@ -1,5 +1,13 @@
 # PumpoMat software-in-the-loop plan
 
+## Current status
+
+Phases 1 through 8.9.4 are complete. [Milestone 2](https://github.com/jesper-adolfsson-001/PumpoMat-NextGen/releases/tag/milestone-2-sprinkl-sil) includes the Windows simulator and runtime dependencies, ESP32 firmware and test reports. All 17 CTest entries passed, including the suite of 64 Python scenarios.
+
+The controller hardware is built. Manual checks confirmed that the valve coil control, pump relay control, float switches, LED, TFT display and flow meters behaved as expected. These checks establish a functional baseline for continued product and user interface development. They do not establish timing accuracy, sensor calibration or hardware behaviour during power interruptions and combined faults.
+
+Phase 9 and the remaining phase 10 work are deferred. Neither blocks application development.
+
 ## Goal and execution paths
 
 Develop and debug one embedded C++ application on ESP32 and Windows. Run the same control logic, button handling, startup animation and screen drawing in both environments. Verify the real electronics and timing on the bench.
@@ -103,8 +111,8 @@ Inject at the failing component. Support immediate, scheduled, conditional, peri
 | 8.9.2 | Build both PlatformIO ESP32 profiles and the Windows MSVC/Qt simulator on GitHub Actions. Keep the local build script usable independently. |
 | 8.9.3 | Run the native SIL tests and Python regression suite on GitHub Actions. Retain the offline HTML report, logs and available failure evidence even when a test fails. |
 | 8.9.4 | Package tagged milestones as downloadable releases after verification passes. Include the firmware, Windows simulator and runtime dependencies, test reports and version information. |
-| 9 | Signal charts, recording, replay and measurement export |
-| 10 | Bench comparison, calibration, documented limitations and Windows package |
+| 9 | **Deferred.** Add live signal charts, session recording and replay, and measurement export to the interactive simulator. Automated test reports already include signal plots and CSV export. |
+| 10 | **Partially complete.** Manual hardware checks are complete and the Windows package shipped in phase 8.9.4. Defer comparison of measured and simulated signals, calibration and documentation of remaining model limitations. |
 
 Milestones are a virtual controller after phase 3, a closed water loop after phase 6 and a complete test bench after phase 10. Add tests throughout.
 
