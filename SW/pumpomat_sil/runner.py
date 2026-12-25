@@ -197,8 +197,9 @@ def main() -> int:
     import pytest
 
     selected = request.get("ids")
-    args = ["-q", "--tb=short", "--color=no", "--capture=sys", "tests/python",
-            "--engine", request["engine"]]
+    # The engine may live outside this project. Keep evidence in the worker's project.
+    args = ["-q", "--tb=short", "--color=no", "--capture=sys", "--rootdir=.",
+            "tests/python", "--engine=" + request["engine"]]
     if selected is None:
         args.append("--collect-only")
     return int(pytest.main(args, plugins=[Reporter(selected, request.get("report"))]))

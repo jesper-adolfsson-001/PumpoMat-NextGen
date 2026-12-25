@@ -143,6 +143,7 @@ def test_wait(sil):
   auto html=reportHtml(probe);
   CHECK(html.contains("intentional runner failure") && html.contains("not applicable"));
   QDir artifacts(evidence->property("directory").toString());
+  CHECK(artifacts.absolutePath().startsWith(root.absoluteFilePath("build/sil-failures/")));
   CHECK(artifacts.exists("tft.png") && artifacts.exists("state.json") && artifacts.exists("trace.csv"));
   button(probe,"selectFailedTests")->click();
   CHECK(scenario(cases,"test_fail")->checkState(0)==Qt::Checked);
