@@ -25,9 +25,9 @@ PumpoMat is an AI-assisted engineering project spanning the printed enclosure pa
 
 | Design | Start here | Interface to the rest of the system |
 | --- | --- | --- |
-| [**MECH**](MECH/) | [FreeCAD holder and macros](MECH/README.md) | Locates the display PCB, viewing window, LED and three keys in the enclosure lid. |
-| [**HW**](HW/) | [KiCad 10 project](HW/Test001/Test001.kicad_pro) | Connects the ESP32 to the panel, flow meters, float switches and two 24 V control channels. |
-| [**SW**](SW/) | [Shared C++ controller](SW/lib/PumpoMat/src/) | Reads contacts and pulses, draws the display and issues separate commands and re-arm pulses for the valve and pump. |
+| [**MECH**](MECH/) | [Panel geometry and FreeCAD workflow](MECH/README.md) | Locates the display PCB, viewing window, LED and three keys in the enclosure lid. |
+| [**HW**](HW/) | [KiCad design and connector map](HW/README.md) | Connects the ESP32 to the panel, flow meters, float switches and two 24 V control channels. |
+| [**SW**](SW/) | [Firmware architecture and simulator](SW/README.md) | Reads contacts and pulses, draws the display and issues separate commands and re-arm pulses for the valve and pump. |
 
 ### Mechanical fit
 

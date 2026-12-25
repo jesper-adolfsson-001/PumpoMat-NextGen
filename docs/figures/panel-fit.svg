@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="512" viewBox="0 0 1120 512" role="img" aria-labelledby="title desc">
+  <title id="title">Faceplate and lid registration</title>
+  <desc id="desc">Exterior view with the lid cutout and six clip locations projected behind the faceplate. The window centre is 2.5 mm right of the PCB centre. Dimensions are nominal.</desc>
+  <rect width="1120" height="512" rx="20" fill="#0b1e2b"/>
+  <g font-family="Segoe UI, Arial, sans-serif" font-size="19" fill="#f0f8fa">
+    <g font-size="15" font-weight="bold" letter-spacing="2">
+      <text x="32" y="40" fill="#69e3f5">MECH   /   PANEL GEOMETRY</text>
+      <text x="1088" y="40" text-anchor="end" fill="#aec5d0">FRONT VIEW   ·   mm</text>
+    </g>
+    <!-- Plate datum at lower left. Four drawing units per millimetre. -->
+    <rect x="94" y="102" width="320" height="320" rx="20" fill="#163948" stroke="#c7dde5" stroke-width="3"/>
+    <rect x="110" y="118" width="288" height="288" rx="16" stroke="#ffc678" stroke-width="2" stroke-dasharray="7 6" fill="none"/>
+    <g fill="#ffc678">
+      <rect x="178" y="113" width="32" height="10" rx="3"/><rect x="298" y="113" width="32" height="10" rx="3"/>
+      <rect x="178" y="401" width="32" height="10" rx="3"/><rect x="298" y="401" width="32" height="10" rx="3"/>
+      <rect x="105" y="246" width="10" height="32" rx="3"/><rect x="393" y="246" width="10" height="32" rx="3"/>
+    </g>
+    <g stroke="#69e3f5" stroke-width="2" fill="#0b1e2b">
+      <rect x="175.6" y="151.6" width="144.8" height="116.8" rx="2"/>
+      <circle cx="370" cy="178" r="10.4"/>
+      <circle cx="174" cy="346" r="24.4"/><circle cx="254" cy="346" r="24.4"/><circle cx="334" cy="346" r="24.4"/>
+    </g>
+    <g stroke="#aec5d0" fill="none" stroke-width="1.6">
+      <path d="M94 94V67m320 27V67M94 78H222m64 0h128M83 102H55m28 320H55M66 102V240m0 44V422"/>
+      <rect x="122" y="142" width="232" height="136" stroke-dasharray="4 5"/>
+      <circle cx="134" cy="153.2" r="6"/><circle cx="342" cy="153.2" r="6"/>
+      <circle cx="134" cy="266.8" r="6"/><circle cx="342" cy="266.8" r="6"/>
+    </g>
+    <text x="254" y="84" text-anchor="middle" font-size="19" fill="#f0f8fa" font-weight="normal">80</text>
+    <text x="66" y="269" text-anchor="middle" font-size="19" fill="#f0f8fa" font-weight="normal">80</text>
+    <text x="248" y="205" text-anchor="middle" font-size="19" fill="#69e3f5" font-weight="normal">36.2 × 29.2</text>
+    <text x="248" y="230" text-anchor="middle" font-size="16" fill="#aec5d0" font-weight="normal">TFT window</text>
+    <text x="254" y="462" text-anchor="middle" font-size="18" fill="#c7dde5" font-weight="normal">Ø12.2   ·   20 pitch</text>
+    <path d="M490 105h34" fill="none" stroke="#ffc678" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>
+    <text x="541" y="112" text-anchor="start" font-size="22" fill="#ffc678" font-weight="bold">Lid opening</text>
+    <text x="541" y="145" text-anchor="start" font-size="19" fill="#c7dde5" font-weight="normal">72 × 72 with R4 corners. Two clips per horizontal</text>
+    <text x="541" y="172" text-anchor="start" font-size="19" fill="#c7dde5" font-weight="normal">edge and one on each side.</text>
+    <path d="M490 235h34" fill="none" stroke="#69e3f5" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>
+    <text x="541" y="242" text-anchor="start" font-size="22" fill="#69e3f5" font-weight="bold">Viewing window</text>
+    <text x="541" y="275" text-anchor="start" font-size="19" fill="#c7dde5" font-weight="normal">The window and seal shift 2.5 to the right.</text>
+    <text x="541" y="302" text-anchor="start" font-size="19" fill="#c7dde5" font-weight="normal">The LED and button holes stay fixed.</text>
+    <path d="M490 363h34" fill="none" stroke="#c7dde5" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>
+    <text x="541" y="370" text-anchor="start" font-size="22" fill="#c7dde5" font-weight="bold">Display PCB behind the plate</text>
+    <text x="541" y="403" text-anchor="start" font-size="19" fill="#c7dde5" font-weight="normal">The dashed outline marks the 58 × 34 reference.</text>
+    <text x="541" y="430" text-anchor="start" font-size="19" fill="#c7dde5" font-weight="normal">Four seating posts share a 52 × 28.4 pattern.</text>
+  </g>
+</svg>

@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="506" viewBox="0 0 1120 506" role="img" aria-labelledby="title desc">
+  <title id="title">Shared application and closed-loop test bench</title>
+  <desc id="desc">The application uses the same HAL on the ESP32 and in Windows. Real or modelled outputs change the water system. Contacts and pulses close the loop. The GUI and test engine run the Windows model.</desc>
+  <rect width="1120" height="506" rx="20" fill="#0b1e2b"/>
+  <g font-family="Segoe UI, Arial, sans-serif" font-size="19" fill="#f0f8fa">
+    <g font-size="15" font-weight="bold" letter-spacing="2">
+      <text x="32" y="40" fill="#69e3f5">SW   /   EXECUTION PATHS</text>
+      <text x="1088" y="40" text-anchor="end" fill="#aec5d0">ONE C++ APPLICATION   ·   TWO TARGETS</text>
+    </g>
+    <rect x="32" y="74" width="1056" height="84" rx="12" stroke="#365869" stroke-width="2" fill="#112f40"/>
+    <text x="560" y="111" text-anchor="middle" font-weight="bold" fill="#69e3f5">pumpomat::Application</text>
+    <text x="560" y="137" text-anchor="middle" font-size="17" fill="#c7dde5">Watering, weekly schedules, calibration, rain credit, alerts and RGB565 display</text>
+    <text x="560" y="189" text-anchor="middle" font-size="17" fill="#c7dde5" font-weight="normal">Hal · clock, storage, GPIO, counters and display</text>
+    <path d="M213 158V219l-6-8m6 8 6-8M905 158V219l-6-8m6 8 6-8" fill="none" stroke="#69e3f5" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>
+    <rect x="32" y="223" width="362" height="80" rx="12" stroke="#365869" stroke-width="2" fill="#112f40"/>
+    <text x="213" y="258" text-anchor="middle" font-weight="bold" fill="#ffcf90">ESP32 · Arduino</text>
+    <text x="213" y="284" text-anchor="middle" font-size="17" fill="#c7dde5">Esp32Hal + ST7735</text>
+    <rect x="726" y="223" width="362" height="80" rx="12" stroke="#365869" stroke-width="2" fill="#112f40"/>
+    <text x="907" y="258" text-anchor="middle" font-weight="bold" fill="#69e3f5">Windows · MSVC</text>
+    <text x="907" y="284" text-anchor="middle" font-size="17" fill="#c7dde5">SIL runtime + virtual clock</text>
+    <rect x="32" y="391" width="362" height="80" rx="12" stroke="#365869" stroke-width="2" fill="#112f40"/>
+    <text x="213" y="426" text-anchor="middle" font-weight="bold" fill="#ffcf90">Physical installation</text>
+    <text x="213" y="452" text-anchor="middle" font-size="17" fill="#c7dde5">PCB, valve, pump and tank</text>
+    <rect x="726" y="391" width="362" height="80" rx="12" stroke="#365869" stroke-width="2" fill="#112f40"/>
+    <text x="907" y="426" text-anchor="middle" font-weight="bold" fill="#69e3f5">Simulated installation</text>
+    <text x="907" y="452" text-anchor="middle" font-size="17" fill="#c7dde5">Board.cpp + Water.cpp</text>
+    <path d="M110 303v84l-6-8m6 8 6-8M317 391v-84l-6 8m6-8 6 8" fill="none" stroke="#ffcf90" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="M804 303v84l-6-8m6 8 6-8M1011 391v-84l-6 8m6-8 6 8" fill="none" stroke="#69e3f5" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>
+    <text x="122" y="354" text-anchor="start" font-size="16" fill="#c7dde5" font-weight="normal">Commands</text>
+    <text x="816" y="354" text-anchor="start" font-size="16" fill="#c7dde5" font-weight="normal">Commands</text>
+    <text x="305" y="331" text-anchor="end" font-size="16" fill="#c7dde5" font-weight="normal">Inputs</text>
+    <text x="999" y="331" text-anchor="end" font-size="16" fill="#c7dde5" font-weight="normal">Inputs</text>
+    <rect x="437" y="239" width="244" height="90" rx="12" stroke="#365869" stroke-width="2" fill="#112f40"/>
+    <text x="559" y="279" text-anchor="middle" font-weight="bold" fill="#69e3f5">Qt / CLI / engine</text>
+    <text x="559" y="305" text-anchor="middle" font-size="17" fill="#c7dde5">Windows entry points</text>
+    <path d="M681 263H722l-8-6m8 6-8 6M559 388V333l-6 8m6-8 6 8" fill="none" stroke="#69e3f5" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>
+    <rect x="437" y="391" width="244" height="80" rx="12" stroke="#365869" stroke-width="2" fill="#112f40"/>
+    <text x="559" y="426" text-anchor="middle" font-weight="bold" fill="#69e3f5">Python scenarios</text>
+    <text x="559" y="452" text-anchor="middle" font-size="17" fill="#c7dde5">pytest + JSON Lines</text>
+  </g>
+</svg>

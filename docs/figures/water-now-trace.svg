@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="302" viewBox="0 0 1120 302" role="img" aria-labelledby="title desc">
+  <title id="title">Two-litre Water Now test</title>
+  <desc id="desc">Two expanded time windows. The pump coil switches on at 4130 ms and the relay closes 10 ms later. Power drops at 7040 ms and the relay opens 5 ms later.</desc>
+  <rect width="1120" height="302" rx="20" fill="#0b1e2b"/>
+  <g font-family="Segoe UI, Arial, sans-serif" font-size="19" fill="#f0f8fa">
+    <g font-size="15" font-weight="bold" letter-spacing="2">
+      <text x="32" y="40" fill="#69e3f5">SIL   /   WATER NOW</text>
+      <text x="1088" y="40" text-anchor="end" fill="#aec5d0">VIRTUAL TIME   ·   ms</text>
+    </g>
+    <text x="374" y="88" text-anchor="middle" font-size="19" fill="#69e3f5" font-weight="bold">Pickup  ·  10 ms</text>
+    <text x="866" y="88" text-anchor="middle" font-size="19" fill="#ffc678" font-weight="bold">Release  ·  5 ms</text>
+    <path d="M276 100v139M466 100v139M818 100v139M913 100v139" fill="none" stroke="#7293a0" stroke-dasharray="4 5" stroke-width="1.5"/>
+    <text x="32" y="147" text-anchor="start" font-size="19" fill="#c7dde5" font-weight="normal">Coil power</text>
+    <text x="32" y="219" text-anchor="start" font-size="19" fill="#c7dde5" font-weight="normal">Relay closed</text>
+    <path d="M181 157H276V121H573M665 121H818V157H1065" fill="none" stroke="#69e3f5" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="M181 229H466V193H573M665 193H913V229H1065" fill="none" stroke="#ffc678" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="M602 181l17-31M618 181l17-31" fill="none" stroke="#aec5d0" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>
+    <text x="276" y="270" text-anchor="middle" font-size="17" fill="#c7dde5" font-weight="normal">4,130</text>
+    <text x="466" y="270" text-anchor="middle" font-size="17" fill="#c7dde5" font-weight="normal">4,140</text>
+    <text x="818" y="270" text-anchor="middle" font-size="17" fill="#c7dde5" font-weight="normal">7,040</text>
+    <text x="913" y="270" text-anchor="middle" font-size="17" fill="#c7dde5" font-weight="normal">7,045</text>
+    <text x="619" y="267" text-anchor="middle" font-size="15" fill="#aec5d0" font-weight="normal">Time omitted</text>
+  </g>
+</svg>

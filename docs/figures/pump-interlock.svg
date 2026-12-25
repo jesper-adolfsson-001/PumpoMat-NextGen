@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="488" viewBox="0 0 1120 488" role="img" aria-labelledby="title desc">
+  <title id="title">Pump channel power and permission paths</title>
+  <desc id="desc">The low float interrupts the pump relay coil circuit and feeds the sensing path. The latch samples command off at re-arm. The NAND gate combines command and permission to control the optocoupler and MOSFET.</desc>
+  <rect width="1120" height="488" rx="20" fill="#0b1e2b"/>
+  <g font-family="Segoe UI, Arial, sans-serif" font-size="19" fill="#f0f8fa">
+    <g font-size="15" font-weight="bold" letter-spacing="2">
+      <text x="32" y="40" fill="#69e3f5">HW   /   PUMP INTERLOCK</text>
+      <text x="1088" y="40" text-anchor="end" fill="#aec5d0">TEST001   ·   PUMP CHANNEL</text>
+    </g>
+    <text x="32" y="90" text-anchor="start" font-size="20" fill="#ffcf90" font-weight="bold">24 V field circuit</text>
+    <rect x="32" y="112" width="160" height="80" rx="12" stroke="#365869" stroke-width="2" fill="#112f40"/>
+    <text x="112" y="147" text-anchor="middle" font-weight="bold" fill="#ffcf90">J2 · pin 1</text>
+    <text x="112" y="173" text-anchor="middle" font-size="17" fill="#c7dde5">Field supply</text>
+    <rect x="250" y="112" width="197" height="80" rx="12" stroke="#365869" stroke-width="2" fill="#112f40"/>
+    <text x="348.5" y="147" text-anchor="middle" font-weight="bold" fill="#ffcf90">Low float</text>
+    <text x="348.5" y="173" text-anchor="middle" font-size="17" fill="#c7dde5">Return to J2.2</text>
+    <rect x="541" y="112" width="220" height="80" rx="12" stroke="#365869" stroke-width="2" fill="#112f40"/>
+    <text x="651" y="147" text-anchor="middle" font-weight="bold" fill="#ffcf90">Relay coil</text>
+    <text x="651" y="173" text-anchor="middle" font-size="17" fill="#c7dde5">J4.1 → J4.2</text>
+    <rect x="843" y="112" width="245" height="80" rx="12" stroke="#365869" stroke-width="2" fill="#112f40"/>
+    <text x="965.5" y="147" text-anchor="middle" font-weight="bold" fill="#ffcf90">Pump MOSFET</text>
+    <text x="965.5" y="173" text-anchor="middle" font-size="17" fill="#c7dde5">To field ground</text>
+    <path d="M192 152h54l-8-6m8 6-8 6M447 152h90l-8-6m8 6-8 6M761 152h78l-8-6m8 6-8 6" fill="none" stroke="#ffcf90" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>
+    <circle cx="494" cy="152" r="5" fill="#ffcf90"/>
+    <path d="M494 152V226H139V299l-6-8m6 8 6-8" fill="none" stroke="#ffcf90" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>
+    <text x="160" y="259" text-anchor="start" font-size="16" fill="#c7dde5" font-weight="normal">Float sense + supply monitors</text>
+    <rect x="32" y="304" width="214" height="86" rx="12" stroke="#365869" stroke-width="2" fill="#112f40"/>
+    <text x="139" y="342" text-anchor="middle" font-weight="bold" fill="#69e3f5">Trip logic</text>
+    <text x="139" y="368" text-anchor="middle" font-size="17" fill="#c7dde5">Float and rails</text>
+    <rect x="335" y="304" width="202" height="86" rx="12" stroke="#365869" stroke-width="2" fill="#112f40"/>
+    <text x="436" y="342" text-anchor="middle" font-weight="bold" fill="#69e3f5">U15 · 74HC74</text>
+    <text x="436" y="368" text-anchor="middle" font-size="17" fill="#c7dde5">Run permission</text>
+    <rect x="626" y="304" width="180" height="86" rx="12" stroke="#365869" stroke-width="2" fill="#112f40"/>
+    <text x="716" y="342" text-anchor="middle" font-weight="bold" fill="#69e3f5">U20 · NAND</text>
+    <text x="716" y="368" text-anchor="middle" font-size="17" fill="#c7dde5">CMD + ARMED</text>
+    <rect x="861" y="304" width="227" height="86" rx="12" stroke="#365869" stroke-width="2" fill="#112f40"/>
+    <text x="974.5" y="342" text-anchor="middle" font-weight="bold" fill="#69e3f5">Optocoupler</text>
+    <text x="974.5" y="368" text-anchor="middle" font-size="17" fill="#c7dde5">Gate drive</text>
+    <path d="M246 347H331l-8-6m8 6-8 6M537 347H622l-8-6m8 6-8 6M806 347h51l-8-6m8 6-8 6M966 304V196l-6 8m6-8 6 8" fill="none" stroke="#69e3f5" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>
+    <text x="289" y="330" text-anchor="middle" font-size="16" fill="#c7dde5" font-weight="normal">Clear</text>
+    <text x="581" y="330" text-anchor="middle" font-size="16" fill="#c7dde5" font-weight="normal">Armed</text>
+    <path d="M436 421V394l-6 8m6-8 6 8M716 421V394l-6 8m6-8 6 8" fill="none" stroke="#69e3f5" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>
+    <text x="436" y="451" text-anchor="middle" font-size="18" fill="#c7dde5" font-weight="normal">GPIO13 · re-arm</text>
+    <text x="716" y="451" text-anchor="middle" font-size="18" fill="#c7dde5" font-weight="normal">GPIO17 · command</text>
+    <text x="32" y="451" text-anchor="start" font-size="20" fill="#69e3f5" font-weight="bold">3.3 V logic</text>
+    <text x="947" y="257" text-anchor="end" font-size="16" fill="#c7dde5" font-weight="normal">Switch control</text>
+  </g>
+</svg>
