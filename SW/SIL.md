@@ -12,6 +12,19 @@ Download **sil-results** from the summary or under **Artifacts** within 14 days.
 
 Local builds still use `.\build.ps1 -Release -Test` independently of GitHub Actions.
 
+## Milestone releases
+
+Use **Actions → Build firmware and test simulator → Run workflow** on main to preview the [release packages](RELEASES.md). Download **milestone-assets** within 14 days. A manual run never publishes a release.
+
+To publish, create a new annotated tag on the reviewed commit and push only that tag to the public repository. Replace the example version with an unused milestone name.
+
+```powershell
+git tag -a milestone-2-sprinkl-sil -m "Sprinkl SIL milestone 2" HEAD
+git push nextgen refs/tags/milestone-2-sprinkl-sil
+```
+
+Only new `milestone-*` tag pushes trigger publication. The workflow rebuilds the tagged commit, runs the complete suites and tests the extracted Windows package. A separate job checks the asset hashes and tag commit before creating a GitHub Release. It never replaces an existing release. Ordinary branch and pull request builds keep their usual test artifacts.
+
 ## Windows Test Runner
 
 Open **Test Runner...** in the main window header. Check scenarios or whole files, then click **Run selected**. Select a result to see its final TFT image, simulation time and measurements. Use **Select failed** to prepare a rerun or **Open evidence folder** to inspect a failure. Tests run in separate processes and leave the interactive controller running or paused as you left it. See the [runner guide](TEST-ENGINE.md#windows-test-runner).
