@@ -65,6 +65,7 @@ jobs:
             throw 'Missing or incomplete SIL report'
           }
       - name: Save SIL report, logs and failure evidence
+        id: archive
         if: ${{ always() && steps.tests.outcome != 'skipped' }}
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
@@ -77,3 +78,9 @@ jobs:
             SW/build/ci/results.xml
             SW/build/ci/Testing/Temporary/*.log
             SW/build/sil-failures/
+      - name: Summarize SIL test results
+        if: ${{ always() && steps.tests.outcome != 'skipped' }}
+        env:
+          TEST_OUTCOME: ${{ steps.tests.outcome }}
+          RESULTS_URL: ${{ steps.archive.outputs.artifact-url }}
+        run: python ../.github/scripts/sil_summary.py build/ci
