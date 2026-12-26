@@ -69,7 +69,7 @@ The firmware measures **pulses per litre of total pump discharge** at the curren
 
 - **Preset** identifies the saved volume used with inlet metering off. **Usable** is the measured refill between float limits, rounded to the nearest millilitre. It includes inlet pulses as the valve closes. A 300 L tank with floats at 30 and 270 L typically yields about 240 L plus any run-on.
 - **Fill** runs from the inlet command to the high float trip. **Drain** runs from the final pump command to the low float trip. Both include actuator startup and exclude initial positioning and stop checks. The display shows minutes, seconds and milliseconds.
-- Windows saves the measurements in the tank section of firmware.ini. The ESP32 uses the meters14 record in NVS. These measurements describe the last saved run. They set the initial timing values for estimated flow. Simulator parameters, watering limits and protection thresholds stay unchanged.
+- Windows saves the measurements in the tank section of firmware.ini. The ESP32 uses the meters15 record in NVS. These measurements describe the last saved run. They set the initial timing values for estimated flow. Simulator parameters, watering limits and protection thresholds stay unchanged.
 
 Press the middle **STOP** or use the browser stop during a run. The wizard aborts on missing flow on an enabled meter, unexpected metered flow in the opposite direction, interlock loss, unstable endpoints or a 30-minute limit per moving stage. No partial calibration is saved. Unmetered rain and leaks cannot be detected reliably. Discard affected runs.
 

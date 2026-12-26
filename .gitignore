@@ -12,6 +12,8 @@ __pycache__/
 .history/
 /MECH/tmp/
 /MECH/output/
+/MECH/Controller Holder/tmp/
+/MECH/Controller Holder/output/
 
 # Local manufacturing records, generated variants and MCP configuration
 /HW/Component-DataSheets/

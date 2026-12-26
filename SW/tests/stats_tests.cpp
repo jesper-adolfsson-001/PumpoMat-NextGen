@@ -1,0 +1,457 @@
+#include "StatsFiles.h"
+#include "Runtime.h"
+#include <QTemporaryDir>
+#include <cstdio>
+#include <cstdlib>
+
+using namespace pumpomat;
+#define CHECK(expr) do { if (!(expr)) { std::fprintf(stderr,"Line %d failed: %s\n",__LINE__,#expr); std::exit(1); } } while (false)
+
+namespace {
+constexpr auto ok=StatsResult::Ok;
+constexpr uint32_t monday=19723; // 2024-01-01
+StatsDelta manual(uint32_t ml) {
+  StatsDelta d;
+  d.set(Stat::Manual,ml);
+  return d;
+}
+
+void quantities() {
+  sil::StatsMemory store;
+  StatsHistory history(store);
+  StatsTotals t;
+  RainPolicy area;
+  CHECK(history.record(monday,{},area)==ok && store.weeks.empty());
+  CHECK(history.record(0,manual(1),area)==StatsResult::Invalid);
+  CHECK(history.totals(monday,monday,monday,t)==ok && t.activeDays==0 && t.savedPermille()==-1);
+  CHECK(store.weeks.empty());
+  StatsDelta d;
+  d.set(Stat::Scheduled,840000);
+  d.set(Stat::Saved,560000);
+  d.set(Stat::PumpOut,60000,true);
+  d.set(Stat::Collected,90000);
+  CHECK(history.record(monday,d,area)==ok);
+  CHECK(history.totals(monday,monday,monday,t)==ok);
+  CHECK(t.wateredMl()==840000 && t.savedPermille()==400);
+  CHECK(t[Stat::Scheduled].um==6000 && t[Stat::Saved].um==4000);
+  CHECK(t[Stat::PumpOut].um==2000 && t[Stat::PumpOut].estimated);
+  CHECK(t[Stat::Collected].um==3000 && t[Stat::Collected].estimated);
+  area.waterArea10=800;
+  area.collectArea10=600;
+  d=manual(160000);
+  d.set(Stat::Collected,60000);
+  CHECK(history.record(monday,d,area)==ok);
+  CHECK(history.totals(monday,monday,monday,t)==ok);
+  CHECK(t.activeDays==1 && t.wateredMl()==1000000 && t.savedPermille()==359);
+  CHECK(t[Stat::Manual].um==2000 && t[Stat::Scheduled].um==6000);
+  CHECK(t[Stat::Collected].um==4000 && !t[Stat::Manual].estimated);
+  CHECK(store.weeks.begin()->second.size()==55);
+  d={};
+  d.set(Stat::Saved,10000);
+  CHECK(history.record(monday+1,d,area)==ok);
+  CHECK(history.totals(monday+1,monday+1,monday+1,t)==ok);
+  CHECK(t.savedPermille()==1000 && !t.wateredMl());
+}
+
+void calendar() {
+  sil::StatsMemory store;
+  StatsHistory h(store);
+  StatsTotals t;
+  const uint32_t leap=19782, jan=20089; // 2024-02-29 and 2025-01-01
+  for (auto day:{leap,leap+1,jan-1,jan,jan+4}) CHECK(h.record(day,manual(1000),{})==ok);
+  CHECK(store.weeks.size()==2);
+  CHECK(h.totals(jan+4,leap-28,leap,t)==ok && t.wateredMl()==1000);
+  CHECK(h.totals(jan+4,leap+2,jan-2,t)==ok && !t.activeDays);
+  CHECK(h.totals(jan+4,jan-2,jan+4,t)==ok && t.wateredMl()==3000);
+  CHECK(h.totals(jan+4,jan,jan+4,t)==ok && t.wateredMl()==2000);
+  CHECK(h.period(jan+4,leap-28,StatsPeriod::Month,t)==ok && t.wateredMl()==1000);
+  CHECK(h.period(jan+4,leap,StatsPeriod::Year,t)==ok && t.wateredMl()==3000);
+  CHECK(h.period(jan+4,jan,StatsPeriod::Week,t)==ok && t.wateredMl()==3000);
+  CHECK(h.period(jan+4,jan,StatsPeriod::Year,t)==ok && t.wateredMl()==2000);
+  CHECK(h.period(jan,jan,StatsPeriod::Year,t)==ok && t.wateredMl()==1000);
+  CHECK(h.period(jan,jan+1,StatsPeriod::Month,t)==StatsResult::Invalid);
+  CHECK(h.totals(jan,jan,jan+1,t)==StatsResult::Invalid);
+  CHECK(h.totals(jan,jan,jan-1,t)==StatsResult::Invalid);
+  CHECK(h.totals(0,0,0,t)==StatsResult::Invalid);
+  CHECK(store.weeks.size()==2);
+  // Two years offline. Expiration takes no writes and stale slots read as empty.
+  CHECK(h.totals(jan+728,jan+728,jan+728,t)==ok && !t.activeDays);
+  CHECK(store.weeks.size()==2);
+  CHECK(h.record(jan+728,manual(7),{})==ok);
+  CHECK(h.totals(jan+728,jan+728,jan+728,t)==ok && t.wateredMl()==7);
+  CHECK(h.record(jan,manual(8),{})==StatsResult::NewerWeek);
+}
+
+void wateringChart() {
+  sil::StatsMemory store;
+  StatsHistory history(store);
+  StatsView view;
+  constexpr uint32_t jan1=18628; // Friday 2021-01-01, ISO week 53 of 2020.
+  view.refresh(jan1,&store);
+  CHECK(view.result==ok && !view.bars[7].available);
+  CHECK(view.bars[7].week==53 && view.bars[7].year==2020);
+  view.select(false,true);
+  view.refresh(jan1,&store);
+  CHECK(view.screen==StatsView::Year && view.detail.savedPermille()==-1);
+  CHECK(history.record(jan1-1,manual(40000),{})==ok);
+  StatsDelta d;
+  d.set(Stat::Saved,560000);
+  CHECK(history.record(jan1,d,{})==ok);
+  d=manual(160000);
+  d.set(Stat::Scheduled,840000,true);
+  CHECK(history.record(jan1+3,d,{})==ok);
+  view.refresh(jan1,&store);
+  CHECK(view.detail.savedPermille()==1000 && !view.detail.wateredMl());
+  view.refresh(jan1+3,&store);
+  CHECK(view.detail.savedPermille()==359 && view.detail.wateredMl()==1000000);
+  view.select(true,false);
+  view.refresh(jan1+3,&store);
+  CHECK(view.screen==StatsView::Water && view.selected==7);
+  CHECK(view.bars[7].week==1 && view.bars[7].year==2021);
+  CHECK(view.bars[7].estimated && view.bars[7].delivered==1000000 && !view.bars[7].saved);
+  view.select(true,false);
+  CHECK(view.selected==6 && view.bars[6].delivered==40000 && view.bars[6].saved==560000);
+  CHECK(!view.bars[5].available && !view.dirty);
+  view.refresh(0,&store);
+  CHECK(view.result==StatsResult::Invalid);
+  view.refresh(jan1,nullptr);
+  CHECK(view.result==StatsResult::StorageError);
+}
+
+void rainChart() {
+  sil::StatsMemory store;
+  StatsHistory history(store);
+  RainPolicy area;
+  StatsDelta d;
+  d.set(Stat::Collected,60000);
+  d.set(Stat::PumpOut,30000);
+  CHECK(history.record(monday,d,area)==ok); // 30 m2
+  area.collectArea10=150;
+  d.set(Stat::Collected,15000);
+  d.set(Stat::PumpOut,30000,true);
+  CHECK(history.record(monday+1,d,area)==ok); // 15 m2
+  d.set(Stat::Collected,0);
+  d.set(Stat::PumpOut,45000);
+  CHECK(history.record(monday+14,d,area)==ok);
+  StatsView v;
+  v.refresh(monday+14,&store);
+  v.select(false,true);
+  v.refresh(monday+14,&store);
+  CHECK(v.screen==StatsView::Year && v.detail.savedPermille()==-1);
+  v.select(false,true);
+  v.refresh(monday+14,&store);
+  CHECK(v.screen==StatsView::Rain && v.bars[7].available && !v.bars[7].collected.ml);
+  CHECK(v.bars[7].pumped.um==3000 && !v.bars[7].pumpEstimated);
+  v.select(true,false);
+  CHECK(!v.bars[v.selected].available);
+  v.select(true,false);
+  CHECK(v.selected==5 && !v.dirty);
+  CHECK(v.bars[5].collected.ml==75000 && v.bars[5].collected.um==3000);
+  v.select(false,true);
+  CHECK(v.screen==StatsView::PumpOut && v.selected==5 && !v.dirty);
+  CHECK(v.bars[5].pumped.ml==60000 && v.bars[5].pumped.um==3000 && v.bars[5].pumpEstimated);
+  v.select(false,true);
+  CHECK(v.screen==StatsView::Water && v.selected==5 && !v.bars[5].demand());
+}
+
+void historyNavigation() {
+  sil::StatsMemory store;
+  StatsHistory h(store);
+  constexpr uint32_t feb29=monday+59, today=monday+366+31+14; // 15 Feb 2025
+  RainPolicy area;
+  area.waterArea10=100;
+  CHECK(h.record(feb29,manual(20000),area)==ok);
+  CHECK(h.record(feb29+1,manual(50000),area)==ok);
+  area.waterArea10=200;
+  CHECK(h.record(today,manual(30000),area)==ok);
+  CHECK(h.record(today+1,manual(80000),area)==ok); // Future data after clock correction
+  const auto oldest=h.oldest(today);
+  CHECK(h.record(oldest,manual(1000),area)==ok);
+  const auto original=store.weeks;
+  StatsView v;
+  v.monthly=true;
+  v.compare=StatsView::Both;
+  v.latest();
+  v.refresh(today,&store);
+  CHECK(v.result==ok && v.columns()==6 && v.selected==5);
+  CHECK(v.bars[5].partial && v.bars[5].month==2 && v.bars[5].year==2025);
+  CHECK(v.bars[5].delivered==30000 && v.bars[5].deliveredUm==1500);
+  CHECK(!v.prior[5].partial && v.prior[5].month==2 && v.prior[5].year==2024);
+  CHECK(v.prior[5].delivered==20000 && v.prior[5].deliveredUm==2000);
+  CHECK(v.bars[3].month==12 && v.bars[3].year==2024);
+  v.move(true);
+  CHECK(v.earlier() && v.selected==5 && !v.dirty);
+  v.move(true);
+  CHECK(!v.earlier() && v.selected==4);
+  for (unsigned i=0;i<60 && v.canMove(true);++i) {
+    v.move(true);
+    if (v.dirty) v.refresh(today,&store);
+  }
+  CHECK(!v.canMove(true) && v.prior[v.selected].outside);
+  CHECK(v.bars[v.selected].partial && v.bars[v.selected].delivered==1000);
+  v.compare=StatsView::Previous;
+  v.refresh(today,&store);
+  CHECK(v.prior[v.selected].partial && v.prior[v.selected].delivered==1000);
+  v.compare=StatsView::Current;
+  v.monthly=false;
+  v.latest();
+  v.refresh(today,&store);
+  for (unsigned n=1;n<104;++n) {
+    v.move(true);
+    if (v.dirty) v.refresh(today,&store);
+    CHECK(v.age()==n && v.selected<8 && v.result==ok);
+  }
+  CHECK(!v.canMove(true) && v.bars[v.selected].delivered==1000);
+  for (unsigned n=103;n>0;--n) {
+    v.move(false);
+    if (v.dirty) v.refresh(today,&store);
+    CHECK(v.age()==n-1 && v.selected<8);
+  }
+  CHECK(!v.canMove(false) && store.weeks==original);
+  // W01 of 2021 maps to W02 of 2020 across a 53-week ISO year.
+  v.compare=StatsView::Both;
+  v.refresh(18631,&store);
+  CHECK(v.bars[7].week==1 && v.prior[7].week==2 && v.prior[7].year==2020);
+}
+
+void fullRing() {
+  sil::StatsMemory store;
+  StatsHistory h(store);
+  StatsDelta d;
+  for (unsigned i=0;i<statCount;++i) d.set(Stat(i),10000000);
+  for (unsigned i=0;i<728;++i) CHECK(h.record(monday+i,d,{},i+1)==ok);
+  CHECK(store.weeks.size()==104);
+  for (const auto& w:store.weeks) CHECK(w.second.size()==StatsStorage::maxBytes);
+  StatsTotals t;
+  CHECK(h.oldest(monday+727)==monday);
+  CHECK(h.totals(monday+727,monday,monday+727,t)==ok);
+  CHECK(t.activeDays==728 && t[Stat::Manual].ml==7280000000ULL);
+  CHECK(h.oldest(monday+728)==monday+7);
+  CHECK(h.totals(monday+728,monday+6,monday+7,t)==StatsResult::Invalid);
+  CHECK(h.record(monday+728,manual(500),{})==ok);
+  CHECK(store.weeks.size()==104);
+  CHECK(h.totals(monday+728,monday+7,monday+728,t)==ok && t.activeDays==722);
+  CHECK(t[Stat::Manual].ml==7210000500ULL);
+}
+
+struct Failure : StatsStorage {
+  bool readable=true;
+  unsigned attempts=0;
+  bool readWeek(unsigned,uint8_t*,unsigned& n) override { n=0; return readable; }
+  bool replaceWeek(unsigned,const uint8_t*,unsigned) override { ++attempts; return false; }
+};
+
+void errors() {
+  Failure io;
+  StatsHistory bad(io);
+  CHECK(bad.record(monday,{}, {})==ok && io.attempts==0);
+  CHECK(bad.record(monday,manual(1),{})==StatsResult::StorageError && io.attempts==1);
+  io.readable=false;
+  CHECK(bad.record(monday,manual(1),{})==StatsResult::StorageError && io.attempts==1);
+  sil::StatsMemory store;
+  StatsHistory h(store);
+  RainPolicy p;
+  p.waterArea10=0;
+  CHECK(h.record(monday,manual(1),p)==StatsResult::Invalid && store.weeks.empty());
+  CHECK(h.record(monday,manual(UINT32_MAX),{})==ok);
+  auto& bytes=store.weeks.begin()->second;
+  const auto original=bytes;
+  CHECK(bytes.size()==23);
+  CHECK(h.record(monday,manual(1),{})==StatsResult::Overflow && bytes==original);
+  for (unsigned i=0;i<bytes.size();++i) {
+    bytes[i]^=1;
+    CHECK(h.record(monday,manual(2),{})==StatsResult::Corrupt);
+    bytes[i]^=1;
+    CHECK(bytes==original);
+  }
+  bytes.pop_back();
+  StatsTotals t;
+  CHECK(h.totals(monday,monday,monday,t)==StatsResult::Corrupt);
+}
+
+constexpr int64_t due=int64_t(monday)*86400+5*3600;
+
+StatsTotals daily(sil::Runtime& sim,uint32_t day=monday) {
+  StatsTotals t;
+  CHECK(StatsHistory(sim.statsStorage()).totals(day,day,day,t)==ok);
+  return t;
+}
+
+void scheduled() {
+  enum Case { Covered, Stopped, Blackout, Failed, Timed };
+  for (auto scenario:{Covered,Stopped,Blackout,Failed,Timed}) {
+    sil::Runtime sim;
+    MeterRecord rec;
+    rec.weekly.enabled=1;
+    rec.weekly.target=30; // 140 L on Monday
+    rec.rain.policy.decay10=0;
+    rec.rain.creditNm=scenario==Covered ? 1500000 : 500000;
+    if (scenario==Timed) {
+      MeterSettings cfg;
+      cfg.outlet=false;
+      rec.word=cfg.encode();
+      rec.timedWeeklyApproved=1;
+      rec.timing={1000,1000};
+      rec.usableMl=240000;
+    }
+    sim.configureMeters(rec,[scenario](const MeterRecord&){return scenario!=Failed;});
+    sim.advance(4200000);
+    sim.network().stockholm=false;
+    sim.setClock(due,true);
+    sim.advance(50000);
+    if (scenario==Failed) {
+      CHECK(sim.savedStats().weeks.empty() && sim.network().rainCreditMl==70000);
+      continue;
+    }
+    if (scenario==Covered) {
+      CHECK(!sim.network().manualBusy && daily(sim).savedPermille()==1000);
+    } else {
+      CHECK(sim.network().weeklyJob && sim.savedStats().weeks.empty());
+      if (scenario==Stopped) {
+        sim.pulse(Meter::Outlet,900);
+        sim.advance(20000);
+        sim.setClock(due+86400,true); // Delivery ends the following day.
+        CHECK(sim.network().post("/api/stop")==202);
+        sim.advance(1300000);
+        CHECK(!sim.network().manualBusy && daily(sim,monday+1).wateredMl()==2000);
+        StatsView interrupted;
+        interrupted.refresh(monday+1,&sim.statsStorage());
+        CHECK(interrupted.bars[7].delivered==2000 && interrupted.bars[7].saved==70000);
+      } else if (scenario==Timed) {
+        sim.advance(72000000);
+        CHECK(!sim.network().manualBusy && daily(sim).savedPermille()==500);
+      }
+    }
+    for (unsigned boot=0;boot<2;++boot) {
+      sim.resetMcu();
+      sim.advance(4300000);
+      const auto t=daily(sim);
+      CHECK(t[Stat::Saved].ml==(scenario==Covered ? 140000 : 70000));
+      CHECK(t[Stat::Scheduled].ml==(scenario==Timed ? 70000 : 0));
+      CHECK(t[Stat::Scheduled].estimated==(scenario==Timed));
+      if (scenario==Stopped) CHECK(daily(sim,monday+1)[Stat::Scheduled].ml==2000);
+    }
+  }
+}
+
+void retryAndRecovery() {
+  sil::Runtime sim;
+  MeterRecord rec;
+  rec.weekly.enabled=1;
+  rec.weekly.target=30;
+  rec.rain.creditNm=1500000;
+  rec.rain.policy.decay10=0;
+  sim.configureMeters(rec);
+  auto broken=std::make_unique<Failure>();
+  auto* io=broken.get();
+  sim.useStatsFiles(std::move(broken));
+  sim.advance(4200000);
+  sim.network().stockholm=false;
+  sim.setClock(due,true);
+  sim.advance(5000000);
+  CHECK(io->attempts==1 && sim.alerts().active(Alert::Save));
+  sim.useStatsFiles(nullptr);
+  sim.advance(30000000);
+  CHECK(daily(sim)[Stat::Saved].ml==140000 && !sim.alerts().active(Alert::Save));
+  const auto original=sim.savedStats().weeks;
+  sim.resetMcu();
+  sim.advance(4300000);
+  CHECK(sim.savedStats().weeks==original);
+}
+
+void undatedManual() {
+  sil::Runtime sim;
+  sim.advance(4200000);
+  CHECK(sim.network().post("/api/water/1",true)==202);
+  sim.advance(50000);
+  sim.pulse(Meter::Outlet,450);
+  sim.advance(1300000);
+  CHECK(!sim.network().manualBusy && sim.network().delivered==1000);
+  sim.setClock(due,true);
+  sim.advance(1000000);
+  CHECK(sim.savedStats().weeks.empty());
+}
+
+void rainAndManual() {
+  sil::Runtime sim;
+  MeterRecord rec;
+  MeterSettings cfg;
+  cfg.rainLitres=2;
+  rec.word=cfg.encode();
+  rec.usableMl=10000;
+  rec.rain.policy.efficiency=0;
+  sim.configureMeters(rec);
+  sil::WaterConfig tank;
+  tank.capacity=15;
+  tank.initial=tank.high=12;
+  tank.low=2;
+  tank.hysteresis=0.5;
+  tank.pump=60;
+  sim.startWater(tank);
+  sim.setClock(due,true);
+  sim.advance(5100000);
+  CHECK(sim.savedStats().weeks.empty());
+  CHECK(sim.network().post("/api/water/4",true)==202);
+  sim.advance(22000000);
+  const auto delivered=daily(sim)[Stat::Manual].ml;
+  CHECK(delivered>=4000 && delivered<4050);
+  sim.setInput(Input::PumpKey,false); // Leave Stats open as the tank fills.
+  sim.advance(25000);
+  sim.setInput(Input::PumpKey,true);
+  sim.advance(25000);
+  CHECK(!sim.network().testing && !sim.network().manualAllowed);
+  sim.setRain(120);
+  sim.advance(8000000);
+  CHECK(sim.network().draining);
+  sim.setRain(0);
+  sim.advance(5000000);
+  CHECK(!sim.network().draining && !sim.network().rainCreditMl);
+  const auto t=daily(sim);
+  CHECK(t.wateredMl()==delivered && !t[Stat::Saved].ml);
+  CHECK(t[Stat::Collected].estimated && t[Stat::Collected].ml>=4000 && t[Stat::Collected].ml<4050);
+  CHECK(!t[Stat::PumpOut].estimated && t[Stat::PumpOut].ml>5000);
+}
+
+void persistence() {
+  sil::Runtime sim, other;
+  StatsHistory h(sim.statsStorage());
+  CHECK(h.record(monday,manual(100),{})==ok);
+  auto snapshot=sim.savedStats();
+  CHECK(h.record(monday,manual(200),{})==ok);
+  sim.resetMcu();
+  sim.cyclePower(100000);
+  StatsTotals t;
+  CHECK(h.totals(monday,monday,monday,t)==ok && t.wateredMl()==300);
+  CHECK(other.savedStats().weeks.empty());
+  other.savedStats()=snapshot;
+  CHECK(StatsHistory(other.statsStorage()).totals(monday,monday,monday,t)==ok && t.wateredMl()==100);
+
+  QTemporaryDir dir;
+  CHECK(dir.isValid());
+  {
+    StatsFiles files(dir.path());
+    StatsHistory disk(files);
+    CHECK(disk.totals(monday,monday,monday,t)==ok && !t.activeDays);
+    CHECK(!QDir(dir.path()).exists("stats"));
+    CHECK(disk.record(monday,manual(100),{})==ok);
+    CHECK(disk.record(monday,manual(200),{})==ok);
+  }
+  StatsFiles restored(dir.path());
+  CHECK(StatsHistory(restored).totals(monday,monday,monday,t)==ok && t.wateredMl()==300);
+}
+}  // namespace
+
+int main() {
+  quantities();
+  calendar();
+  wateringChart();
+  rainChart();
+  historyNavigation();
+  fullRing();
+  errors();
+  persistence();
+  scheduled();
+  rainAndManual();
+  retryAndRecovery();
+  undatedManual();
+}

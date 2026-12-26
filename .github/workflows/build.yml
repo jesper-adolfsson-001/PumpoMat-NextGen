@@ -64,13 +64,16 @@ jobs:
           ctest -C Release --no-tests=error --output-on-failure --output-log ctest.log --output-junit results.xml
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           [xml]$results = Get-Content -Raw results.xml
-          foreach ($required in 'sil_runtime', 'virtual_controller', 'gui_test_runner', 'python_scenarios') {
+          foreach ($required in 'sil_runtime', 'virtual_controller', 'gui_test_runner', 'python_scenarios', 'statistics_storage', 'statistics_recovery') {
             if ($required -notin $results.testsuite.testcase.name) {
               throw "CTest did not run $required"
             }
           }
           if (!(Select-String -LiteralPath sil-reports/Release/suite.html -SimpleMatch '"complete":true' -Quiet)) {
             throw 'Missing or incomplete SIL report'
+          }
+          if (!(Select-String -LiteralPath sil-reports/Release/suite.html -SimpleMatch 'test_stats.py::' -Quiet)) {
+            throw 'Stats scenarios missing from SIL report'
           }
       - name: Save SIL report, logs and failure evidence
         id: archive

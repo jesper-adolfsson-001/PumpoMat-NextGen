@@ -222,7 +222,7 @@ void Dashboard::render(const Navigation& nav,const Controls& c,const Watering& j
   const bool calibrating=nav.page==Page::Wizard;
   const bool setup=nav.weeklyPage() || calibrating || nav.page==Page::FactoryReset || nav.page==Page::ClearRain || nav.page==Page::RainEdit || nav.page==Page::Meters || nav.page==Page::Volume || nav.page==Page::Calibration;
   const bool manual=nav.page==Page::Dose || nav.page==Page::Review || nav.page==Page::Job;
-  const bool log=nav.page==Page::Alerts;
+  const bool log=nav.page==Page::Alerts || nav.page==Page::Stats;
   const auto& cfg=setup ? nav.draft : f.settings;
   const auto& w=cfg.weekly;
   const View view={{int(nav.page),int(pressed),int(nav.row),nav.saveFailed,minute,
@@ -267,9 +267,12 @@ void Dashboard::render(const Navigation& nav,const Controls& c,const Watering& j
     d.fillScreen(0);
     d.fillRect(0,0,160,18,nav.page==Page::Test ? teal : navy);
     const char* titles[]={"Sprinkl","HARDWARE TEST","SETUP","RAIN PUMP-OUT","ALERT HISTORY",
-      "CALIBRATION","WATER NOW","REVIEW","MANUAL JOB","FLOW / TIMING","RAIN CREDIT","CLEAR RAIN","WEEKLY WATER","WATERING DAYS","WEEKLY WATER","TIMED WEEKLY","FACTORY RESET"};
+      "CALIBRATION","WATER NOW","REVIEW","MANUAL JOB","FLOW / TIMING","RAIN CREDIT","CLEAR RAIN","WEEKLY WATER","WATERING DAYS","WEEKLY WATER","TIMED WEEKLY","FACTORY RESET","STATS."};
     const uint16_t bg=nav.page==Page::Test ? teal : navy;
-    const char* title=nav.page==Page::Job && job.scheduled ? "WEEKLY JOB" :
+    const char* title=nav.page==Page::Stats ? (stats.mode==StatsView::Options ? "CHART OPTIONS" : stats.screen==StatsView::Year ? "YEAR TO DATE" :
+                      stats.screen==StatsView::Rain ? "RAIN COLLECTED" :
+                      stats.screen==StatsView::PumpOut ? "AUTO PUMP-OUT" : "WATERING") :
+                      nav.page==Page::Job && job.scheduled ? "WEEKLY JOB" :
                       nav.page==Page::Calibration && nav.row==SetupRow::Limit ? "WATERING LIMIT" :
                       nav.page==Page::Calibration && nav.row==SetupRow::RainLimit ? "RAIN PUMP LIMIT" :
                       nav.page==Page::Calibration && nav.row==SetupRow::OffFlow ? "OFF FLOW ALERT" :
@@ -281,7 +284,9 @@ void Dashboard::render(const Navigation& nav,const Controls& c,const Watering& j
     if (minute>=0) snprintf(line,sizeof(line),"%02d:%02d",minute/60,minute%60);
     else strcpy(line,"--:--");
     text(102,5,line,muted,bg);
-    if (nav.weeklyPage()) weeklyPanel(nav,pressed);
+    if (nav.page==Page::Stats) {
+      statsPanel(stats,pressed,minute>=0);
+    } else if (nav.weeklyPage()) weeklyPanel(nav,pressed);
     else if (calibrating) wizard(nav,c,pressed);
     else if (manual) watering(nav,c,job,pressed);
     else if (nav.page==Page::Calibration && nav.row==SetupRow::RainLimit) {
@@ -434,7 +439,7 @@ void Dashboard::render(const Navigation& nav,const Controls& c,const Watering& j
       keys(cfg.outlet ? "-1 L":"-1 s","Done",cfg.outlet ? "+1 L":"+1 s",pressed);
     } else if (nav.page==Page::Meters) {
       const char* options[]={
-        "Alerts","Weekly watering","Clear rain meter","Calib. FlowMet./Timing",
+        "Alerts","Weekly watering","Clear rain meter","Calib. FlowMet./Timing","Test",
         "Backlight","Screen timeout",
         "Rain efficiency","Rain decay","Rain cap",
         "Collect area","Water area",
@@ -516,7 +521,7 @@ void Dashboard::render(const Navigation& nav,const Controls& c,const Watering& j
           value(line,cyan);
         }
       }
-      keys(cfg!=f.settings ? "Cancel" : "Home","Next",nav.row==SetupRow::Save ? "Save" : (nav.row<=SetupRow::Wizard || nav.row==SetupRow::FactoryReset) ? "Open" :
+      keys(cfg!=f.settings ? "Cancel" : "Home","Next",nav.row==SetupRow::Save ? "Save" : (nav.row<=SetupRow::Test || nav.row==SetupRow::FactoryReset) ? "Open" :
            (nav.row==SetupRow::MaxFill || nav.row==SetupRow::MaxDrain) ? "" :
            nav.row==SetupRow::Timeout ? (cfg.screen.minutes==10 ? "Never" : "+1 min") :
            nav.row==SetupRow::Delay ? "+1 s" : (nav.row==SetupRow::Inlet || nav.row==SetupRow::Outlet) ? "Change" : "Edit",pressed);

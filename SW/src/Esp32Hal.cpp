@@ -21,8 +21,12 @@ pumpomat::MeterRecord Esp32Hal::meterSettings() {
   Preferences store;
   pumpomat::MeterRecord record;
   if (!store.begin("pumpomat",true)) return record;
-  if (store.isKey("meters14")) {
-    if (store.getBytes("meters14",&record,sizeof(record))!=sizeof(record)) return {};
+  if (store.isKey("meters15")) {
+    if (store.getBytes("meters15",&record,sizeof(record))!=sizeof(record)) return {};
+  } else if (store.isKey("meters14")) {
+    static_assert(offsetof(pumpomat::MeterRecord,stats)==164,"Unexpected meters14 layout");
+    if (store.getBytes("meters14",&record,168)!=168) return {};
+    record.stats={}; // Ignore the old record's trailing padding.
   } else if (store.isKey("meters13")) {
     // Ignore four bytes of trailing padding from the previous layout.
     static_assert(offsetof(pumpomat::MeterRecord,protection)==156,"Unexpected meters13 layout");
@@ -78,7 +82,7 @@ pumpomat::MeterRecord Esp32Hal::meterSettings() {
 }
 bool Esp32Hal::saveMeterSettings(const pumpomat::MeterRecord& record) {
   Preferences store;
-  return store.begin("pumpomat",false) && store.putBytes("meters14",&record,sizeof(record))==sizeof(record);
+  return store.begin("pumpomat",false) && store.putBytes("meters15",&record,sizeof(record))==sizeof(record);
 }
 
 using namespace pumpomat;

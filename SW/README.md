@@ -13,6 +13,8 @@
 3. **Measurement.** [Flow.cpp](lib/PumpoMat/src/Flow.cpp) accounts for metered or timed flow. All supply water crosses the inlet meter. Only part of the pump discharge passes through the outlet meter, so its calibrated pulses per litre must represent total discharge. See [calibration](PHASE-B.md#adaptive-calibration).
 4. **Feedback.** [Dashboard.cpp](lib/PumpoMat/src/Dashboard.cpp) draws the controller screens through the shared display interface. The physical TFT and [Qt panel](desktop/Panel.cpp) use the same RGB565 drawing operations.
 
+[Statistics](STATS-PLAN.md) now records manual and scheduled delivery, spent rain credits, rain pump-out and estimated collection in a sparse 104-week history. Open **Stats.** on Home for delivered water and savings. Use **Options** to browse eight weeks or six months at a time, change litres to mm, or compare with the previous year. Select **YTD** for annual totals and the percentage saved, then **Rain** and **Pump-out** for estimated collection and automatic discharge. Hardware **Test** follows calibration in **Setup**.
+
 ## Where the targets differ
 
 [Hal.h](lib/PumpoMat/src/Hal.h) defines the hardware abstraction layer (HAL). Keep application decisions in [lib/PumpoMat/src](lib/PumpoMat/src/) and target-specific operations in the adapters.
@@ -42,11 +44,14 @@ Use `.\build.ps1 -Release -Gui` to launch the simulator after verification. For 
 | --- | --- | --- |
 | ESP32 | `pio run -e watercontroller` | Build the application firmware |
 | Network check | `pio run -e network_check` | Compile the optional network paths with dummy settings |
+| Stats flash bench | `pio run -e stats_flash_check` | Build the isolated [storage verification program](STATS-PLAN.md#stats-7-verification) for a spare ESP32 |
 | Desktop | `build/Release/PumpoMat.exe` | Interact with the virtual controller, board and water system |
 | Headless | `build/Release/pumpomat_sil.exe` | Run timed inputs and inspect the event log |
 | Test engine | `build/Release/pumpomat_engine.exe` | Drive one controller session through the [JSON Lines protocol](TEST-ENGINE.md#protocol-version-1) |
 
 The [CMake build](CMakeLists.txt) runs both [PlatformIO profiles](platformio.ini) before building the simulator. It uses the ESP32 build’s Adafruit GFX source for the display. These build commands leave hardware untouched.
+
+Choose **test_stats.py** in Test Runner to run the [20 statistics scenarios](TEST-ENGINE.md#stats-regression-scenarios) and inspect the final controller displays and measured totals.
 
 ## Run a two-litre test
 

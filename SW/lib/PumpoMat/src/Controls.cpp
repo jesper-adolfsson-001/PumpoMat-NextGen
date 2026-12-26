@@ -142,7 +142,7 @@ void Controls::checkRain(bool idle) {
   hal.log("Rain pump-out started\n");
 }
 
-void Controls::update(bool calibrating) {
+uint64_t Controls::update(bool calibrating) {
   // Include the final interval before float or supply qualification drops a drive.
   const bool wasFilling=valve.command;
   const auto sampleTime=hal.millis();
@@ -226,6 +226,7 @@ void Controls::update(bool calibrating) {
   alerts.observe(Alert::Outlet,flow.blocked,now);
   alerts.observe(Alert::Timeout,rainTimeoutTrip,now);
   alerts.observe(Alert::StillFull,extended(),now);
+  return rain;
 }
 
 Alert Controls::primaryTrip() const {

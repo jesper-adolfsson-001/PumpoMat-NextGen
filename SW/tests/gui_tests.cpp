@@ -1,4 +1,5 @@
 #include "Window.h"
+#include "StatsFiles.h"
 #include <QApplication>
 #include <QSettings>
 #include <QTemporaryDir>
@@ -33,6 +34,177 @@ int main(int argc, char** argv) {
   QApplication app(argc, argv);
   for (auto file : {"segoeui.ttf","segoeuib.ttf","seguisb.ttf","consola.ttf"}) {
     QFontDatabase::addApplicationFont(qEnvironmentVariable("WINDIR")+"/Fonts/"+file);
+  }
+  {
+    Panel lcd;
+    Runtime r(&lcd);
+    MeterRecord rec;
+    rec.weekly.enabled=1;
+    r.configureMeters(rec);
+    constexpr int64_t monday=1736139600;
+    pumpomat::StatsDelta delta;
+    pumpomat::StatsHistory history(r.statsStorage());
+    constexpr uint32_t today=monday/86400;
+    for (unsigned i=0;i<8;++i) {
+      pumpomat::StatsDelta prior;
+      prior.set(pumpomat::Stat::Scheduled,(200+70*i)*1000);
+      prior.set(pumpomat::Stat::Saved,(500-40*i)*1000);
+      prior.set(pumpomat::Stat::Collected,(30+5*i)*1000);
+      prior.set(pumpomat::Stat::PumpOut,(25+7*i)*1000);
+      CHECK(history.record(today-7*(59-i),prior,{})==pumpomat::StatsResult::Ok);
+    }
+    for (unsigned i=0;i<3;++i) {
+      pumpomat::StatsDelta summer;
+      summer.set(pumpomat::Stat::Scheduled,(300+150*i)*1000);
+      summer.set(pumpomat::Stat::Saved,200000);
+      CHECK(history.record(today-145+30*i,summer,{})==pumpomat::StatsResult::Ok);
+      CHECK(history.record(today-145+30*i-366,summer,{})==pumpomat::StatsResult::Ok);
+    }
+    const unsigned delivered[]={380,650,0,500,0,720,160};
+    const unsigned saved[]={300,0,0,330,880,380,0};
+    const unsigned collected[]={30,0,0,72,105,24,51};
+    const unsigned pumped[]={45,0,0,60,90,0,72};
+    for (unsigned i=0;i<7;++i) {
+      delta.set(pumpomat::Stat::Manual,delivered[i]*1000);
+      delta.set(pumpomat::Stat::Saved,saved[i]*1000);
+      delta.set(pumpomat::Stat::Collected,collected[i]*1000);
+      delta.set(pumpomat::Stat::PumpOut,pumped[i]*1000);
+      CHECK(history.record(today-7*(7-i)+(i==6 ? 2 : 0),delta,{})==pumpomat::StatsResult::Ok);
+    }
+    delta.set(pumpomat::Stat::Manual,0);
+    delta.set(pumpomat::Stat::Scheduled,840000);
+    delta.set(pumpomat::Stat::Saved,560000);
+    delta.set(pumpomat::Stat::Collected,52500);
+    delta.set(pumpomat::Stat::PumpOut,40000,true);
+    CHECK(pumpomat::StatsHistory(r.statsStorage()).record(monday/86400,delta,{})==pumpomat::StatsResult::Ok);
+    r.network().stockholm=false;
+    r.setClock(monday-60,true);
+    r.advance(4200000);
+    r.setInput(Input::PumpKey,false);
+    r.advance(25000);
+    r.setInput(Input::PumpKey,true);
+    r.advance(25000);
+    CHECK(lcd.labels[0]=="Home" && !r.network().testing && !r.output(Output::Pump));
+    CHECK(lcd.labels[1]=="Options" && lcd.labels[2]=="YTD");
+    const auto blue=lcd.pixels.pixelColor(6,35),green=lcd.pixels.pixelColor(6,46);
+    CHECK(blue!=green && lcd.pixels.pixelColor(144,94)==blue && lcd.pixels.pixelColor(144,60)==green);
+    CHECK(lcd.pixels.pixelColor(85,94)==green && lcd.pixels.pixelColor(28,94)==blue);
+    CHECK(lcd.pixels.save("stats-active.png"));
+    auto tap=[&](Input key) {
+      r.setInput(key,false); r.advance(25000);
+      r.setInput(key,true); r.advance(25000);
+    };
+    tap(Input::PumpKey);
+    CHECK(lcd.labels[1]=="Chart" && lcd.labels[2]=="Rain");
+    CHECK(lcd.pixels.pixelColor(100,62)==blue && lcd.pixels.pixelColor(101,62)==green);
+    CHECK(lcd.pixels.save("stats-ytd.png"));
+    tap(Input::PumpKey);
+    CHECK(lcd.labels[2]=="Pump-out" && lcd.pixels.save("stats-rain.png"));
+    const auto rain=lcd.pixels.pixelColor(6,35);
+    CHECK(lcd.pixels.pixelColor(144,77)==rain && lcd.pixels.pixelColor(144,76)!=rain);
+    CHECK(lcd.pixels.pixelColor(85,58)==rain);
+    tap(Input::PumpKey);
+    CHECK(lcd.labels[2]=="Water" && lcd.pixels.save("stats-pump.png"));
+    const auto pump=lcd.pixels.pixelColor(6,35);
+    CHECK(pump!=rain && lcd.pixels.pixelColor(144,82)==pump && lcd.pixels.pixelColor(144,81)!=pump);
+    CHECK(lcd.pixels.pixelColor(104,95)!=pump); // Collection without discharge.
+    const auto left=Input::ValveKey,mid=Input::RearmKey,right=Input::PumpKey;
+    tap(mid); tap(right); // Browse
+    CHECK(lcd.labels[0]=="Older" && lcd.labels[1]=="Done" && lcd.labels[2].isEmpty());
+    tap(left);
+    CHECK(lcd.pixels.save("stats-metered.png"));
+    tap(right); tap(mid); tap(right); // Water
+    tap(mid); tap(right);
+    for (int i=0;i<3;++i) tap(left);
+    CHECK(lcd.pixels.save("stats-credited.png"));
+    for (int i=0;i<5;++i) tap(left);
+    CHECK(lcd.labels[2]=="Newer");
+    tap(mid); tap(mid);
+    for (int i=0;i<4;++i) tap(mid);
+    tap(right); // Latest
+    CHECK(lcd.labels[1]=="Options" && !r.network().testing);
+    tap(mid); tap(mid); tap(mid); tap(mid); tap(right); // Previous
+    tap(left);
+    CHECK(lcd.pixels.save("stats-previous.png"));
+    tap(mid); tap(mid); tap(mid); tap(mid); tap(right); tap(left); // Both
+    CHECK(lcd.pixels.save("stats-both.png"));
+    CHECK(lcd.pixels.pixelColor(138,94)==blue && lcd.pixels.pixelColor(140,94)!=blue);
+    CHECK(lcd.pixels.pixelColor(150,94)==blue);
+    tap(mid); tap(right); tap(left); // Inspect outline
+    CHECK(lcd.pixels.save("stats-prior-focus.png"));
+    tap(mid); tap(mid); tap(mid); tap(right); // Monthly
+    tap(mid); tap(right); // Depth
+    CHECK(lcd.pixels.save("stats-options.png"));
+    tap(left);
+    CHECK(lcd.pixels.save("stats-monthly.png"));
+    tap(right);
+    CHECK(lcd.pixels.save("stats-depth-ytd.png"));
+    tap(right);
+    CHECK(lcd.pixels.save("stats-monthly-rain.png"));
+    tap(right);
+    CHECK(lcd.pixels.save("stats-monthly-pump.png"));
+    tap(mid); tap(right);
+    r.setInput(left,false);
+    r.advance(9500000); // Held Older crosses multiple windows and stops at retention.
+    r.setInput(left,true);
+    r.advance(25000);
+    CHECK(lcd.labels[0].isEmpty() && lcd.labels[2]=="Newer");
+    CHECK(lcd.pixels.save("stats-outside.png"));
+    tap(right);
+    CHECK(lcd.labels[0]=="Older" && lcd.pixels.save("stats-boundary.png"));
+    tap(mid); tap(mid);
+    for (int i=0;i<4;++i) tap(mid);
+    tap(right);
+    CHECK(lcd.labels[1]=="Options" && lcd.labels[2]=="Water");
+    CHECK(!r.network().testing && !r.output(Output::Pump));
+    r.setClock(monday,true);
+    r.advance(100000);
+    CHECK(r.network().weeklyJob && r.output(Output::Pump) && lcd.labels[1]=="STOP");
+  }
+  {
+    // Drive actual jobs through the application, then read the disk-backed
+    // history through the panel after a supply cut. No pre-seeded bars.
+    QTemporaryDir dir;
+    CHECK(dir.isValid());
+    Panel lcd;
+    Runtime r(&lcd);
+    r.useStatsFiles(std::make_unique<StatsFiles>(dir.path()));
+    MeterRecord rec;
+    rec.weekly.enabled=1;
+    rec.weekly.target=30;
+    rec.rain.policy.decay10=0;
+    rec.rain.creditNm=1000000;
+    r.configureMeters(rec);
+    constexpr int64_t due=1736139600;
+    r.network().stockholm=false;
+    r.setClock(due-60,true);
+    r.advance(4200000);
+    CHECK(r.network().post("/api/water/10",true)==202);
+    r.advance(50000);
+    r.pulse(Meter::Outlet,4500);
+    r.advance(18000000);
+    CHECK(r.network().manualAllowed);
+    r.setClock(due,true);
+    r.advance(100000);
+    CHECK(r.savedMeters().last.outcome==pumpomat::Occurrence::Rain);
+    r.cyclePower(200000);
+    r.advance(4300000);
+    auto statsKey=[&] {
+      r.setInput(Input::PumpKey,false); r.advance(25000);
+      r.setInput(Input::PumpKey,true); r.advance(25000);
+    };
+    statsKey();
+    CHECK(lcd.labels[2]=="YTD" && lcd.pixels.save("stats-recovery.png"));
+    CHECK(lcd.pixels.pixelColor(144,96)==lcd.pixels.pixelColor(6,35));
+    CHECK(lcd.pixels.pixelColor(144,60)==lcd.pixels.pixelColor(6,46));
+    statsKey();
+    CHECK(lcd.labels[2]=="Rain" && lcd.pixels.save("stats-recovery-ytd.png"));
+    pumpomat::StatsTotals totals;
+    StatsFiles reopened(dir.path());
+    CHECK(pumpomat::StatsHistory(reopened).period(due/86400,due/86400,
+          pumpomat::StatsPeriod::Year,totals)==pumpomat::StatsResult::Ok);
+    CHECK(totals.wateredMl()==10000 && totals[pumpomat::Stat::Saved].ml==140000);
+    CHECK(totals.savedPermille()==933 && !r.output(Output::Pump));
   }
   Panel display;
   display.fillScreen(0x07e0);
@@ -345,6 +517,7 @@ int main(int argc, char** argv) {
     CHECK(r.network().inletOffFlow && r.alerts().size()==2);
     key(less); // Setup
     key(less); // Home
+    for (unsigned i=0;i<=pumpomat::SetupRow::Test;++i) key(next);
     key(edit); // Test
     key(next); // Rearm
     key(edit); // Pump without outlet pulses
@@ -404,6 +577,11 @@ int main(int argc, char** argv) {
     stored.runLimit=1500;
     stored.weekly.enabled=1;
     stored.last.day=20094;
+    stored.stats.sequence=12;
+    pumpomat::StatsDelta past;
+    past.set(pumpomat::Stat::Manual,25000);
+    CHECK(pumpomat::StatsHistory(r.statsStorage()).record(20094,past,{})==pumpomat::StatsResult::Ok);
+    const auto beforeReset=r.savedStats().weeks;
     stored.tank={240000,400000,300000};
     stored.lastCalibration.outletPpl=123;
     stored.protection.offLitres=7;
@@ -421,6 +599,7 @@ int main(int argc, char** argv) {
       r.setInput(key,true); r.advance(25000);
     };
     const auto left=Input::ValveKey, middle=Input::RearmKey, right=Input::PumpKey;
+    for (unsigned i=0;i<=pumpomat::SetupRow::Test;++i) tap(middle);
     tap(right); tap(middle); tap(right); // Cause a real no-flow trip
     r.advance(1200000);
     CHECK(r.network().outletTrip);
@@ -454,6 +633,7 @@ int main(int argc, char** argv) {
     r.advance(4200000);
     CHECK(!r.network().weeklyEnabled && r.network().inletEnabled && !r.network().rainCreditMl);
     CHECK(r.network().runLimit==1000 && r.backlight().highTicks==2048);
+    CHECK(stored.stats.sequence==12 && r.savedStats().weeks==beforeReset);
   }
   QTemporaryDir settings;
   CHECK(settings.isValid());
@@ -524,7 +704,11 @@ int main(int argc, char** argv) {
   };
   CHECK(get("key0")->text().startsWith("Water"));
   CHECK(get("key1")->text().startsWith("Setup"));
-  CHECK(get("key2")->text().startsWith("Test"));
+  CHECK(get("key2")->text().startsWith("Stats."));
+  pressKey("key2");
+  CHECK(!sim.network().testing && get("key0")->text().startsWith("Home"));
+  CHECK(w.frame().save("stats-week.png"));
+  pressKey("key0");
   auto logLed=w.findChild<QCheckBox*>("logLed");
   CHECK(logLed && !logLed->isChecked());
   tabs->setCurrentIndex(3);
@@ -605,7 +789,8 @@ int main(int argc, char** argv) {
   CHECK(get("key2")->text().startsWith("Start"));
   CHECK(w.grab().save("calibration.png"));
   pressKey("key0");
-  pressKey("key0");
+  pressKey("key1"); // Test immediately follows calibration.
+  CHECK(get("key2")->text().startsWith("Open"));
   pressKey("key2");
   CHECK(get("key1")->text().startsWith("Rearm"));
   QTest::keyPress(&w,Qt::Key_R);
@@ -736,6 +921,7 @@ int main(int argc, char** argv) {
   CHECK(sim.board().fieldOk());
   click("loop"); // Finish startup.
   loops(51);
+  for (unsigned i=0;i<=pumpomat::SetupRow::Test;++i) pressKey("key1");
   for (auto key : {"key2","key1","key2"}) {
     QTest::mousePress(get(key),Qt::LeftButton);
     loops(21);

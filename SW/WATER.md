@@ -5,7 +5,7 @@ Build and launch with `.\build.ps1 -Gui` from SW. The simulator starts with manu
 ## Try the two rain scenarios
 
 1. In **Water simulation** (the **Water** tab on small windows), click **Enable tank**. The 300 L tank starts with 150 L. The physical model takes control of the two floats and meters. Keep the field link connected.
-2. Wait for startup, then press and release **P** (Test), **R** (Rearm) and **P** (Pump) in sequence. Wait for the Pump reading to reach 50 L/min. The firmware still controls whether the pump runs.
+2. Wait for startup, then select **Setup → Test** with **R** five times, then press and release **P** (Open), **R** (Rearm) and **P** (Pump) in sequence. Wait for the Pump reading to reach 50 L/min. The firmware still controls whether the pump runs.
 3. Select **Light rain**. The collector supplies 5 L/min, so a running pump drains 45 L/min. The low float eventually trips and removes pump power. A fresh re-arm and pump command are needed after the float recovers.
 4. Select **Heavy rain** while pumping. The 80 L/min collector exceeds the pump by 30 L/min. At 300 L the level stops rising and the excess spills. The high float interrupts the valve. Rain can still enter. Select **Dry** to stop rain or enter any collected flow in L/min.
 5. Use 10x or 100x for longer runs. Pause and inspect **Hardware** to see actual contacts, latch states, coil power and actuator states. **Reset ESP32** preserves water and rain. A master power cycle starts a fresh tank. In **Power**, select 0 V to simulate an electrical outage while rain continues.
@@ -51,10 +51,15 @@ Use `--water` for a dry tank scenario with default starting volume. `--initial l
 Starting at 290 L, schedule rain when the pump reaches full flow at 4.73 seconds. Run for one more minute.
 
 ```powershell
-.\build\Release\pumpomat_sil.exe --initial 290 --us 64730000 `
-  --at 4030000 pump-key 0 --at 4055000 pump-key 1 --at 4100000 rearm-key 0 --at 4150000 rearm-key 1 `
-  --at 4200000 pump-key 0 --at 4250000 pump-key 1 `
-  --rain 4730000 heavy | Select-Object -Last 7
+.\build\Release\pumpomat_sil.exe --initial 290 --us 64980000 `
+  --at 4030000 rearm-key 0 --at 4055000 rearm-key 1 `
+  --at 4080000 rearm-key 0 --at 4105000 rearm-key 1 `
+  --at 4130000 rearm-key 0 --at 4155000 rearm-key 1 `
+  --at 4180000 rearm-key 0 --at 4205000 rearm-key 1 `
+  --at 4230000 rearm-key 0 --at 4255000 rearm-key 1 `
+  --at 4280000 pump-key 0 --at 4305000 pump-key 1 --at 4350000 rearm-key 0 --at 4400000 rearm-key 1 `
+  --at 4450000 pump-key 0 --at 4500000 pump-key 1 `
+  --rain 4980000 heavy | Select-Object -Last 7
 ```
 
 Expected totals are 80 L of rain, 50 L pumped, 300 L stored and 20 L spilled. Replace `heavy` with `light` and `290` with `150` to finish at 105 L with zero overflow.

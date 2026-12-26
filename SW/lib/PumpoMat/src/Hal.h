@@ -3,6 +3,7 @@
 
 namespace pumpomat {
 struct AlertSnapshot;
+struct StatsStorage;
 
 // Logical signals, independent of the ESP32 pin numbers. Levels are electrical.
 enum class Input { LowOk, HighOk, FieldOk, ValveKey, RearmKey, PumpKey };
@@ -122,6 +123,11 @@ struct ProtectionSettings {
   }
 };
 
+// Persist with the schedule claim. Zero identifies pre-statistics records.
+struct StatsClaim {
+  uint32_t sequence=0, finishedDay=0, timed=0;
+};
+
 struct MeterRecord {
   uint64_t word=0;
   TankCalibration tank;
@@ -136,8 +142,9 @@ struct MeterRecord {
   unsigned timeoutFactor=TimeoutFactor::initial;
   unsigned timedWeeklyApproved=0;
   ProtectionSettings protection;
+  StatsClaim stats;
 };
-static_assert(sizeof(MeterRecord)==168,"Unexpected meter storage layout");
+static_assert(sizeof(MeterRecord)==176,"Unexpected meter storage layout");
 
 struct MeterSettings {
   ProtectionSettings protection;
@@ -239,6 +246,7 @@ struct Hal {
   // Start with command and re-arm outputs low, then initialize inputs,
   // logging, counters and TFT. Backlight stays off until configured.
   virtual void begin() = 0;
+  virtual StatsStorage* statsStorage() { return nullptr; }
   virtual void loadAlerts(AlertSnapshot&) {}
   virtual bool saveAlerts(const AlertSnapshot&) { return true; }
   virtual MeterRecord meterSettings() { return {}; }

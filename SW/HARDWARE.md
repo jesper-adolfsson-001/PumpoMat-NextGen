@@ -36,13 +36,18 @@ A field monitor trip immediately removes both permissions. The meter supply has 
 From SW after a Debug build, run
 
 ```powershell
-.\build\Debug\pumpomat_sil.exe --us 4600000 `
-  --at 4030000 pump-key 0 --at 4055000 pump-key 1 --at 4100000 rearm-key 0 --at 4150000 rearm-key 1 `
-  --at 4200000 pump-key 0 --at 4250000 pump-key 1 `
-  --at 4300000 freeze 1 --at 4400000 low-ok 0 --at 4500000 low-ok 1
+.\build\Debug\pumpomat_sil.exe --us 4850000 `
+  --at 4030000 rearm-key 0 --at 4055000 rearm-key 1 `
+  --at 4080000 rearm-key 0 --at 4105000 rearm-key 1 `
+  --at 4130000 rearm-key 0 --at 4155000 rearm-key 1 `
+  --at 4180000 rearm-key 0 --at 4205000 rearm-key 1 `
+  --at 4230000 rearm-key 0 --at 4255000 rearm-key 1 `
+  --at 4280000 pump-key 0 --at 4305000 pump-key 1 --at 4350000 rearm-key 0 --at 4400000 rearm-key 1 `
+  --at 4450000 pump-key 0 --at 4500000 pump-key 1 `
+  --at 4550000 freeze 1 --at 4650000 low-ok 0 --at 4750000 low-ok 1
 ```
 
-The pump coil goes off at 4,400,000 µs, permission clears at 4,400,250 µs and the relay opens at 4,405,000 µs. The GPIO remains high after recovery. Use `--at 4550000 logic-ok 0` to add logic loss.
+The pump coil goes off at 4,650,000 µs, permission clears at 4,650,250 µs and the relay opens at 4,655,000 µs. The GPIO remains high after recovery. Use `--at 4800000 logic-ok 0` to add logic loss.
 
 [Hardware tests](tests/hardware_tests.cpp) drive individual board pins and exercise the integrated firmware. The [GUI tests](tests/gui_tests.cpp) also verify the frozen command, relay release, rail controls and reset.
 
@@ -71,8 +76,13 @@ A running pump experiences 19 V for half a second, then the input recovers. Firm
 
 ```powershell
 .\build\Release\pumpomat_sil.exe --us 5200000 --threshold converter 9000 9500 `
-  --at 4030000 pump-key 0 --at 4055000 pump-key 1 --at 4100000 rearm-key 0 --at 4150000 rearm-key 1 `
-  --at 4200000 pump-key 0 --at 4250000 pump-key 1 --dip 4400000 19000 500000
+  --at 4030000 rearm-key 0 --at 4055000 rearm-key 1 `
+  --at 4080000 rearm-key 0 --at 4105000 rearm-key 1 `
+  --at 4130000 rearm-key 0 --at 4155000 rearm-key 1 `
+  --at 4180000 rearm-key 0 --at 4205000 rearm-key 1 `
+  --at 4230000 rearm-key 0 --at 4255000 rearm-key 1 `
+  --at 4280000 pump-key 0 --at 4305000 pump-key 1 --at 4350000 rearm-key 0 --at 4400000 rearm-key 1 `
+  --at 4450000 pump-key 0 --at 4500000 pump-key 1 --dip 4650000 19000 500000
 ```
 
 Ramp through converter cutoff and back. Repeat with `--at 0 usb 1` to keep the controller powered.

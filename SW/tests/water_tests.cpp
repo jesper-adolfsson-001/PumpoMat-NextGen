@@ -24,8 +24,8 @@ void balance(const Runtime& r) {
 }
 
 void request(Runtime& r, Input key) {
-  r.at(4030000,[](Runtime& s){ s.setInput(Input::PumpKey,false); }); // Enter Test
-  r.at(4055000,[](Runtime& s){ s.setInput(Input::PumpKey,true); });
+  // Use the remote entry point to keep the physical rearm and relay timings fixed.
+  r.at(4030000,[](Runtime& s){ CHECK(s.network().post("/api/test/enter")==202); });
   r.at(4100000,[](Runtime& s){ s.setInput(Input::RearmKey,false); });
   r.at(4150000,[](Runtime& s){ s.setInput(Input::RearmKey,true); });
   r.at(4200000,[key](Runtime& s){ s.setInput(key,false); });

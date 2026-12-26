@@ -95,6 +95,20 @@ int main(int argc,char** argv) {
   runner->resize(1100,720);
   QApplication::processEvents();
   CHECK(runner->grab().save("test-runner.png"));
+  button(*runner,"selectNoTests")->click();
+  auto stats=scenario(tree,"test_stats_ytd_recovery");
+  CHECK(stats->parent()->text(0)=="test_stats.py");
+  tree->setCurrentItem(stats);
+  CHECK(description->toPlainText().contains("66.7 percent"));
+  stats->parent()->setCheckState(0,Qt::Checked);
+  run->click();
+  waitForRunner(*runner);
+  for (int i=0;i<stats->parent()->childCount();++i)
+    CHECK(stats->parent()->child(i)->text(1)=="Passed");
+  CHECK(window.runtime().now()==time && !runner->findChild<QLabel*>("testScreen")->pixmap().isNull());
+  auto statsReport=reportHtml(*runner);
+  CHECK(statsReport.contains("stats.year.saved_permille") && !statsReport.contains("test_water_now"));
+  CHECK(runner->grab().save("test-runner-stats.png"));
   runner->close();
 
   // Exercise failures and cancellation in a disposable project, so normal

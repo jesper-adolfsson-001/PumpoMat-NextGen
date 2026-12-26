@@ -1,3 +1,4 @@
+#include "Dashboard.h"
 #include <QCoreApplication>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -44,6 +45,8 @@ int main(int argc,char** argv) {
     return reply["result"].toObject();
   };
   CHECK(call("hello")["commands"].toArray().contains("advance"));
+  CHECK(call("hello")["commands"].toArray().contains("stats"));
+  call("stats",{},"not_ready");
   call("bad",{},"unknown_command");
   call("water",{{"litres",2}},"not_ready");
   call("advance",{{"us",0.5}},"invalid_argument");
@@ -93,9 +96,9 @@ int main(int argc,char** argv) {
 
   start();
   press("middle"); // Setup
-  for (int i=0;i<17;++i) press("middle");
+  for (unsigned i=0;i<pumpomat::SetupRow::Outlet;++i) press("middle");
   press("right"); // Outlet meter off
-  for (int i=0;i<9;++i) press("middle");
+  for (unsigned i=pumpomat::SetupRow::Outlet;i<pumpomat::SetupRow::Save;++i) press("middle");
   CHECK(press("right")["outletEnabled"]==0); // Save
   start();
   CHECK(call("status")["firmware"].toObject()["outletEnabled"]==1);

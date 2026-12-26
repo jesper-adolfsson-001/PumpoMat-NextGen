@@ -118,7 +118,7 @@ void Dashboard::home(const Controls& c,const Watering& job,bool testing,unsigned
     if (c.draining()) keys("","STOP","",pressed);
     else if (testing) keys("","STOP","Test",pressed);
     else if (job.active()) keys("Water","STOP","",pressed);
-    else keys("Water","Setup","Test",pressed);
+    else keys("Water","Setup","Stats.",pressed);
   }
 
   d.fillRect(0,26,160,51,0);

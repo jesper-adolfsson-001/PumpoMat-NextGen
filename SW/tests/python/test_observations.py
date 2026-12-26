@@ -161,7 +161,7 @@ def test_virtual_wait_includes_deadline(sil: Session):
 #   Capture the splash and home screens, start a 10 L job and export the running display,
 #   controller state and signal trace.
 # Expected result
-#   The screens differ and Home shows Water, Setup and Test. The saved image, labels and time
+#   The screens differ and Home shows Water, Setup and Stats. The saved image, labels and time
 #   match the live display. The trace includes the pump relay and export leaves the simulation
 #   unchanged.
 def test_screens_and_evidence(sil: Session):
@@ -171,7 +171,7 @@ def test_screens_and_evidence(sil: Session):
     assert any(splash.rgb)
     sil.boot()
     home = sil.screenshot()
-    assert home.labels == ("Water", "Setup", "Test")
+    assert home.labels == ("Water", "Setup", "Stats.")
     assert home.rgb != splash.rgb
     assert home.pixel(5, 68) == (0, 255, 0)
     sil.advance(0.1)

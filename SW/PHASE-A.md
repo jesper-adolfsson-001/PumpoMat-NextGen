@@ -8,7 +8,13 @@ After the Sprinkl splash, release any held buttons. The left, centre and right b
 
 | Page | Left | Centre | Right |
 |---|---|---|---|
-| Home | [Water](PHASE-B.md) | Setup | Test |
+| Home | [Water](PHASE-B.md) | Setup | Stats. |
+| Stats. · Watering | Home | Options | YTD |
+| Stats. · Year to date | Home | Chart | Rain |
+| Stats. · Rain collected | Home | Options | Pump-out |
+| Stats. · Auto pump-out | Home | Options | Water |
+| Chart options | Done | Next | Browse, Change or Go |
+| Browse history | Older | Done | Newer |
 | Alerts | Back | Previous, Clear or Ack | Next |
 | Test before rearm | Back | Rearm | Unassigned |
 | Test after rearm | Toggle valve | Exit | Toggle pump |
@@ -21,7 +27,7 @@ After the Sprinkl splash, release any held buttons. The left, centre and right b
 | Rain timeout | −1 s | Done | +1 s |
 | Rain pump-out | | STOP | |
 
-**Sprinkl Home** shows the local weekday and clock, tank, inlet and outlet rates, rain credit and the last and next weekly events. A green dot means normal operation. A steady yellow triangle indicates a warning and red indicates an error. Open **Setup → Alerts** for the cause. The separate physical LED retains its blink codes. **Test** shows field power, tank status, pump and valve commands, and pulse counts for enabled meters. Commands and rearm indicators describe firmware outputs. Verify actual operation against the meters and hardware.
+**Sprinkl Home** shows the local weekday and clock, tank, inlet and outlet rates, rain credit and the last and next weekly events. A green dot means normal operation. A steady yellow triangle indicates a warning and red indicates an error. Open **Setup → Alerts** for the cause. The separate physical LED retains its blink codes. **Stats.** shows delivered water in blue and spent rain credit in green. Open **Options** to choose weekly or monthly bars, litres or mm, and Current, Previous or Both. Select **Browse history** and tap or hold **Older** or **Newer** to inspect the underlined bar. In Both mode the earlier period is outlined on the left and the main period is solid on the right. Weekly comparisons go back 52 weeks. Monthly comparisons use the same month one year earlier. Amber lines indicate partial periods and crosses mark dates outside retained history. A dash marks a week without recorded activity and a tilde marks estimates. **YTD** shows delivery and savings since 1 January, with the percentage of total demand covered by rain credit. Select **Rain** for estimated collection in cyan and **Pump-out** for automatic discharge in amber. Both charts share the selected scale and show litres and equivalent mm over the collection area. Pump-out may include water already in the tank. A tilde marks totals containing an estimate, including timed discharge. **Setup → Test** shows field power, tank status, pump and valve commands, and pulse counts for enabled meters. Commands and rearm indicators describe firmware outputs. Verify actual operation against the meters and hardware.
 
 **Tank level** uses **Setup → Usable tank**, the volume between the low and high floats. Enter it manually or use [adaptive calibration](PHASE-B.md#adaptive-calibration). Changing the volume invalidates the previous percentage until a float provides a reference. The two dots turn green when water reaches their respective floats. Hollow dots indicate dry floats and amber rings indicate unavailable signals. The low and high contacts set the endpoints at 0% and 100%. In between, the firmware adds inlet volume and subtracts outlet volume. Each channel independently uses meter pulses or elapsed command time. The tap shows inlet flow and the pump shows outlet flow. A falling drop and spinning impeller indicate flow from the selected source. Timed flow is an estimate. Unmetered rain, leaks and overflow can make the displayed level inaccurate between float events.
 
@@ -71,7 +77,7 @@ A **Fill volume limit**, **Drain volume limit**, **Fill timeout** or **Drain tim
 
 ### Hardware test
 
-**Hardware Test** is for supervised checks. With healthy inputs, press P, R, P from Home to start the pump. While a command is on, press R for **Home**. The outputs stay on and Home shows their command states. Press P for **Test** to toggle them individually, or press R on Home for **STOP** to turn both off and exit Test. Switching views does not extend the timeout. Starting requires 50 ms of healthy inputs and a fresh rearm pulse. After a trip, exit and re-enter Test if the other channel is still armed. Test expires after five minutes of local inactivity or 45 seconds since the last remote test command. Times use the simulated clock. At 100×, five minutes pass in three real seconds. Timeouts do not replace the float interlocks.
+**Hardware Test** is for supervised checks. From Home, press R for Setup and R four more times to select Test. With healthy inputs, press P, R, P to start the pump. While a command is on, press R for **Home**. The outputs stay on and Home shows their command states. Press P for **Test** to toggle them individually, or press R on Home for **STOP** to turn both off and exit Test. Switching views does not extend the timeout. Starting requires 50 ms of healthy inputs and a fresh rearm pulse. After a trip, exit and re-enter Test if the other channel is still armed. Test expires after five minutes of local inactivity or 45 seconds since the last remote test command. Times use the simulated clock. At 100×, five minutes pass in three real seconds. Timeouts do not replace the float interlocks.
 
 **Setup** opens on **Alerts**. Press **Next** once and **Open** to edit **Weekly watering**. Settings are edited as a draft. As you scroll, the selection stays on the sixth row so you can see the next option below it. At the last option, Next returns to Alerts. Select an option with Next, then Change. Select Save settings and press Save to apply. The left key shows **Home** until the draft differs from the saved settings. It then shows **Cancel** and discards unsaved edits when pressed. Reverting all changes restores **Home**. The controller stores a versioned word in ESP32 NVS or the simulator's per-user `firmware.ini`. This is independent of the simulated tank JSON. Both meters start enabled with a shared five-second no-flow delay, adjustable from 1 to 10 seconds. **+1 s** wraps from 10 to 1. Older delays above 10 are limited to 10. Existing meter selections are preserved.
 
@@ -81,21 +87,21 @@ Seven rows are visible. Thin lines separate the groups without adding extra key 
 
 | Rows | Settings in order |
 |---|---|
-| 1–4 | Alerts, Weekly watering, Clear rain meter, Calib. FlowMet./Timing |
-| 5–6 | Backlight, Screen timeout |
-| 7–9 | Rain efficiency, Rain decay, Rain cap |
-| 10–11 | Collect area, Water area |
-| 12–16 | Usable tank, Max/run, No flow delay, Rain pump-out (Rain timeout with outlet meter off), Rain pump limit |
-| 17–22 | Inlet meter, Outlet meter, Inlet pulses/L, Outlet pulses/L, Fill s/L, Drain s/L |
-| 23–25 | Timeout factor, Max fill time and Max drain time (both times read-only) |
-| 26 | Off flow alert |
-| 27–28 | Save settings, Factory Reset |
+| 1–5 | Alerts, Weekly watering, Clear rain meter, Calib. FlowMet./Timing, Test |
+| 6–7 | Backlight, Screen timeout |
+| 8–10 | Rain efficiency, Rain decay, Rain cap |
+| 11–12 | Collect area, Water area |
+| 13–17 | Usable tank, Max/run, No flow delay, Rain pump-out (Rain timeout with outlet meter off), Rain pump limit |
+| 18–23 | Inlet meter, Outlet meter, Inlet pulses/L, Outlet pulses/L, Fill s/L, Drain s/L |
+| 24–26 | Timeout factor, Max fill time and Max drain time (both times read-only) |
+| 27 | Off flow alert |
+| 28–29 | Save settings, Factory Reset |
 
 ### Factory Reset
 
 Select **Setup → Factory Reset → Open**. Press **Cancel** to keep the draft, or press the centre **Reset** button to restore the controller defaults immediately. Pressing Open again has no effect. If the save fails the previous settings remain in use and you can retry.
 
-Reset clears calibration, usable volume, rain credit, weekly programming and watering history. Both meters return to their default calibrations. Weekly watering and rain pump-out start disabled. Set the usable tank volume or calibrate again before relying on volume-based protection. Reset preserves alerts and latched trips, the running clock, and the simulator's tank, faults and network configuration.
+Reset clears calibration, usable volume, rain credit, weekly programming and the last schedule claim. Committed statistics are retained. Both meters return to their default calibrations. Weekly watering and rain pump-out start disabled. Set the usable tank volume or calibrate again before relying on volume-based protection. Reset preserves alerts and latched trips, the running clock, and the simulator's tank, faults and network configuration.
 
 ## Timed weekly watering
 
@@ -116,7 +122,7 @@ Setup shows **TIMED** for an enabled timed schedule. The Home screen marks the l
 
 **Setup → Rain pump limit** caps each continuous rain pump-out at 30 minutes by default. Adjust from 1 to 120 minutes, then select **Forever** to disable this cap. The clock starts with the pump command even if the tank never drops below full. Reaching the cap stops the pump and latches **Rain pump time limit**. Inspect the cause and acknowledge under Alerts. The separate full-float timeout in seconds still applies with the outlet meter off. The first applicable limit wins. This setting does not change weekly or manual watering limits.
 
-From Home or Alerts, the controller requires a stable below-full reading for 500 ms followed by a stable full reading for 500 ms with healthy field power and low float. It excludes valve operation and the two seconds following a valve command or enabled inlet meter pulses. The high float cannot identify the water source or confirm an empty tank. Test and settings screens suppress automatic starts. No automatic start occurs on boot with the tank already full.
+From Home, Stats. or Alerts, the controller requires a stable below-full reading for 500 ms followed by a stable full reading for 500 ms with healthy field power and low float. It excludes valve operation and the two seconds following a valve command or enabled inlet meter pulses. The high float cannot identify the water source or confirm an empty tank. Test and settings screens suppress automatic starts. No automatic start occurs on boot with the tank already full.
 
 A qualifying transition starts one pump-only cycle. Press the centre key or use **STOP** in the browser to cancel. Low float and supply loss still stop the pump. No top-up or automatic retry is requested. Another cycle requires a fresh stable below-full to full transition. Heavy rain can still overflow the tank if inflow exceeds pump capacity.
 

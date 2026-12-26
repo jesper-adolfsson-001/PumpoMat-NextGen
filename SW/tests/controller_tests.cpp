@@ -55,7 +55,12 @@ struct TestBoard : Hal, Display {
 
 struct Fixture {
   TestBoard board;
-  Application app{board};
+  Network network;
+  Application app{board,&network};
+  void timedTestEntry() {
+    network.pending=Command::EnterTest;
+    loops(42); // Keep the original observation window for interlock and counter tests.
+  }
   void loops(int n) { while (n-- > 0) app.loop(); }
   void key(Input pin, bool pressed) {
     board.levels[pin] = !pressed;
@@ -169,13 +174,14 @@ void controls() {
   auto& b = f.board;
   f.app.setup();
   CHECK(b.millis() == 0 && b.frames == 1 && b.outputs[Output::Led]);
-  f.click(Input::PumpKey); // Test
+  f.timedTestEntry(); // Test
   f.loops(8);
   CHECK(b.text.find("Pump BLOCKED")!=std::string::npos);
   CHECK(b.text.find("Pump REARM") == std::string::npos);
   f.loops(1);
   CHECK(b.text.find("Pump REARM") != std::string::npos);
   f.click(Input::ValveKey); // Back home
+  for (unsigned i=0;i<=SetupRow::Test;++i) f.click(Input::RearmKey);
   f.click(Input::PumpKey); // Enter Test
   f.click(Input::PumpKey);
   CHECK(!b.outputs[Output::Pump]);
@@ -230,7 +236,7 @@ void startupAndCounters() {
   CHECK(b.text.find("Nxt: --")!=std::string::npos);
   CHECK(b.text.find("REARM")==std::string::npos && b.text.find("24 V")==std::string::npos);
   f.loops(51);
-  f.click(Input::PumpKey); // Test shows accumulated pulses.
+  f.timedTestEntry(); // Test shows accumulated pulses.
   b.text.clear();
   b.pulses[Meter::Inlet] = 2;
   b.pulses[Meter::Outlet] = 7;
@@ -280,13 +286,14 @@ void settingsRows() {
   text.clear();
   f.click(Input::RearmKey);
   CHECK(text.find("AlertsWeekly watering")!=std::string::npos);
-  CHECK(text.find("Clear rain meter0 LCalib. FlowMet./Timing")!=std::string::npos);
-  CHECK(text.find("Backlight50%Screen timeout5 minRain efficiency100%")!=std::string::npos);
-  CHECK(text.find("Rain decay")==std::string::npos);
-  for (unsigned i=0;i<SetupRow::Timeout;++i) f.click(Input::RearmKey);
+  CHECK(text.find("Clear rain meter0 LCalib. FlowMet./TimingTest")!=std::string::npos);
+  CHECK(text.find("Backlight50%Screen timeout5 min")!=std::string::npos);
+  CHECK(text.find("Rain efficiency")==std::string::npos);
+  for (unsigned i=0;i<SetupRow::Brightness;++i) f.click(Input::RearmKey);
   text.clear();
   f.click(Input::RearmKey); // Seventh row moves up to reveal the next setting.
   CHECK(text.find("Weekly watering")!=std::string::npos && text.find("Alerts")==std::string::npos);
+  f.click(Input::RearmKey);
   CHECK(text.find("Rain efficiency100%Rain decay0.5 mm/day")!=std::string::npos);
   for (unsigned i=SetupRow::Efficiency;i<SetupRow::Save;++i) f.click(Input::RearmKey);
   CHECK(text.find("Rain cap10.0 mmCollect area30 m2Water area140 m2")!=std::string::npos);

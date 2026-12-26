@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <cstring>
 #include "Window.h"
+#include "StatsFiles.h"
 #include "TestRunner.h"
 #include <QApplication>
 #include <QComboBox>
@@ -379,6 +380,7 @@ Window::Window(const QString& settingsDir, bool enableNetwork) {
   resize(qMin(1920,available.width()-24),qMin(980,available.height()-60));
   arrangePanels();
   const auto path=QDir(settingsDir).filePath("firmware.ini");
+  sim.useStatsFiles(std::make_unique<StatsFiles>(settingsDir));
   QSettings stored(path,QSettings::IniFormat);
   AlertSnapshot history;
   const auto bytes=stored.value("alerts/history1").toByteArray();
@@ -425,6 +427,9 @@ Window::Window(const QString& settingsDir, bool enableNetwork) {
   initial.runLimit=stored.value("watering/runLimit",stored.value("weekly/limit",initial.runLimit)).toUInt();
   initial.screen.brightness=stored.value("screen/brightness",initial.screen.brightness).toUInt();
   initial.screen.minutes=stored.value("screen/timeoutMinutes",initial.screen.minutes).toUInt();
+  initial.stats.sequence=stored.value("last/sequence",0).toUInt();
+  initial.stats.finishedDay=stored.value("last/finishedDay",0).toUInt();
+  initial.stats.timed=stored.value("last/timed",0).toUInt();
   initial.last.area10=stored.value("last/area10",0).toUInt();
   initial.last.day=stored.value("last/day",initial.last.day).toUInt();
   initial.last.minute=stored.value("last/minute",initial.last.minute).toUInt();
@@ -463,6 +468,9 @@ Window::Window(const QString& settingsDir, bool enableNetwork) {
     settings.setValue("watering/runLimit",record.runLimit);
     settings.setValue("screen/brightness",record.screen.brightness);
     settings.setValue("screen/timeoutMinutes",record.screen.minutes);
+    settings.setValue("last/sequence",record.stats.sequence);
+    settings.setValue("last/finishedDay",record.stats.finishedDay);
+    settings.setValue("last/timed",record.stats.timed);
     settings.setValue("last/area10",record.last.area10);
     settings.setValue("last/day",record.last.day);
     settings.setValue("last/minute",record.last.minute);

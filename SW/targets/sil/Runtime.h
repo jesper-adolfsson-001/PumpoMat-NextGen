@@ -1,8 +1,10 @@
 #pragma once
 #include "PumpoMat.h"
+#include "Stats.h"
 #include "Board.h"
 #include "Water.h"
 #include <functional>
+#include <map>
 #include <memory>
 #include <string>
 #include <vector>
@@ -15,6 +17,14 @@ using pumpomat::Meter;
 using pumpomat::MeterRecord;
 using pumpomat::AlertSnapshot;
 using pumpomat::Output;
+
+// Each simulation owns its committed weeks independently of the MCU state.
+struct StatsMemory final : pumpomat::StatsStorage {
+  std::map<unsigned,std::vector<uint8_t>> weeks;
+  uint64_t writes=0,bytesWritten=0; // Successful replacements in this virtual NVM image.
+  bool readWeek(unsigned slot,uint8_t* bytes,unsigned& size) override;
+  bool replaceWeek(unsigned slot,const uint8_t* bytes,unsigned size) override;
+};
 
 struct Event {
   Time us;
@@ -47,6 +57,12 @@ class Runtime {
   void cyclePower(Time offUs);
   const MeterRecord& savedMeters() const { return storedMeters; }
   const AlertSnapshot& savedAlerts() const { return storedAlerts; }
+  StatsMemory& savedStats() { return storedStats; }
+  pumpomat::StatsStorage& statsStorage() {
+    if (files) return *files;
+    return storedStats;
+  }
+  void useStatsFiles(std::unique_ptr<pumpomat::StatsStorage> backend) { files=std::move(backend); }
   int64_t nextWateringUtc() const;
   bool canResetClockAndHistory() const;
   bool resetClockAndHistory(int64_t utc);
@@ -118,6 +134,8 @@ class Runtime {
   AlertSnapshot storedAlerts;
   std::function<bool(const AlertSnapshot&)> saveAlerts;
   MeterRecord storedMeters;
+  StatsMemory storedStats;
+  std::unique_ptr<pumpomat::StatsStorage> files;
   std::function<bool(const MeterRecord&)> saveMeters;
   uint64_t boots = 0;
   struct State;

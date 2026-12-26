@@ -25,7 +25,7 @@ PumpoMat is an AI-assisted engineering project spanning the printed enclosure pa
 
 | Design | Start here | Interface to the rest of the system |
 | --- | --- | --- |
-| [**MECH**](MECH/) | [Panel geometry and FreeCAD workflow](MECH/README.md) | Locates the display PCB, viewing window, LED and three keys in the enclosure lid. |
+| [**MECH**](MECH/) | [Panel geometry and FreeCAD workflow](MECH/Controller%20Holder/README.md) | Locates the display PCB, viewing window, LED and three keys in the enclosure lid. |
 | [**HW**](HW/) | [KiCad design and connector map](HW/README.md) | Connects the ESP32 to the panel, flow meters, float switches and two 24 V control channels. |
 | [**SW**](SW/) | [Firmware architecture and simulator](SW/README.md) | Reads contacts and pulses, draws the display and issues separate commands and re-arm pulses for the valve and pump. |
 
@@ -33,11 +33,11 @@ PumpoMat is an AI-assisted engineering project spanning the printed enclosure pa
 
 <table>
   <tr>
-    <td width="32%"><img src="MECH/Controller%20Holder%20-%20screen%20offset.png" alt="FreeCAD front view of the faceplate with its display window, LED opening and three button holes"></td>
+    <td width="32%"><img src="MECH/Controller%20Holder/Controller%20Holder%20-%20screen%20offset.png" alt="FreeCAD front view of the faceplate with its display window, LED opening and three button holes"></td>
     <td>
       <strong>Six clips secure the faceplate to the lid.</strong> The design fits a 72 × 72 mm cutout with 4 mm corner radii in a 2.5 mm lid. The display PCB stays on its mounting points while the window and seal groove shift 2.5 mm to the right to align with the visible screen.
       <br><br>
-      <a href="MECH/Controller%20Holder%20-%20screen%20offset.FCStd">Editable model</a> · <a href="MECH/Controller%20Holder%20-%20screen%20offset.stl">Print mesh</a> · <a href="MECH/Make%20Screwless%20Holder.FCMacro">FreeCAD macro</a>
+      <a href="MECH/Controller%20Holder/Controller%20Holder%20-%20screen%20offset.FCStd">Editable model</a> · <a href="MECH/Controller%20Holder/Controller%20Holder%20-%20screen%20offset.stl">Print mesh</a> · <a href="MECH/Controller%20Holder/Make%20Screwless%20Holder.FCMacro">FreeCAD macro</a>
     </td>
   </tr>
 </table>
@@ -67,7 +67,7 @@ The [hardware abstraction layer](SW/lib/PumpoMat/src/Hal.h) gives the controller
 
 Download the **Windows x64 ZIP** from [Releases](https://github.com/jesper-adolfsson-001/PumpoMat-NextGen/releases/latest), extract it into a writable folder and open `PumpoMat.exe`. The [package guide](SW/RELEASES.md) covers the bundled runtime and Test Runner.
 
-**Can a tank overflow while the pump is running?** Enable the tank, wait for the splash screen to finish, then press and release **P** (Test), **R** (Rearm) and **P** (Pump). Select **Heavy rain** and run at **100×** until the tank fills.
+**Can a tank overflow while the pump is running?** Enable the tank, wait for the splash screen to finish, then select **Setup → Test** with five **R** presses and press **P** (Open), **R** (Rearm) and **P** (Pump). Select **Heavy rain** and run at **100×** until the tank fills.
 
 [![Windows simulator showing a full 300 L tank, the valve blocked, the pump delivering 50 L/min and overflow of 30 L/min.](docs/figures/simulator.png)](docs/figures/simulator.png)
 

@@ -1,5 +1,6 @@
 #pragma once
 #include "Dashboard.h"
+#include "Stats.h"
 #include "Network.h"
 
 namespace pumpomat {
@@ -32,6 +33,22 @@ class Application {
   int64_t lastUtc=-1;
   bool lastZone=false;
   Schedule schedule;
+  StatsClaim claim;
+  Occurrence missedWhileRunning;
+  uint64_t drainStartUl=0;
+  struct Event {
+    uint32_t day,ml,area10,receipt;
+    Stat kind;
+    bool timed;
+  };
+  Event pending[8];
+  unsigned pendingCount=0;
+  uint32_t failedAt=0;
+  uint32_t eventDay() const { return schedule.minute<0 ? 0 : schedule.today; }
+  void account(Stat kind,uint32_t ml,bool timed=false);
+  void queueEvent(Event event);
+  void accountSchedule();
+  void flushStats(uint32_t now);
   uint32_t clockChanged=0;
   int zoneMinutes=0;
   uint32_t skippedAt=0;
@@ -47,6 +64,7 @@ class Application {
   void save(const MeterSettings& settings,const CalibrationResult& calibration);
   void navigate(unsigned edges,unsigned step=1);
   void startWatering(unsigned litres);
+  void enterTest();
   void dispatch(Command cmd);
   void publish();
   void refresh();

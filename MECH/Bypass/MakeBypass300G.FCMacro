@@ -1,0 +1,216 @@
+# Dry fit only. All dimensions in mm. Rerun after changing these estimates.
+import FreeCAD as App
+import pathlib, math
+import Part
+pipe_od, pipe_id, socket_clearance = 25, 20.4, 0.4
+# Rev G. Source: ../Component-Datasheet/yf-b10-water-flow-sensor-brass-g1-size.avif
+meter_length, port_id, sensor_height = 58, 25, 38.2
+# 32.9 shown on sensor drawing. Use basic G1 size for the female cutter.
+male_od, shoulder, branch_id = 33.249, 13, 14
+engagement = shoulder - 1  # reserve shoulder clearance
+pitch, radial_clearance = 25.4/11, 0.20
+core = 30.292/2 + radial_clearance + 0.06
+flange = 35
+offset, wall, gasket = 30, 7.5, 2
+length = 300
+tip = (length-meter_length)/2
+face = tip-gasket-20
+mouth = face+13
+bend_start, bend_end = 29, mouth-27
+assert bend_end-bend_start >= 55
+V = App.Vector
+X = V(1,0,0)
+doc = App.newDocument("BypassDryFit")
+def cyl(a,b,y,r,z=0):
+    return Part.makeCylinder(r,b-a,V(a,y,z),X)
+def ring(a,b,y,r,i):
+    return cyl(a,b,y,r).cut(cyl(a-1,b+1,y,i))
+def curve(side,r):
+    sections=[]
+    for k in range(9):
+        t=k/8
+        y=side*offset*t*t*(3-2*t)
+        sections.append(Part.Wire([Part.makeCircle(r,V(bend_start+(bend_end-bend_start)*t,y,0),X)]))
+    return Part.makeLoft(sections,True,False)
+def channels(w):
+    r=pipe_id/2+w
+    m=branch_id/2+w
+    s=cyl(24,bend_start,0,r).fuse(curve(1,r)).fuse(curve(-1,m))
+    return s.fuse(cyl(bend_end,mouth+(0 if w else 1),offset,r)).fuse(cyl(bend_end,face+(0 if w else 1),-offset,m))
+# Six matching holes. Straddle the bypass centreline to keep nut access clear.
+pcd, hole_d, rod_d, rod_length = 58, 5.6, 5, 36
+washer_d, washer_id, washer_thick, nut_af, nut_height = 10, 5.3, 1, 8, 4
+stations = [(pcd/2*math.cos(math.radians(deg)),pcd/2*math.sin(math.radians(deg)))
+            for deg in range(30,360,60)]
+assert pcd/2-washer_d/2>22 and pcd/2+washer_d/2<flange
+def holes(s):
+    for y,z in stations:
+        s=s.cut(cyl(face-14,face+16,-offset+y,hole_d/2,z))
+    return s
+socket=(pipe_od+socket_clearance)/2
+body=channels(wall).fuse(cyl(0,30,0,socket+wall)).fuse(cyl(mouth-27,mouth,offset,socket+wall))
+body=body.fuse(cyl(face-10,face,-offset,flange))
+body=body.removeSplitter()
+def blend(s,r,pick):
+    edges=[e for e in s.Edges if pick(e)]
+    assert len(edges)==1,(r,len(edges))
+    result=s.makeFillet(r,edges)
+    assert result.isValid() and result.Volume>s.Volume
+    return result
+def at_plane(x):
+    return lambda e: abs(e.BoundBox.XMin-x)<0.001 and abs(e.BoundBox.XMax-x)<0.001 and e.BoundBox.YMax>0 and type(e.Curve).__name__=='BSplineCurve'
+def at_root(x,r):
+    return lambda e: type(e.Curve).__name__=='Circle' and abs(e.Curve.Location.x-x)<0.001 and abs(e.Curve.Radius-r)<0.001
+body=blend(body,6,lambda e: e.BoundBox.XLength>10 and e.BoundBox.ZLength>10)
+body=blend(body,3.8,at_root(face-10,branch_id/2+wall))
+body=blend(body,2,at_plane(30))
+
+# Upright print, X is build height. A sloping backing is divided into
+# six buttresses by radial, open wrench slots. Cut only the added material.
+root=face-10
+slot=12.4
+base=V(0,-offset,0)
+def radial_box(x,h,r,depth,width,deg):
+    block=Part.makeBox(h,depth,width,V(x,r-offset,-width/2))
+    block.rotate(base,X,deg)
+    return block
+def circle_at(x,y,r):
+    return Part.Wire([Part.makeCircle(r,V(x,y,0),X)])
+ribs=Part.makeLoft([circle_at(39,-3,13),circle_at(root,-offset,flange)],True,True)
+for deg in range(30,360,60):
+    ribs=ribs.cut(radial_box(37,54,18,36,slot,deg))
+body=body.fuse(ribs)
+# Ramp to upper socket instead of a horizontal ledge.
+body=body.fuse(Part.makeCone(15.6,20.2,6,V(bend_end-6,offset,0),X))
+# The pipe OD meets the conical stop at 25 mm nominal insertion.
+rise=1.2
+stop=25-rise*socket_clearance/2
+bore=channels(0).fuse(cyl(-1,stop,0,socket)).fuse(cyl(mouth-25,mouth+1,offset,socket))
+bore=bore.fuse(Part.makeCone(socket,pipe_id/2,(socket-pipe_id/2)*rise,V(stop,0,0),X))
+body=holes(body.cut(bore)).removeSplitter()
+# Sequential bridges: tangential slot, square, then round M5 clearance.
+for deg in range(30,360,60):
+    body=body.cut(radial_box(root-0.1,0.5,(pcd-hole_d)/2,hole_d,slot+0.02,deg))
+    body=body.cut(radial_box(root+0.3,0.5,(pcd-hole_d)/2,hole_d,hole_d,deg))
+body=body.removeSplitter()
+a=face+gasket
+def thread(s,start,end):
+    # Right-hand G1, rounded root and truncated crest for FDM.
+    r=male_od/2+radial_clearance
+    angle=math.radians(27.5)
+    fillet=0.137329*pitch
+    h=fillet*math.cos(angle)
+    t=r-fillet*(1-math.sin(angle))
+    inner=core-0.09
+    b=h+(t-inner)*math.tan(angle)
+    assert 2*b<pitch
+    p,q,u,v=[V(x,0,z) for x,z in [(inner,-b),(t,-h),(t,h),(inner,b)]]
+    profile=Part.Wire([Part.makeLine(p,q),Part.Arc(q,V(r,0,0),u).toShape(),
+                       Part.makeLine(u,v),Part.makeLine(v,p)])
+    path=Part.makeHelix(pitch,end-start+2*pitch,r)
+    tool=Part.Wire(path.Edges).makePipeShell([profile],True,True)
+    tool.rotate(V(),V(0,1,0),90)
+    tool.translate(V(start-pitch,-offset,0))
+    lead=Part.makeCone(core,core+2,2,V(end-1.6,-offset,0),X)
+    if start>0:
+        # Clear the blind end so the sweep never enters the washer seat.
+        s=s.cut(cyl(start,end+1,-offset,core))
+        s=s.cut(cyl(start,start+1.6,-offset,r+0.25))
+        tool.translate(V(pitch+1.05,0,0))
+    else:
+        s=s.cut(cyl(start-1,end+1,-offset,core))
+    result=s.cut(tool).cut(lead)
+    probe=Part.makeLine(V(start+2,-offset+16,0),V(end-2,-offset+16,0))
+    pts=sorted(v.Point.x for v in result.section(probe).Vertexes)
+    print(pts)
+    assert len(pts)>=4 and all(abs(x-y-pitch)<0.01 for x,y in zip(pts[2:],pts))
+    return result
+end=tip+engagement
+adapter=cyl(a,a+10,-offset,flange).fuse(cyl(a+9,end,-offset,22))
+# Leave 0.5 mm radial clearance at the inner edge of the 10 mm washers.
+adapter=blend(adapter,1.5,at_root(a+10,22))
+transition=Part.makeCone(branch_id/2,port_id/2,tip-2-a,V(a,-offset,0),X)
+adapter=holes(adapter.cut(transition.fuse(cyl(tip-2,tip,-offset,port_id/2)))).removeSplitter()
+adapter=thread(adapter,tip-2,end)
+coupon=thread(cyl(0,9,-offset,20),0,9)
+def add(label,s,colour):
+    assert s.isValid() and len(s.Solids)==1 and s.Volume>0,label
+    o=doc.addObject("Part::Feature","Component")
+    o.Label=label
+    o.Shape=s
+    if App.GuiUp:
+        o.ViewObject.ShapeColor=colour
+def pair(label,s,c):
+    add(label+" L",s,c)
+    other=s.copy()
+    other.rotate(V(length/2,0,0),V(0,1,0),180)
+    add(label+" R",other,c)
+blue=(0.20,0.43,0.58)
+grey=(0.44,0.53,0.59)
+pair("Y - dry fit",body,blue)
+pair("Adapter G1 BSPP - fit trial",adapter,grey)
+pair("Flat gasket",ring(face,a,-offset,17,branch_id/2),(0.96,0.44,0.16))
+pair("Meter washer - provisional",ring(tip-2,tip,-offset,15,port_id/2),(0.96,0.44,0.16))
+pair("PEM reference",ring(-45,25,0,pipe_od/2,pipe_id/2),grey)
+add("Bypass reference",ring(mouth-25,length-mouth+25,offset,pipe_od/2,pipe_id/2),(0.05,0.64,0.57))
+# Hex flats, shoulder positions and electronics footprint estimated from views.
+across = 33
+corners=[V(tip+shoulder,-offset+across/math.sqrt(3)*math.cos(i*math.pi/3),
+           across/math.sqrt(3)*math.sin(i*math.pi/3)) for i in range(6)]
+hexbody=Part.Face(Part.makePolygon(corners+[corners[0]])).extrude(X*(meter_length-2*shoulder))
+cap=Part.makeBox(26,16,sensor_height-across+1,V(length/2-13,-offset-8,across/2-1))
+sensor=cyl(tip,length-tip,-offset,15.14).fuse(hexbody).fuse(cap)
+add("YF-B10 proxy - rotor, cable and male crests omitted",sensor.cut(cyl(tip-1,length-tip+1,-offset,port_id/2)),(0.86,0.59,0.21))
+doc.recompute()
+# Include all twelve clamping sets as reference geometry only.
+def hardware(y,z):
+    centre=(face+a)/2
+    pieces=[cyl(centre-rod_length/2,centre+rod_length/2,y,rod_d/2,z)]
+    for x,direction in [(face-10,-1),(a+10,1)]:
+        start=x+direction*washer_thick
+        pieces.append(cyl(min(x,start),max(x,start),y,washer_d/2,z).cut(
+            cyl(x-2,x+2,y,washer_id/2,z)))
+        pts=[V(start,y+nut_af/math.sqrt(3)*math.cos(i*math.pi/3),
+               z+nut_af/math.sqrt(3)*math.sin(i*math.pi/3)) for i in range(6)]
+        nut=Part.Face(Part.makePolygon(pts+[pts[0]])).extrude(X*(nut_height*direction))
+        pieces.append(nut.cut(cyl(start-nut_height-1,start+nut_height+1,y,rod_d/2+0.05,z)))
+    return Part.makeCompound(pieces)
+import itertools
+assert rod_length >= 20+gasket+2*(washer_thick+nut_height)
+for i,(y,z) in enumerate(stations,1):
+    stack=hardware(y-offset,z)
+    for side in ('L','R'):
+        if side=='R':
+            stack=stack.copy()
+            stack.rotate(V(length/2,0,0),V(0,1,0),180)
+        assert stack.isValid() and len(stack.Solids)==5
+        obj=doc.addObject("Part::Feature","M5Set")
+        obj.Label=f"M5 rod, washers and nuts {side}{i}"
+        obj.Shape=stack
+        if App.GuiUp:
+            obj.ViewObject.ShapeColor=(0.72,0.74,0.75)
+doc.recompute()
+for left,right in itertools.combinations(doc.Objects,2):
+    if left.Shape.BoundBox.intersect(right.Shape.BoundBox):
+        assert left.Shape.common(right.Shape).Volume<0.001,(left.Label,right.Label)
+print("Assembly and 12 rod sets checked")
+if App.GuiUp:
+    import FreeCADGui as Gui
+    Gui.activeDocument().activeView().viewTop()
+    Gui.activeDocument().activeView().fitAll()
+out=pathlib.Path(__file__).resolve().with_name("Bypass-300-G.FCStd")
+import MeshPart
+for name,shape in [('TestRing',coupon),('Adapter',adapter),('Y',body)]:
+    assert shape.isValid() and len(shape.Solids)==1
+    part=shape.copy()
+    part.rotate(V(),V(0,1,0),-90)
+    part.translate(V(0,offset if name!='Y' else 0,-part.BoundBox.ZMin))
+    mesh=MeshPart.meshFromShape(Shape=part,LinearDeflection=0.035,AngularDeflection=0.12,Relative=False)
+    print(name,mesh.CountFacets,mesh.isSolid())
+    assert mesh.isSolid()
+    target=out.with_name(name+('-G1.stl' if name=='TestRing' else '-300-G.stl'))
+    if not target.exists():
+        mesh.write(str(target))
+if not out.exists():
+    doc.saveAs(str(out))
+print(len(doc.Objects),"valid components",length,"mm overall excluding stubs")

@@ -8,6 +8,7 @@ add_custom_target(esp32_check
   VERBATIM)
 
 add_library(pumpomat STATIC
+  lib/PumpoMat/src/Stats.cpp
   lib/PumpoMat/src/Network.cpp
   lib/PumpoMat/src/Watering.cpp
   lib/PumpoMat/src/Weekly.cpp
@@ -19,6 +20,7 @@ add_library(pumpomat STATIC
   lib/PumpoMat/src/Alerts.cpp
   lib/PumpoMat/src/Controls.cpp
   lib/PumpoMat/src/Dashboard.cpp
+  lib/PumpoMat/src/StatsPanel.cpp
   lib/PumpoMat/src/PumpoMat.cpp
   lib/PumpoMat/src/sprinkl.cpp)
 target_include_directories(pumpomat PUBLIC lib/PumpoMat/src)
@@ -38,8 +40,8 @@ target_link_libraries(sil_runtime PUBLIC pumpomat)
 
 add_executable(pumpomat_sil targets/sil/main.cpp)
 target_link_libraries(pumpomat_sil PRIVATE sil_runtime)
-add_test(NAME sil_cli COMMAND pumpomat_sil --us 4200000 --at 4030000 pump-key 0 --at 4055000 pump-key 1 --at 4100000 rearm-key 0)
-set_tests_properties(sil_cli PROPERTIES PASS_REGULAR_EXPRESSION "4120000.pump-rearm.1")
+add_test(NAME sil_cli COMMAND pumpomat_sil --us 4450000 --at 4030000 rearm-key 0 --at 4055000 rearm-key 1 --at 4080000 rearm-key 0 --at 4105000 rearm-key 1 --at 4130000 rearm-key 0 --at 4155000 rearm-key 1 --at 4180000 rearm-key 0 --at 4205000 rearm-key 1 --at 4230000 rearm-key 0 --at 4255000 rearm-key 1 --at 4280000 pump-key 0 --at 4305000 pump-key 1 --at 4350000 rearm-key 0)
+set_tests_properties(sil_cli PROPERTIES PASS_REGULAR_EXPRESSION "4370000.pump-rearm.1")
 add_executable(sil_tests tests/sil_tests.cpp)
 target_link_libraries(sil_tests PRIVATE sil_runtime)
 add_test(NAME sil_runtime COMMAND sil_tests)
@@ -121,6 +123,18 @@ if(TARGET sil_panel)
   add_dependencies(engine_tests pumpomat_engine)
   add_test(NAME script_engine COMMAND engine_tests "$<TARGET_FILE:pumpomat_engine>")
   set_tests_properties(script_engine PROPERTIES TIMEOUT 30)
+
+  add_executable(stats_tests tests/stats_tests.cpp)
+  target_include_directories(stats_tests PRIVATE desktop)
+  target_link_libraries(stats_tests PRIVATE sil_runtime Qt6::Core)
+  add_dependencies(stats_tests pumpomat_engine)
+  add_test(NAME statistics_storage COMMAND stats_tests)
+  add_executable(stats_verification tests/stats_verification.cpp)
+  target_include_directories(stats_verification PRIVATE desktop)
+  target_link_libraries(stats_verification PRIVATE sil_runtime Qt6::Core)
+  add_dependencies(stats_verification pumpomat_engine)
+  add_test(NAME statistics_recovery COMMAND stats_verification)
+  set_tests_properties(statistics_storage statistics_recovery PROPERTIES TIMEOUT 30)
 
   # A local uv/venv installation opts this build into Python scenarios.
   set(sil_python "${PROJECT_SOURCE_DIR}/.venv/Scripts/python.exe")

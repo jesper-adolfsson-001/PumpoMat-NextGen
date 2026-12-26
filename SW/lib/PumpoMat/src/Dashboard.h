@@ -1,14 +1,15 @@
 #pragma once
+#include "Stats.h"
 #include "CalibrationRun.h"
 #include "Watering.h"
 #include "Weekly.h"
 #include <array>
 
 namespace pumpomat {
-enum class Page { Home, Test, Meters, Volume, Alerts, Calibration, Dose, Review, Job, Wizard, RainEdit, ClearRain, Weekly, Days, WeekValue, ConfirmTimed, FactoryReset, TestHome };
+enum class Page { Home, Test, Meters, Volume, Alerts, Calibration, Dose, Review, Job, Wizard, RainEdit, ClearRain, Weekly, Days, WeekValue, ConfirmTimed, FactoryReset, Stats, TestHome };
 namespace SetupRow {
 enum : unsigned {
-  Alerts, Weekly, ClearRain, Wizard,
+  Alerts, Weekly, ClearRain, Wizard, Test,
   Brightness, Timeout,
   Efficiency, Decay, Cap,
   CollectArea, WaterArea,
@@ -41,6 +42,8 @@ struct Navigation {
 class Dashboard {
  public:
   explicit Dashboard(Display& display) : d(display) {}
+  StatsView stats;
+  void invalidate() { initialized=false; }
   void render(const Navigation&,const Controls&,const Watering&,unsigned pressed,bool led,
               uint32_t now,const Schedule&);
  private:
@@ -54,6 +57,7 @@ class Dashboard {
   bool lit=false;
   void scheduleLine(char* line,int y,uint16_t color);
   void home(const Controls&,const Watering&,bool testing,unsigned pressed,const Schedule&,uint32_t now,bool full);
+  void statsPanel(const StatsView&,unsigned pressed,bool clockValid);
   void weeklyPanel(const Navigation&,unsigned pressed);
   void delivery(const Watering&,const MeterSettings&);
   void wizard(const Navigation&,const Controls&,unsigned pressed);

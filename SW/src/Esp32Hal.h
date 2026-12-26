@@ -5,6 +5,7 @@
 class Esp32Hal final : public pumpomat::Hal, private pumpomat::Display {
  public:
   void begin() override;
+  pumpomat::StatsStorage* statsStorage() override;
   void loadAlerts(pumpomat::AlertSnapshot& data) override;
   bool saveAlerts(const pumpomat::AlertSnapshot& data) override;
   pumpomat::MeterRecord meterSettings() override;

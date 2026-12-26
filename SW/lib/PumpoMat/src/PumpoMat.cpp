@@ -52,12 +52,20 @@ void Application::setup() {
     cfg.weekly=Weekly{};
   }
   schedule.last=stored.last;
+  claim=stored.stats;
+  accountSchedule();
   keys.begin(hal);
   hal.log(hal.display().buffered() ? "TFT framebuffer ready\r\n" : "TFT direct drawing\r\n");
   updateAlertClock();
   control.alerts.observe(Alert::Save,control.storageError(),hal.millis());
   control.update();
   refresh();
+}
+
+void Application::enterTest() {
+  nav.page=Page::Test;
+  lastAction=hal.millis();
+  hal.log("Hardware test\n");
 }
 
 // Both network and front panel pass through this gate. Test permission
@@ -72,11 +80,7 @@ void Application::dispatch(Command cmd) {
     return;
   }
   if (cmd==Command::EnterTest) {
-    if (nav.page==Page::Home) {
-      nav.page=Page::Test;
-      lastAction=hal.millis();
-      hal.log("Hardware test\n");
-    }
+    if (nav.page==Page::Home) enterTest();
     return;
   }
   if (!nav.testing() || control.tripped()) return;
@@ -99,6 +103,7 @@ void Application::startWatering(unsigned litres) {
 
 bool Application::persist(const MeterSettings& settings,const CalibrationResult& calibration,Reset reset) {
   MeterRecord record;
+  record.stats=claim;
   record.word=settings.encode();
   record.screen=settings.screen;
   record.weekly=settings.weekly;
@@ -183,6 +188,11 @@ void Application::save(const MeterSettings& settings,const CalibrationResult& ca
 
 void Application::navigate(unsigned edges,unsigned step) {
   const bool left=edges&1, middle=edges&2, right=edges&4;
+  if (nav.page==Page::Stats) {
+    if (dashboard.stats.input(left,middle,right)) nav=Navigation{};
+    dashboard.invalidate();
+    return;
+  }
   if (nav.page==Page::TestHome) {
     if (middle) dispatch(Command::Stop);
     else if (right) nav.page=Page::Test;
@@ -395,6 +405,9 @@ void Application::navigate(unsigned edges,unsigned step) {
           nav.weekRow=0;
           nav.page=Page::Weekly;
           break;
+        case SetupRow::Test:
+          enterTest();
+          break;
         case SetupRow::Wizard:
           nav.run=CalibrationRun{};
           nav.saveFailed=false;
@@ -412,15 +425,82 @@ void Application::navigate(unsigned edges,unsigned step) {
     nav.page=Page::Meters;
     nav.row=SetupRow::Alerts;
     nav.draft=control.flow.settings;
-  } else if (right) dispatch(Command::EnterTest);
+  } else if (right) {
+    nav.page=Page::Stats;
+    dashboard.stats.screen=StatsView::Water;
+    dashboard.stats.mode=StatsView::Chart;
+    dashboard.stats.latest();
+  }
+}
+
+void Application::account(Stat kind,uint32_t ml,bool timed) {
+  const auto& policy=control.flow.settings.rain;
+  const auto area=kind==Stat::Manual ? policy.waterArea10 : policy.collectArea10;
+  queueEvent({eventDay(),ml,area,0,kind,timed});
+}
+
+void Application::queueEvent(Event event) {
+  if (!event.ml || !hal.statsStorage()) return;
+  if (!event.day) {
+    hal.log("Stats skipped, clock unavailable\n");
+    return;
+  }
+  if (pendingCount==sizeof(pending)/sizeof(*pending)) {
+    hal.log("Stats queue full, event lost\n");
+    control.statsWarning=true;
+    return;
+  }
+  pending[pendingCount++]=event;
+}
+
+// The same two receipts are replayed from the last durable occurrence on boot.
+// A claim survives a power cut during watering, but no delivery is inferred.
+void Application::accountSchedule() {
+  const auto& last=schedule.last;
+  if (!claim.sequence || !last.day || last.outcome==Occurrence::Missed ||
+      last.outcome==Occurrence::Failed || last.outcome==Occurrence::None) return;
+  queueEvent({last.day,last.deducted*1000u,last.area10,claim.sequence,Stat::Saved,false});
+  if (last.outcome!=Occurrence::Claimed && last.outcome!=Occurrence::Rain)
+    queueEvent({claim.finishedDay,last.deliveredMl,last.area10,claim.sequence+1,
+                Stat::Scheduled,claim.timed!=0});
+}
+
+void Application::flushStats(uint32_t now) {
+  if (!pendingCount || (control.statsWarning && now-failedAt<30000)) return;
+  StatsHistory history(*hal.statsStorage());
+  while (pendingCount) {
+    const auto& e=pending[0];
+    RainPolicy policy;
+    policy.waterArea10=policy.collectArea10=e.area10;
+    StatsDelta delta;
+    delta.set(e.kind,e.ml,e.timed);
+    const auto result=history.record(e.day,delta,policy,e.receipt);
+    if (result==StatsResult::StorageError) {
+      failedAt=now;
+      control.statsWarning=true;
+      hal.log("Stats storage unavailable, retrying later\n");
+      return;
+    }
+    control.statsWarning=result!=StatsResult::Ok;
+    if (control.statsWarning) hal.log("Stats rejected, history unchanged\n");
+    --pendingCount;
+    for (unsigned i=0;i<pendingCount;++i) pending[i]=pending[i+1];
+  }
 }
 
 void Application::finishSchedule() {
   auto& last=schedule.last;
+  claim.finishedDay=eventDay();
   last.deliveredMl=job.deliveredMl;
   last.outcome=job.result!=Watering::Result::Complete ? Occurrence::Interrupted :
                job.timed ? Occurrence::Estimated : Occurrence::Done;
   schedule.dirty=true;
+  accountSchedule();
+  if (missedWhileRunning.day) {
+    // The skipped date still guards against a second start after a clock reset.
+    last=missedWhileRunning;
+    missedWhileRunning=Occurrence{};
+  }
 }
 
 #ifdef PUMPOMAT_SIL
@@ -492,15 +572,18 @@ void Application::tickSchedule(bool idle) {
   if (!network) return;
   const auto& cfg=control.flow.settings;
   const auto& w=cfg.weekly;
-  if (!schedule.due(w)) return;
-  auto& last=schedule.last;
+  if (!schedule.due(w) || schedule.today<=missedWhileRunning.day) return;
+  // An accelerated or corrected clock can reach another due minute before
+  // this job finishes. Keep its original claim until delivery is accounted.
+  const bool running=job.active() && job.scheduled;
+  auto& last=running ? missedWhileRunning : schedule.last;
   last=Occurrence{};
   last.day=schedule.today;
   last.minute=w.minute;
   last.area10=cfg.rain.waterArea10;
   last.nominal=w.dose(Schedule::weekday(last.day),cfg.rain.waterArea10);
   last.outcome=Occurrence::Missed;
-  schedule.dirty=true;
+  if (!running) schedule.dirty=true;
   if (!idle || cfg.weeklyError() ||
       Watering::check(control,last.nominal)!=Watering::Result::None) {
     skipped();
@@ -511,10 +594,16 @@ void Application::tickSchedule(bool idle) {
   const auto litres=last.nominal-last.deducted;
   last.outcome=litres ? Occurrence::Claimed : Occurrence::Rain;
   // Claim the local date and spend rain in a single save before either output.
+  const auto previousClaim=claim;
+  // Even receipts identify savings, the following odd receipt is delivery.
+  claim.sequence+=2;
+  claim.finishedDay=0;
+  claim.timed=!cfg.outlet;
   const auto before=control.credit;
   if (last.deducted) control.credit.consume(uint64_t(last.deducted)*1000000);
   if (!persist(cfg,control.calibration)) {
     control.credit=before;
+    claim=previousClaim;
     last.outcome=Occurrence::Failed;
     last.deducted=0;
     schedule.dirty=false;
@@ -522,7 +611,7 @@ void Application::tickSchedule(bool idle) {
     hal.log("Weekly watering blocked: claim save failed\n");
     return;
   }
-  if (!litres) { hal.log("Weekly watering skipped: rain\n"); return; }
+  if (!litres) { accountSchedule(); hal.log("Weekly watering skipped: rain\n"); return; }
   job.start(control,litres,hal.millis(),true);
   if (!job.active()) {
     skipped();
@@ -603,8 +692,13 @@ void Application::loop() {
   const bool backgroundTest=nav.page==Page::TestHome;
   control.credit.advance(hal.millis(),network ? network->utc : 0);
   const auto revision=control.alerts.revision();
+  const auto previousDay=eventDay();
+  const bool viewingStats=nav.page==Page::Stats;
   updateAlertClock();
-  control.update(nav.page==Page::Wizard && nav.run.active());
+  const bool calibrating=nav.page==Page::Wizard && nav.run.active();
+  const auto rain=control.update(calibrating);
+  if (rain && !calibrating && !nav.testing())
+    account(Stat::Collected,uint32_t((rain+500)/1000),true);
   const auto now=hal.millis();
   unsigned edges=keys.poll(hal,now);
   // Never acknowledge a different trip from the one displayed. Keep Stop
@@ -644,6 +738,7 @@ void Application::loop() {
     job.update(control,now,cancel,!keys.pressed);
     if (!job.active()) {
       if (job.scheduled) finishSchedule();
+      else account(Stat::Manual,job.deliveredMl,job.timed);
       char message[96];
       snprintf(message,sizeof(message),"%s %u L: %s, %u mL %s\n",
                job.scheduled ? "Weekly" : "Manual",job.target,Watering::description(job.result),job.deliveredMl,job.timed ? "estimated" : "delivered");
@@ -669,6 +764,12 @@ void Application::loop() {
     remoteTest=true;
   }
   if (nav.page==Page::Job && !job.active() && now-job.finishedAt>=15000) nav=Navigation{};
+  if (!waking && nav.page==Page::Stats && dashboard.stats.mode==StatsView::Browse &&
+      (keys.pressed==1 || keys.pressed==4) && int32_t(now-repeatAt)>=0 &&
+      dashboard.stats.canMove(keys.pressed==1)) {
+    navigate(keys.pressed);
+    repeatAt=now+(now-heldSince<2000 ? 240 : 120);
+  }
   if (!waking && (nav.page==Page::WeekValue || nav.page==Page::RainEdit || nav.page==Page::Volume || nav.page==Page::Dose || nav.page==Page::Calibration) &&
       (keys.pressed==1 || keys.pressed==4) &&
       int32_t(now-repeatAt)>=0) {
@@ -682,21 +783,39 @@ void Application::loop() {
     navigate(keys.pressed,step);
     repeatAt=now+75;
   }
-  const bool idle=!job.active() && (nav.page==Page::Home || nav.page==Page::Alerts) &&
+  const bool dashboardIdle=nav.page==Page::Home || nav.page==Page::Stats;
+  const bool idle=!job.active() && (dashboardIdle || nav.page==Page::Alerts) &&
                   !keys.pressed && !wasDraining && remote==Command::None;
+  if (wasDraining && !control.draining()) {
+    const auto ul=control.flow.outlet.microlitres-drainStartUl;
+    account(Stat::PumpOut,uint32_t((ul+500)/1000),!control.flow.settings.outlet);
+  }
   // Keep flash writes outside active actuator commands and calibration.
-  tickSchedule(idle && !wasBusy && !edges && nav.page==Page::Home);
+  tickSchedule(idle && !wasBusy && !edges && dashboardIdle);
   if ((schedule.dirty || control.credit.due(hal.millis())) && !control.active() && !nav.run.active() &&
       !persist(control.flow.settings,control.calibration)) {
     schedule.dirty=false;
     control.credit.retryLater(now);
   }
   if (!control.active() && !job.active() && !nav.run.active()) {
+    const auto queued=pendingCount;
+    flushStats(hal.millis());
+    if (nav.page==Page::Stats) {
+      auto& stats=dashboard.stats;
+      if (!viewingStats || previousDay!=eventDay() || queued!=pendingCount) stats.dirty=true;
+      if (stats.dirty && stats.mode!=StatsView::Options) {
+        stats.refresh(eventDay(),hal.statsStorage());
+        dashboard.invalidate();
+      }
+    }
     control.alerts.checkpoint(hal,hal.millis());
     control.alerts.observe(Alert::Save,control.storageError(),hal.millis());
   }
   control.checkRain(idle && !job.active());
-  if (control.draining()) nav=Navigation{};
+  if (control.draining()) {
+    if (!wasDraining) drainStartUl=control.flow.outlet.microlitres;
+    nav=Navigation{};
+  }
   if (network) publish();
   refresh();
   hal.delayMs(1);

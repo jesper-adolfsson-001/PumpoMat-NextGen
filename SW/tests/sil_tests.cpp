@@ -18,8 +18,8 @@ bool recorded(const Runtime& r, Time t, const char* source, const char* value) {
 
 void scheduleRun(Runtime& r) {
   r.at(120, [](Runtime& s) { s.pulse(Meter::Inlet, 29999); });
-  r.at(4030000,[](Runtime& s){ s.setInput(Input::PumpKey,false); }); // Enter Test
-  r.at(4055000,[](Runtime& s){ s.setInput(Input::PumpKey,true); });
+  // Use the remote entry point to keep the physical rearm and relay timings fixed.
+  r.at(4030000,[](Runtime& s){ CHECK(s.network().post("/api/test/enter")==202); });
   r.at(4100000, [](Runtime& s) { s.setInput(Input::RearmKey, false); });
   r.at(4150000, [](Runtime& s) { s.setInput(Input::RearmKey, true); });
   r.at(4200000, [](Runtime& s) {
@@ -130,9 +130,14 @@ void frontPanelAndProtection() {
     r.advance(25000);
   };
   const auto left=Input::ValveKey, middle=Input::RearmKey, right=Input::PumpKey;
+  auto enterTest=[&] {
+    for (unsigned i=0;i<=pumpomat::SetupRow::Test;++i) click(middle);
+    click(right);
+    CHECK(r.network().testing);
+  };
   r.advance(4100000);
   CHECK(!r.network().testing);
-  click(right);
+  enterTest();
   click(middle);
   click(left);
   r.advance(5100000);
@@ -174,7 +179,7 @@ void frontPanelAndProtection() {
   click(right); // Save
   r.reset();
   r.advance(4100000);
-  click(right);
+  enterTest();
   click(middle);
   click(right);
   click(left);

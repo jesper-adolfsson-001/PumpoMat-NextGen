@@ -70,6 +70,7 @@ void Session::reset(const QJsonObject& args) {
   }
   next->configureMeters(seed.meters);
   next->configureAlerts(seed.alerts);
+  next->savedStats()=seed.stats;
   next->startWater(tank);
   next->setRain(rain);
   runtime=std::move(next);
@@ -104,7 +105,7 @@ QJsonObject Session::dispatch(const QString& cmd,const QJsonObject& args) {
   if (done) throw RequestError{"closed","Session has ended"};
   if (cmd=="hello") {
     fields(args,{});
-    return {{"commands",QJsonArray{"hello","reset","boot","status","step","advance","rain","press","water","stop","clock","power_cycle","nvm","inject","clear_faults","control","record","trace","screenshot","quit"}}};
+    return {{"commands",QJsonArray{"hello","reset","boot","status","step","advance","rain","press","water","stop","clock","power_cycle","nvm","stats","inject","clear_faults","control","record","trace","screenshot","quit"}}};
   }
   if (cmd=="quit") {
     fields(args,{});
@@ -133,9 +134,44 @@ QJsonObject Session::dispatch(const QString& cmd,const QJsonObject& args) {
             {"pixels",QString::fromLatin1(frame->pixels.toBase64())},
             {"labels",QJsonArray::fromStringList(frame->labels)},{"revision",qint64(frame->revision)}};
   }
+  if (cmd=="stats") {
+    fields(args,{"period","day"});
+    const auto& clock=r.network();
+    if (clock.utc<=0) throw RequestError{"not_ready","Statistics need a synchronized clock"};
+    const auto today=uint32_t((clock.utc+clock.offsetMinutes()*60)/86400);
+    const auto day=args.contains("day") ? uint32_t(number(args,"day",1,today,true)) : today;
+    const auto period=args.value("period").toString();
+    auto& storage=r.savedStats();
+    pumpomat::StatsHistory history(storage);
+    pumpomat::StatsTotals t;
+    pumpomat::StatsResult result;
+    if (!args.contains("period") || period=="day") result=history.totals(today,day,day,t);
+    else if (period=="week" || period=="month" || period=="year") {
+      using pumpomat::StatsPeriod;
+      result=history.period(today,day,period=="week" ? StatsPeriod::Week :
+                            period=="month" ? StatsPeriod::Month : StatsPeriod::Year,t);
+    } else throw RequestError{"invalid_argument","Choose day, week, month or year"};
+    if (result==pumpomat::StatsResult::Invalid)
+      throw RequestError{"invalid_argument","Period outside retained statistics"};
+    if (result!=pumpomat::StatsResult::Ok)
+      throw RequestError{"storage_error","Cannot read statistics history"};
+    QJsonObject values{{"active_days",int(t.activeDays)},{"saved_permille",t.savedPermille()},
+                       {"writes",qint64(storage.writes)},{"bytes_written",qint64(storage.bytesWritten)},
+                       {"slots",int(storage.weeks.size())},{"watered_ml",qint64(t.wateredMl())}};
+    const char* names[]={"manual","scheduled","saved","pump_out","collected"};
+    static_assert(sizeof(names)/sizeof(*names)==pumpomat::statCount,"Missing stats field");
+    for (unsigned i=0;i<pumpomat::statCount;++i) {
+      const auto& amount=t[pumpomat::Stat(i)];
+      const QString name=names[i];
+      values[name+"_ml"]=qint64(amount.ml);
+      values[name+"_um"]=qint64(amount.um);
+      values[name+"_estimated"]=amount.estimated;
+    }
+    return values;
+  }
   if (cmd=="nvm") {
     fields(args,{"nvm"});
-    NvmImage image{r.savedMeters(),r.savedAlerts()};
+    NvmImage image{r.savedMeters(),r.savedAlerts(),r.savedStats()};
     if (args.contains("nvm")) {
       const auto name=imageName(args);
       if (images.size()>=32 && !images.contains(name))

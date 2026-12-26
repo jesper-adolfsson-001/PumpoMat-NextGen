@@ -57,7 +57,7 @@ class Controls {
   CalibrationResult calibration;
   TankLevel level;
   RainCredit credit;
-  bool storageWarning=false;
+  bool storageWarning=false,statsWarning=false;
   AlertLog alerts;
   bool fillTimeout=false,drainTimeout=false,fillVolumeTrip=false,drainVolumeTrip=false;
   bool rainLimitTrip=false,rainTimeoutTrip=false,stopFlowTrip=false,refillTrip=false;
@@ -69,7 +69,7 @@ class Controls {
   }
   Alert primaryTrip() const;
   void acknowledge(Alert code);
-  bool storageError() const { return storageWarning || alerts.failed(); }
+  bool storageError() const { return storageWarning || statsWarning || alerts.failed(); }
   bool draining() const { return runningRain; }
   bool extended() const { return runningRain && flow.settings.outlet && drainedPulses()>=targetPulses; }
   unsigned remaining(uint32_t now) const {
@@ -79,7 +79,7 @@ class Controls {
   uint64_t drainedPulses() const { return flow.outlet.pulses-startPulses; }
   void checkRain(bool idle);
   bool active() const { return pump.command || valve.command; }
-  void update(bool calibrating=false);
+  uint64_t update(bool calibrating=false); // Confirmed rain in microlitres.
   void stop();
   void rearm();
   void set(Channel& channel, bool on);

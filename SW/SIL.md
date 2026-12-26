@@ -82,7 +82,9 @@ Run `.\build.ps1 -Gui` to check the ESP32 build, build and test the Windows targ
 The window opens to fit your desktop. At 1,256 logical pixels wide you can watch the controller, Inputs, Hardware and Water simulation together. Power shares a tab with Inputs until the window reaches 1,720 pixels, when all five panels appear side by side. Narrower windows group all four simulator panels into tabs beside the controller. Resizing preserves the simulation.
 
 1. Leave the floats closed and field supply healthy. Wait for the Sprinkl animation to finish and both channels to show REARM.
-2. Press **P** to enter Test. Press and release **R** for Rearm, then **V** for Valve or **P** for Pump. Press **R** during operation for Home while the test continues. From Home press **P** to return to Test or **R** to stop both outputs and exit Test. See the [Phase A guide](PHASE-A.md) for flow monitoring and compact soft keys. The three buttons also accept mouse input. Hold keys simultaneously to test interlocks. Allow at least 20 ms of virtual time for each press and release.
+2. Press **R** for Setup, then **R** four times and **P** to open Test. In Test, press and release **R** for Rearm, then **V** for Valve or **P** for Pump. Press **R** during operation for Home while the test continues. From Home press **P** to return to Test or **R** to stop both outputs and exit Test. See the [Phase A guide](PHASE-A.md) for flow monitoring and compact soft keys. The three buttons also accept mouse input. Hold keys simultaneously to test interlocks. Allow at least 20 ms of virtual time for each press and release.
+
+   From normal Home, press **P** to open Stats. Press **P** again to cycle through year-to-date savings, rain collection, automatic pump-out and watering. On a chart, **R** opens Options. Use **R** to move down and **P** to change a setting. Choose **Browse history** with **P**, use **V** and **P** for older and newer periods, then **R** to finish browsing. From the chart, **V** returns Home.
 3. Open the low float to block the pump or the high float to block the valve. Toggle Field link to disconnect the field branch while the DC/DC converter stays connected. Use Power to vary the common input voltage. Restore the input, wait 50 ms and re-arm. Command indicators show firmware outputs. The Hardware panel shows the independent latches, drivers, coils and actuators.
 4. Enter a pulse count and choose Send for either meter. PCNT shows the raw counter modulo 30,000. The firmware samples every 200 ms. Keep batches below a full wrap between reads when testing totals.
 5. Pause to inspect a state. Hold a keyboard button while stepping by loop or 1 ms. Step loop during startup completes setup and the first loop. Max advances in 100 ms batches. Reset ESP32 restarts firmware and clears PCNT while preserving board power, latch state and simulation time. Power off ends the simulation and blanks the display. Power on starts a fresh run with the selected inputs.
@@ -141,12 +143,17 @@ This run issues re-arm, starts the pump, injects 15 outlet pulses and opens the 
 
 ```powershell
 .\build\Debug\pumpomat_sil.exe --us 4600000 --speed max `
-  --at 4030000 pump-key 0 --at 4055000 pump-key 1 --at 4100000 rearm-key 0 --at 4150000 rearm-key 1 `
-  --at 4200000 pump-key 0 --at 4250000 pump-key 1 `
-  --at 4300000 flow-out 15 --at 4300500 low-ok 0
+  --at 4030000 rearm-key 0 --at 4055000 rearm-key 1 `
+  --at 4080000 rearm-key 0 --at 4105000 rearm-key 1 `
+  --at 4130000 rearm-key 0 --at 4155000 rearm-key 1 `
+  --at 4180000 rearm-key 0 --at 4205000 rearm-key 1 `
+  --at 4230000 rearm-key 0 --at 4255000 rearm-key 1 `
+  --at 4280000 pump-key 0 --at 4305000 pump-key 1 --at 4350000 rearm-key 0 --at 4400000 rearm-key 1 `
+  --at 4450000 pump-key 0 --at 4500000 pump-key 1 `
+  --at 4550000 flow-out 15 --at 4550500 low-ok 0
 ```
 
-Expect the pump command high at 4,220,000 µs and low at 4,301,000 µs. The series contact cuts coil power at 4,300,500 us. The latch clears at 4,300,750 us. The firmware reacts on the next poll. For automatic float and pulse inputs use [water mode](WATER.md).
+Expect the pump command high at 4,470,000 µs and low at 4,551,000 µs. The series contact cuts coil power at 4,550,500 us. The latch clears at 4,550,750 us. The firmware reacts on the next poll. For automatic float and pulse inputs use [water mode](WATER.md).
 
 Output is tab-separated virtual time, signal and value. Redirect to a file for comparison. The final row reports completed loops. The CLI trims serial line endings. The C++ event log retains them.
 

@@ -133,6 +133,24 @@ Simulation actions return an immutable [Snapshot](pumpomat_sil/state.py) with ti
 
 A rejected request raises `CommandError` with command, code and time_us. Inspect the state with `sil.status()` or use `pytest.raises(CommandError)` for expected rejections. An executable launch failure, broken connection or response timeout raises `EngineError`. The default timeout is 30 wall-clock seconds per response and can be changed with `Session(timeout=60)`.
 
+## Stats regression scenarios
+
+Select **test_stats.py** in Test Runner and click **Run selected** to run all 20 [Stats scenarios](tests/python/test_stats.py). Each case starts an isolated engine. The final TFT screen appears in the runner and the offline report. The **Recorded comparisons** section includes expected and observed values for each statistics check.
+
+From **SW**, generate a separate report with the local Release engine.
+
+```powershell
+uv run --locked python -m pytest -q tests/python/test_stats.py --engine build/Release/pumpomat_engine.exe --sil-report build/sil-reports/stats-7.1.html
+```
+
+Use `sil.stats("week", saved_ml=7000, writes=2)` to read committed history and assert exact integer or boolean fields. Omit expectations to inspect the returned dictionary. Periods are `day` (default), `week`, `month` and `year`. Optional `on=datetime.date(...)` selects the containing period in the controller's local calendar. The default is today. Weeks start on Monday. The current period ends today. Missing time, future dates and periods crossing the retained boundary raise `CommandError`. The query never steps the simulation or writes history.
+
+| Fields | Meaning |
+| --- | --- |
+| `manual`, `scheduled`, `saved`, `collected`, `pump_out` | Append `_ml`, `_um` or `_estimated` for millilitres, micrometres or the estimate flag for each series. |
+| `watered_ml`, `active_days`, `saved_permille` | Total delivery, days with recorded events, and tenths of a percent saved. A value of −1 means no irrigation demand. |
+| `writes`, `bytes_written`, `slots` | Successful logical file replacements, cumulative encoded bytes written and occupied week slots for the entire virtual NVM image. Counters survive power cycles and follow named images. They do not measure physical flash wear. |
+
 ## Preconditions and restarts
 
 Use `reset` to prepare an unbooted board. The firmware loads the requested storage during `boot()`. This example schedules 6 L across three mornings and cuts power during Monday's 2 L dose. See [the full scenarios](tests/python/test_preconditions.py).
@@ -343,6 +361,7 @@ Only `cmd` is required. The optional `version` defaults to 1. The engine echoes 
 | reset | Create a fresh runtime at time zero with empty virtual NVM. Optional initialL from 0 to the configured capacity (default 150) and rainLpm from 0 to 100000 (default 0). Optional physics and thresholds configure the bench. Optional utc and zone set the calendar. Use settings and rainMm to seed records or nvm to restore an image. |
 | clock | Set utc in Unix seconds (0 disables synchronization, maximum 4102444799). Optional zone is UTC or Europe/Stockholm. |
 | nvm | Read committed records. Optional nvm names a copy to retain. Settings keys match Python. |
+| stats | Read committed totals. Optional period is day, week, month or year. Optional day is a local integer day since 1970-01-01. See [Stats regression scenarios](#stats-regression-scenarios). |
 | power_cycle | Cut board power for offUs microseconds (1 to 3600000000) and return at power restoration. |
 | boot | Run through startup and the first firmware loop if needed. |
 | status | Read the current snapshot without advancing time. |
@@ -360,7 +379,7 @@ Only `cmd` is required. The optional `version` defaults to 1. The engine echoes 
 | screenshot | Return width, height, revision, labels and base64 pixels in rgb565le format, row-major from the top left. |
 | quit | Return an empty result and exit. |
 
-Every reply includes version, ok and timeUs (elapsed simulated microseconds). On success, result contains a snapshot except for hello, nvm, trace, screenshot and quit. Snapshots include utcUs for the simulated calendar. Check the resulting state for actual operation after a command is accepted.
+Every reply includes version, ok and timeUs (elapsed simulated microseconds). On success, result contains a snapshot except for hello, nvm, stats, trace, screenshot and quit. Snapshots include utcUs for the simulated calendar. Check the resulting state for actual operation after a command is accepted.
 
 - **loops** counts completed firmware iterations.
 - **firmware** uses the dashboard status format, including integer flags (0 or 1), requestedLitres, deliveredMl and activeAlerts.

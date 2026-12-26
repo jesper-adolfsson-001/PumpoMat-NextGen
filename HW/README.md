@@ -30,7 +30,7 @@ The table follows **pad numbers in the [Test001 board file](Test001/Test001.kica
 | J8 | 1 LED anode, 2 GND | Status LED controlled by GPIO16 |
 | J9 | 1 field +24 V, 2 field ground, 3 B1 signal, 4 B10 signal | Meter cable |
 
-The [faceplate](../MECH/README.md) locates the display, LED and keys. The firmware writes the TFT over SPI on GPIO18/23 with CS, DC and reset on GPIO21/22/27. GPIO5 controls the active-low backlight.
+The [faceplate](../MECH/Controller%20Holder/README.md) locates the display, LED and keys. The firmware writes the TFT over SPI on GPIO18/23 with CS, DC and reset on GPIO21/22/27. GPIO5 controls the active-low backlight.
 
 ## Channel assignments
 

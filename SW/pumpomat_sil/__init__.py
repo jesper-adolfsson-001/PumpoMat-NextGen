@@ -2,7 +2,7 @@
 
 from collections.abc import Callable, Sequence
 from dataclasses import asdict
-from datetime import datetime
+from datetime import date, datetime
 import json
 import math
 import os
@@ -152,6 +152,25 @@ class Session:
         _, data = self._request("nvm", **args)
         return Nvm(data["settings"], data["rain_mm"], data["rain_utc"],
                    Occurrence(**data["last"]), tuple(data["alert_ids"]))
+
+    def stats(self, period: Literal["day", "week", "month", "year"] = "day", *,
+              on: date | None = None, **expected: int | bool) -> dict[str, int | bool]:
+        """Read committed local-period totals and log exact expectations in the SIL report."""
+        if on is not None and type(on) is not date:
+            raise ValueError("Use a local date for on")
+        args = {} if on is None else {"day": (on - date(1970, 1, 1)).days}
+        at, values = self._request("stats", period=period, **args)
+        label = f"stats.{period}" + (f"[{on}]" if on else "")
+        for key, target in expected.items():
+            if key not in values:
+                raise ValueError(f"Unknown statistics field: {key}")
+            actual = values[key]
+            matched = type(actual) is type(target) and actual == target
+            self._checks.append(dict(kind="value", signal=f"{label}.{key}", at=at,
+                                     expected=target, actual=actual, tolerance=0, matched=matched))
+            if not matched:
+                raise AssertionError(f"{label}.{key} expected {target!r}, observed {actual!r}")
+        return values
 
     def power_cycle(self, off_seconds: float = 1) -> Snapshot:
         """Cut board power and restore it. Call boot() to complete startup."""

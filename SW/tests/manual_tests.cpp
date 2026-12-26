@@ -276,6 +276,7 @@ void protections() {
   CHECK(!r.output(Output::Valve) && !r.network().manualAllowed);
   click(r,Input::RearmKey); // Home
   CHECK(r.network().post("/api/water/timed/10",true)==409);
+  for (unsigned i=0;i<=pumpomat::SetupRow::Test;++i) click(r,Input::RearmKey);
   click(r,Input::PumpKey); // Test
   click(r,Input::RearmKey); // Acknowledge only
   CHECK(r.network().manualAllowed && !r.output(Output::Valve) && !r.output(Output::Pump));
@@ -373,6 +374,7 @@ void volumeLimit(bool filling) {
   result(r,filling ? "Fill volume limit" : "Drain volume limit");
   CHECK(r.network().post("/api/water/10",true)==409);
   click(r,Input::RearmKey);
+  for (unsigned i=0;i<=pumpomat::SetupRow::Test;++i) click(r,Input::RearmKey);
   click(r,Input::PumpKey); // Test
   click(r,Input::RearmKey); // Ack
   CHECK(!r.network().fillVolumeTrip && !r.network().drainVolumeTrip);
@@ -386,6 +388,7 @@ void testLimit() {
   record.timing={1000,2000};
   r.configureMeters(record);
   r.advance(4100000);
+  for (unsigned i=0;i<=pumpomat::SetupRow::Test;++i) click(r,Input::RearmKey);
   click(r,Input::PumpKey);
   click(r,Input::RearmKey);
   click(r,Input::ValveKey);
@@ -395,6 +398,7 @@ void testLimit() {
   r.advance(1400000);
   CHECK(!r.output(Output::Valve) && !r.output(Output::Pump));
   CHECK(r.network().fillTimeout && !r.network().drainTimeout);
+  for (unsigned i=0;i<=pumpomat::SetupRow::Test;++i) click(r,Input::RearmKey);
   click(r,Input::PumpKey);
   click(r,Input::RearmKey);
   CHECK(!r.network().fillTimeout && !r.network().pumpRearmed && !r.network().valveRearmed);

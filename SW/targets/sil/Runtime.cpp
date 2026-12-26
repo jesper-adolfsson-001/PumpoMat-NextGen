@@ -12,6 +12,22 @@
 
 namespace sil {
 using namespace pumpomat;
+
+bool StatsMemory::readWeek(unsigned slot,uint8_t* bytes,unsigned& size) {
+  const auto it=weeks.find(slot);
+  if (it==weeks.end()) { size=0; return true; }
+  if (it->second.empty() || it->second.size()>maxBytes) return false;
+  size=unsigned(it->second.size());
+  std::copy(it->second.begin(),it->second.end(),bytes);
+  return true;
+}
+
+bool StatsMemory::replaceWeek(unsigned slot,const uint8_t* bytes,unsigned size) {
+  weeks[slot].assign(bytes,bytes+size);
+  ++writes;
+  bytesWritten+=size;
+  return true;
+}
 namespace {
 constexpr const char* outputs[] = {"led", "pump", "valve", "pump-rearm", "valve-rearm"};
 constexpr const char* meters[] = {"flow-in", "flow-out"};
@@ -138,6 +154,7 @@ struct Runtime::State final : Hal, HeadlessDisplay {
     return true;
   }
   MeterRecord meterSettings() override { return owner.storedMeters; }
+  StatsStorage* statsStorage() override { return &owner.statsStorage(); }
   bool saveMeterSettings(const MeterRecord& record) override {
     if (owner.saveMeters && !owner.saveMeters(record)) return false;
     owner.storedMeters=record;

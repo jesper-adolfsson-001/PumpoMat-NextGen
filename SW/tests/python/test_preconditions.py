@@ -117,7 +117,7 @@ def test_only_saved_panel_edits_survive_a_power_cut(sil: Session):
         sil.boot()
         sil.advance(0.1)
         sil.press("middle")  # Setup
-        for _ in range(17):
+        for _ in range(18):
             sil.press("middle")
         sil.press("right")
 
