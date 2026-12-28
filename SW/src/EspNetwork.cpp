@@ -68,7 +68,7 @@ void serve(void*) {
       return;
     }
     if (server.method()==HTTP_GET && server.uri()=="/api/status") {
-      char body[1280];
+      char body[pumpomat::Network::statusBytes];
       latest().status(body,sizeof(body));
       server.send(200,"application/json",body);
       return;
@@ -144,7 +144,7 @@ void exchange(void*) {
     client.addHeader("Authorization",String("Bearer ")+PM_CLOUD_TOKEN);
     const char* headers[] = {"X-PumpoMat-Command"};
     client.collectHeaders(headers,1);
-    char body[1280];
+    char body[pumpomat::Network::statusBytes];
     data.status(body,sizeof(body));
     int code = client.POST(String(body));
     if (code==200 && client.hasHeader(headers[0]) && connected)

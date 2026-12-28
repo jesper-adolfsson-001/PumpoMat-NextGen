@@ -6,6 +6,7 @@ from pumpomat_sil import CommandError, Session, Settings, weekly
 
 MONDAY = datetime(2025, 1, 6, 5, tzinfo=timezone.utc)
 WEEK = weekly(days=["Mon", "Wed", "Fri"], start=time(5, 0), litres=6)
+WEEK["minimum10"] = 0
 
 
 # Precondition
@@ -18,7 +19,7 @@ WEEK = weekly(days=["Mon", "Wed", "Fri"], start=time(5, 0), litres=6)
 #   Monday receives a 21 L target with no deduction. Both invalid plans are rejected.
 def test_depth_target_and_local_time(sil: Session):
     plan = weekly(days=["Mon", "Fri"], start=time(6), mm=0.3, use_rain=False)
-    sil.reset(clock=MONDAY - timedelta(seconds=10), settings=plan, rain_mm=1)
+    sil.reset(clock=MONDAY - timedelta(seconds=10), settings={**plan, "minimum10": 0}, rain_mm=1)
     sil.boot()
     sil.advance_to(MONDAY + timedelta(seconds=1))
     last = sil.nvm().last
@@ -117,7 +118,7 @@ def test_only_saved_panel_edits_survive_a_power_cut(sil: Session):
         sil.boot()
         sil.advance(0.1)
         sil.press("middle")  # Setup
-        for _ in range(19):  # Outlet meter, after the Wi-Fi and Test rows.
+        for _ in range(21):  # Outlet meter, after the Wi-Fi and Test rows.
             sil.press("middle")
         sil.press("right")
 
@@ -141,7 +142,7 @@ def test_only_saved_panel_edits_survive_a_power_cut(sil: Session):
 #   Rain covers the whole dose without pumping and leaves 138 L of credit. Restoring memory
 #   brings back 1 mm while the tank holds 42 L.
 def test_seed_and_restore_rain(sil: Session):
-    sil.reset(settings={**WEEK, "rain_decay10": 0}, rain_mm=1, zone="UTC",
+    sil.reset(settings={**WEEK, "rain_retention_permille": 1000}, rain_mm=1, zone="UTC",
               clock=MONDAY - timedelta(seconds=10))
     sil.nvm(save_as="wet")
     sil.boot()

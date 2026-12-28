@@ -11,7 +11,8 @@ constexpr uint8_t all=(1u<<statCount)-1;
 constexpr uint8_t collected=1u<<unsigned(Stat::Collected);
 struct Day {
   uint32_t ml[statCount]={}, um[statCount]={};
-  uint8_t present=0, estimated=0;
+  uint32_t debtUm=0;
+  uint8_t present=0, estimated=0, flags=0;
 };
 struct CalendarYear {
   unsigned year=1970;
@@ -76,10 +77,14 @@ bool save(StatsStorage& store,uint32_t week,const Week& data) {
   }
   for (unsigned i=0;i<7;++i) {
     const Day& d=data.days[i];
-    if (!d.present) continue;
+    if (!d.present && !d.flags) continue;
     b[8]|=1u<<i;
-    b[n++]=d.present;
+    b[n++]=d.present|(d.flags ? 128 : 0);
     b[n++]=d.estimated;
+    if (d.flags) {
+      b[n++]=d.flags;
+      if (d.flags&DebtChanged) { put(b+n,d.debtUm); n+=4; }
+    }
     for (unsigned k=0;k<statCount;++k) if (d.present&(1u<<k)) {
       put(b+n,d.ml[k]);
       put(b+n+4,d.um[k]);
@@ -94,11 +99,15 @@ StatsResult load(StatsStorage& store,uint32_t week,Week& data) {
   uint8_t b[StatsStorage::maxBytes];
   unsigned size=0;
   if (!store.readWeek(week%store.slotCount,b,size)) return StatsResult::StorageError;
+  // Read Watering 4 pages in place until the corresponding week is rewritten.
+  const bool previous=!size;
+  if (previous && !store.readPrevious(week%store.previousSlots,b,size)) return StatsResult::StorageError;
   if (!size) return StatsResult::Ok;
   if (size<13 || size>sizeof(b) || memcmp(b,"PMS",3) || (b[3]!=1 && b[3]!=2) ||
       checksum(b,size-4)!=get(b+size-4) || !b[8] || b[8]>127) return StatsResult::Corrupt;
   const uint32_t stored=get(b+4);
-  if (stored%store.slotCount!=week%store.slotCount || stored>weekOf(lastDay)) return StatsResult::Corrupt;
+  const auto slots=previous ? store.previousSlots : store.slotCount;
+  if (stored%slots!=week%slots || stored>weekOf(lastDay)) return StatsResult::Corrupt;
   if (stored>week) return StatsResult::NewerWeek;
   if (stored<week) return StatsResult::Ok;
   unsigned n=9;
@@ -112,7 +121,17 @@ StatsResult load(StatsStorage& store,uint32_t week,Week& data) {
     Day& d=data.days[i];
     d.present=b[n++];
     d.estimated=b[n++];
-    if (!d.present || (d.present&~all) || (d.estimated&~d.present)) return StatsResult::Corrupt;
+    if (d.present&128) {
+      d.present&=127;
+      if (n>=size-4 || !b[n] || b[n]>63) return StatsResult::Corrupt;
+      d.flags=b[n++];
+      if (d.flags&DebtChanged) {
+        if (n+4>size-4) return StatsResult::Corrupt;
+        d.debtUm=get(b+n);
+        n+=4;
+      }
+    }
+    if ((!d.present && !d.flags) || (d.present&~all) || (d.estimated&~d.present)) return StatsResult::Corrupt;
     for (unsigned k=0;k<statCount;++k) if (d.present&(1u<<k)) {
       if (n+8>size-4) return StatsResult::Corrupt;
       d.ml[k]=get(b+n);
@@ -135,7 +154,7 @@ void StatsDelta::set(Stat kind,uint32_t amount,bool timed) {
 
 int StatsTotals::savedPermille() const {
   const auto saved=(*this)[Stat::Saved].ml;
-  const auto demand=wateredMl()+saved;
+  const auto demand=(*this)[Stat::Scheduled].ml+saved;
   return demand ? int((saved*1000+demand/2)/demand) : -1;
 }
 
@@ -148,7 +167,8 @@ uint32_t StatsHistory::oldest(uint32_t today) {
 StatsResult StatsHistory::record(uint32_t day,const StatsDelta& delta,const RainPolicy& policy,uint32_t receipt) {
   uint8_t mask=0;
   for (unsigned k=0;k<statCount;++k) if (delta.ml[k]) mask|=1u<<k;
-  if (!mask) return StatsResult::Ok;
+  if (!mask && !delta.flags) return StatsResult::Ok;
+  if (delta.flags>63) return StatsResult::Invalid;
   if (!oldest(day) || !policy.valid() || (delta.estimated&~mask)) return StatsResult::Invalid;
   const auto week=weekOf(day);
   Week data;
@@ -159,13 +179,16 @@ StatsResult StatsHistory::record(uint32_t day,const StatsDelta& delta,const Rain
   if (receipt) data.receipt=receipt;
   Day& d=data.days[(day-epoch)%7];
   for (unsigned k=0;k<statCount;++k) if (delta.ml[k]) {
-    const auto area10=k<unsigned(Stat::PumpOut) ? policy.waterArea10 : policy.collectArea10;
+    const auto area10=(k==unsigned(Stat::PumpOut) || k==unsigned(Stat::Collected)) ?
+                       policy.collectArea10 : policy.waterArea10;
     // One mL per square metre is one micrometre of depth.
-    const auto um=(uint64_t(delta.ml[k])*10+area10/2)/area10;
+    const auto um=k==unsigned(Stat::TapFill) ? 0 : (uint64_t(delta.ml[k])*10+area10/2)/area10;
     if (um>UINT32_MAX-d.um[k] || delta.ml[k]>UINT32_MAX-d.ml[k]) return StatsResult::Overflow;
     d.ml[k]+=delta.ml[k];
     d.um[k]+=uint32_t(um);
   }
+  d.flags|=delta.flags;
+  if (delta.flags&DebtChanged) d.debtUm=delta.debtUm;
   d.present|=mask;
   d.estimated|=delta.estimated|(mask&collected);
   return save(storage,week,data) ? StatsResult::Ok : StatsResult::StorageError;
@@ -182,8 +205,10 @@ StatsResult StatsHistory::totals(uint32_t today,uint32_t first,uint32_t last,Sta
     for (unsigned i=0;i<7;++i) {
       const auto date=epoch+week*7+i;
       const Day& d=data.days[i];
-      if (date<first || date>last || !d.present) continue;
-      ++sum.activeDays;
+      if (date<first || date>last || (!d.present && !d.flags)) continue;
+      if (d.present || (d.flags&~MissingCoverage)) ++sum.activeDays;
+      sum.flags|=d.flags;
+      if (d.flags&DebtChanged) sum.debtUm=d.debtUm;
       for (unsigned k=0;k<statCount;++k) {
         sum.amounts[k].ml+=d.ml[k];
         sum.amounts[k].um+=d.um[k];
@@ -198,43 +223,53 @@ StatsResult StatsHistory::totals(uint32_t today,uint32_t first,uint32_t last,Sta
 StatsResult StatsHistory::period(uint32_t today,uint32_t day,StatsPeriod kind,StatsTotals& out) const {
   if (!oldest(today) || day<oldest(today) || day>today) return StatsResult::Invalid;
   uint32_t first=epoch+weekOf(day)*7, length=7;
-  if (kind==StatsPeriod::Month) {
-    const CalendarMonth month(day);
+  if (kind==StatsPeriod::Day) {
+    if (today-day>=7) return StatsResult::Invalid;
+    first=day;
+    length=1;
+  } else if (kind==StatsPeriod::Month) {
+    const CalendarMonth month(day),current(today);
+    if ((current.year-month.year)*12+current.month-month.month>=12) return StatsResult::Invalid;
     first=month.first;
     length=month.length;
   } else if (kind==StatsPeriod::Year) {
-    const CalendarYear year(day);
+    const CalendarYear year(today);
+    if (day<year.first) return StatsResult::Invalid;
     first=year.first;
     length=year.length;
-  } else if (kind!=StatsPeriod::Week) return StatsResult::Invalid;
+  } else if (kind!=StatsPeriod::Week || weekOf(today)-weekOf(day)>=52) return StatsResult::Invalid;
   const auto last=first+length-1;
-  return totals(today,first,last<today ? last : today,out);
+  const auto result=totals(today,first,last<today ? last : today,out);
+  if (result==StatsResult::Ok) out.partial=last>=today || (out.flags&MissingCoverage);
+  return result;
+}
+
+uint64_t StatsView::Bar::value(Screen screen,bool depth) const {
+  if (screen==Tap) return totals[Stat::TapFill].ml;
+  if (screen==PumpOut) return totals[Stat::PumpOut].ml;
+  if (screen==Rain) return totals[Stat::Collected].um;
+  return depth ? totals[Stat::Scheduled].um+totals[Stat::Manual].um+totals[Stat::Saved].um :
+                 totals.wateredMl()+totals[Stat::Saved].ml;
 }
 
 void StatsView::latest() {
   offset=0;
   selected=columns()-1;
-  focusPrior=false;
   dirty=true;
 }
 
 bool StatsView::canMove(bool older) const {
-  if (compare==Both && older!=focusPrior) return true;
-  return older ? age()<limit : age()>0;
+  return older ? age()<limit() : age()>0;
 }
 
 void StatsView::move(bool older) {
   if (!canMove(older)) return;
-  if (compare==Both) {
-    focusPrior=!focusPrior;
-    if (older==focusPrior) return;
-  }
   if (older && selected) --selected;
   else if (!older && selected+1<columns()) ++selected;
   else {
     // At a window edge, advance one page, keeping the adjacent period selected.
     const unsigned target=older ? age()+1 : age()-1;
-    const unsigned maxOffset=limit+1>columns() ? limit+1-columns() : 0;
+    const unsigned maxOffset=limit()+1>columns() ? limit()+1-columns() : 0;
     offset=older ? (target<maxOffset ? target : maxOffset) :
                    (offset>columns() ? offset-columns() : 0);
     selected=offset+columns()-1-target;
@@ -248,37 +283,31 @@ bool StatsView::input(bool left,bool middle,bool right) {
     else if (left || right) move(left);
   } else if (mode==Options) {
     if (left) mode=Chart;
-    else if (middle) option=(option+1)%OptionCount;
+    else if (middle) option=(option+1)%(screen==Water ? OptionCount : Units);
     else if (right) {
       switch (option) {
         case Scroll: mode=Browse; break;
-        case Period: monthly=!monthly; latest(); break;
-        case Units: depth=!depth; break;
-        case Comparison:
-          compare=compare==Current ? Previous : compare==Previous ? Both : Current;
-          focusPrior=false;
-          dirty=true;
+        case Period:
+          period=period==StatsPeriod::Day ? StatsPeriod::Week :
+                 period==StatsPeriod::Week ? StatsPeriod::Month : StatsPeriod::Day;
+          latest();
           break;
         case Latest: latest(); mode=Chart; break;
+        case Summary: returnScreen=screen; screen=Year; mode=Chart; dirty=true; break;
+        case Units: depth=!depth; break;
       }
     }
   } else if (left) return true;
-  else if (middle && screen!=Year) { mode=Options; option=Scroll; }
-  else select(middle,right);
-  return false;
-}
-
-void StatsView::select(bool middle,bool right) {
-  if (middle && screen!=Year) { move(true); return; }
-  if (!middle && !right) return;
-  const auto previous=screen;
-  switch (screen) {
-    case Water: screen=Year; break;
-    case Year: screen=middle ? Water : Rain; break;
-    case Rain: screen=PumpOut; break;
-    case PumpOut: screen=Water; break;
+  else if (screen==Year) {
+    if (middle || right) { screen=middle ? returnScreen : Tap; dirty=true; }
+  } else if (middle) {
+    mode=Options;
+    option=Scroll;
+  } else if (right) {
+    if (screen==Water) { returnScreen=screen; dirty=true; }
+    screen=Screen(unsigned(screen)+1);
   }
-  if (previous==Year || screen==Year || result!=StatsResult::Ok) dirty=true;
+  return false;
 }
 
 void StatsView::refresh(uint32_t today,StatsStorage* store) {
@@ -292,52 +321,42 @@ void StatsView::refresh(uint32_t today,StatsStorage* store) {
     result=history.period(today,today,StatsPeriod::Year,detail);
     return;
   }
-  const CalendarMonth current(today),boundary(oldest);
-  const unsigned span=monthly ? (current.year-boundary.year)*12+current.month-boundary.month :
-                              weekOf(today)-weekOf(oldest);
-  const unsigned shift=monthly ? 12 : 52;
-  limit=compare==Previous ? (span>=shift ? span-shift : 0) : span;
-  const unsigned target=age()>limit ? limit : age();
-  if (offset+columns()>limit+1) offset=limit+1>columns() ? limit+1-columns() : 0;
-  selected=offset+columns()-1-target;
+  const CalendarMonth current(today);
+  if (offset+columns()>limit()+1 || selected>=columns()) {
+    offset=0;
+    selected=columns()-1;
+  }
   for (unsigned i=0;i<columns();++i) {
-    for (unsigned side=0;side<2;++side) {
-      auto& bar=side ? prior[i] : bars[i];
-      bar=Bar{};
-      const unsigned ago=offset+columns()-1-i+side*shift;
-      if (ago>span) { bar.outside=true; continue; }
-      uint32_t first,last;
-      if (monthly) {
-        auto month=current;
-        month.back(ago);
-        first=month.first;
-        last=first+month.length-1;
-        bar.year=uint16_t(month.year);
-        bar.month=uint8_t(month.month);
-      } else {
-        first=epoch+(weekOf(today)-ago)*7;
-        last=first+6;
-        // ISO week years follow Thursday, even across a 53-week year.
-        const CalendarYear iso(first+3);
-        bar.year=uint16_t(iso.year);
-        bar.week=uint8_t(1+(first+3-iso.first)/7);
-      }
-      bar.partial=first<oldest || last>today;
-      if ((side && compare==Current) || (!side && compare==Previous)) continue;
-      result=history.totals(today,first<oldest ? oldest : first,last>today ? today : last,detail);
-      if (result!=StatsResult::Ok) return;
-      bar.available=detail.activeDays!=0;
-      bar.delivered=detail.wateredMl();
-      bar.saved=detail[Stat::Saved].ml;
-      bar.deliveredUm=detail[Stat::Manual].um+detail[Stat::Scheduled].um;
-      bar.savedUm=detail[Stat::Saved].um;
-      bar.collected.ml=detail[Stat::Collected].ml;
-      bar.collected.um=detail[Stat::Collected].um;
-      bar.pumped.ml=detail[Stat::PumpOut].ml;
-      bar.pumped.um=detail[Stat::PumpOut].um;
-      bar.pumpEstimated=detail[Stat::PumpOut].estimated;
-      bar.estimated=detail[Stat::Manual].estimated || detail[Stat::Scheduled].estimated;
+    auto& bar=bars[i];
+    bar=Bar{};
+    const unsigned ago=offset+columns()-1-i;
+    uint32_t first;
+    if (period==StatsPeriod::Day) {
+      if (today-oldest<ago) { bar.outside=true; continue; }
+      first=today-ago;
+      const CalendarMonth date(first);
+      bar.day=uint8_t(first-date.first+1);
+      bar.month=uint8_t(date.month);
+      bar.year=uint16_t(date.year);
+      bar.weekday=uint8_t((first-epoch)%7);
+    } else if (period==StatsPeriod::Month) {
+      auto month=current;
+      month.back(ago);
+      first=month.first;
+      bar.year=uint16_t(month.year);
+      bar.month=uint8_t(month.month);
+    } else {
+      if (ago>weekOf(today)) { bar.outside=true; continue; }
+      first=epoch+(weekOf(today)-ago)*7;
+      // ISO week years follow Thursday, even across a 53-week year.
+      const CalendarYear iso(first+3);
+      bar.year=uint16_t(iso.year);
+      bar.week=uint8_t(1+(first+3-iso.first)/7);
     }
+    if (first<oldest || first>today) { bar.outside=true; continue; }
+    result=history.period(today,first,period,bar.totals);
+    if (result!=StatsResult::Ok) return;
+    bar.partial=bar.totals.partial;
   }
 }
 }  // namespace pumpomat

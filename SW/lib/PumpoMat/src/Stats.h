@@ -5,10 +5,16 @@ namespace pumpomat {
 struct RainPolicy;
 
 // Persisted bit positions. Append-only within a format version.
-enum class Stat : uint8_t { Manual, Scheduled, Saved, PumpOut, Collected, Count };
+enum class Stat : uint8_t { Manual, Scheduled, Saved, PumpOut, Collected, TapFill, Demand, Count };
 constexpr unsigned statCount=unsigned(Stat::Count);
 
+enum StatFlag : uint8_t {
+  Covered=1, Deferred=2, Completed=4, Interrupted=8, MissingCoverage=16, DebtChanged=32
+};
+
 struct StatsDelta {
+  uint32_t debtUm=0;
+  uint8_t flags=0;
   uint32_t ml[statCount]={};
   uint8_t estimated=0;
   void set(Stat kind,uint32_t amount,bool timed=false);
@@ -23,17 +29,23 @@ struct StatsTotals {
   StatsAmount amounts[statCount];
   const StatsAmount& operator[](Stat kind) const { return amounts[unsigned(kind)]; }
   unsigned activeDays=0;
+  uint32_t debtUm=0; // Most recent closing balance in this period, never summed.
+  uint8_t flags=0;
+  bool partial=false;
   uint64_t wateredMl() const { return (*this)[Stat::Manual].ml+(*this)[Stat::Scheduled].ml; }
   // Rounded tenths of a percent. -1 means no irrigation demand.
   int savedPermille() const;
 };
 
 enum class StatsResult { Ok, Invalid, Overflow, Corrupt, StorageError, NewerWeek };
-enum class StatsPeriod { Week, Month, Year };
+enum class StatsPeriod { Day, Week, Month, Year };
 
 struct StatsStorage {
-  static constexpr unsigned slotCount=104;
-  static constexpr unsigned maxBytes=17+7*(2+8*statCount);
+  // A leap year can touch 54 Monday-based weeks. Store each active
+  // week once so all overlapping calendar totals share one atomic write.
+  static constexpr unsigned slotCount=54, previousSlots=104;
+  virtual bool readPrevious(unsigned,uint8_t*,unsigned& size) { size=0; return true; }
+  static constexpr unsigned maxBytes=17+7*(7+8*statCount);
   // Missing slot: true with size zero. An existing empty file is an error.
   virtual bool readWeek(unsigned slot,uint8_t* bytes,unsigned& size)=0;
   virtual bool replaceWeek(unsigned slot,const uint8_t* bytes,unsigned size)=0;
@@ -57,40 +69,35 @@ class StatsHistory {
 };
 // A compact snapshot keeps file reads out of the display refresh path.
 struct StatsView {
-  enum Screen { Water, Year, Rain, PumpOut };
-  enum Compare { Current, Previous, Both };
+  enum Screen { Tap, PumpOut, Rain, Water, Year };
   enum Mode { Chart, Options, Browse };
-  enum Option { Scroll, Period, Units, Comparison, Latest, OptionCount };
-  struct RainValue { uint64_t ml=0,um=0; };
+  enum Option { Scroll, Period, Latest, Summary, Units, OptionCount };
   struct Bar {
-    uint64_t delivered=0,saved=0;
-    uint64_t deliveredUm=0,savedUm=0;
+    StatsTotals totals;
     uint16_t year=0;
-    uint8_t week=0,month=0;
+    uint8_t week=0,month=0,day=0,weekday=0;
     bool partial=false,outside=false;
-    bool estimated=false,available=false,pumpEstimated=false;
-    RainValue collected,pumped;
-    uint64_t demand(bool depth=false) const { return depth ? deliveredUm+savedUm : delivered+saved; }
+    bool available() const { return totals.activeDays!=0; }
+    uint64_t value(Screen screen,bool depth) const;
   };
   static constexpr unsigned count=8;
-  Bar bars[count],prior[count]; // Oldest to newest
-  Compare compare=Current;
+  Bar bars[count]; // Oldest to newest
   Mode mode=Chart;
-  unsigned option=Scroll,offset=0,limit=0;
-  bool monthly=false,depth=false,focusPrior=false;
-  unsigned columns() const { return monthly ? 6 : count; }
+  StatsPeriod period=StatsPeriod::Day;
+  unsigned option=Scroll,offset=0;
+  bool depth=false;
+  unsigned columns() const { return period==StatsPeriod::Day ? 7 : period==StatsPeriod::Week ? count : 6; }
+  unsigned limit() const { return period==StatsPeriod::Day ? 6 : period==StatsPeriod::Week ? 51 : 11; }
   unsigned age() const { return offset+columns()-1-selected; }
-  bool earlier() const { return compare==Previous || (compare==Both && focusPrior); }
   bool canMove(bool older) const;
   void move(bool older);
   void latest();
   bool input(bool left,bool middle,bool right); // true returns Home
   StatsTotals detail;
   StatsResult result=StatsResult::Invalid;
-  Screen screen=Water;
-  unsigned selected=count-1;
+  Screen screen=Tap,returnScreen=Tap;
+  unsigned selected=6;
   bool dirty=true;
-  void select(bool middle,bool right);
   void refresh(uint32_t today,StatsStorage* store);
 };
 }  // namespace pumpomat

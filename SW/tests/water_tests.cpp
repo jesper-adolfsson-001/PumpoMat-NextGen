@@ -1,4 +1,5 @@
 #include "Runtime.h"
+#include "PumpOutRain.h"
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -249,6 +250,26 @@ void empty() {
   r.stopWater();
   r.setInput(Input::LowOk,true);
   CHECK(!r.water());
+}
+
+void pumpOutVolumeSources() {
+  // Start with nonzero cumulative readings. Only the discharge delta counts.
+  for (bool timed:{false,true}) {
+    pumpomat::FlowChannel outlet;
+    outlet.microlitres=7000000;
+    const auto before=outlet.microlitres;
+    if (timed) {
+      outlet.estimate(601,1200);
+      outlet.estimate(1500,1200); // 1.5 s at 1.2 s/L
+    } else {
+      outlet.update(201,500,true,true,5000,400);
+      outlet.update(500,1500,true,true,5000,400); // 500 pulses at 400 pulses/L
+    }
+    pumpomat::PumpOutRain rain;
+    CHECK(calculatePumpOutRain(outlet.microlitres-before,300,1400,timed,rain));
+    CHECK(rain.volumeUl==1250000 && rain.timed==timed);
+    CHECK(rain.naturalNm==41667 && rain.appliedNm==8929 && rain.effectiveNm()==50596);
+  }
 }
 
 void rainPumpOut() {
@@ -534,7 +555,58 @@ void alertHistory() {
   CHECK(restored.rainTimeout==300 && restored.rainLitres==33 && !restored.outlet);
 }
 
+void sourceAccounting() {
+  using namespace pumpomat;
+  constexpr uint32_t day=20094;
+  Runtime r;
+  MeterSettings cfg;
+  cfg.rainLitres=300;
+  MeterRecord rec;
+  rec.word=cfg.encode();
+  rec.usableMl=400000;
+  rec.rain.policy.cap10=10; // Credit cap must not clip historical rainfall.
+  r.configureMeters(rec);
+  r.network().stockholm=false;
+  r.setClock(int64_t(day)*86400+3600,true);
+  r.setInput(Input::LowOk,false);
+  r.advance(4300000);
+  CHECK(r.network().post("/api/water/100",true)==202);
+  r.advance(50000);
+  CHECK(r.output(Output::Valve));
+  // Sample between batches, as on the finite-width hardware counters.
+  for (unsigned i=0;i<10;++i) {
+    if (i==3) r.setInput(Input::LowOk,true); // Leave the low float before the 50 L reserve limit.
+    r.pulse(Meter::Inlet,6600);
+    r.advance(20000);
+  }
+  r.advance(50000);
+  CHECK(r.network().post("/api/stop")==202);
+  r.advance(18000000);
+  StatsHistory history(r.statsStorage());
+  StatsTotals t;
+  CHECK(history.period(day,day,StatsPeriod::Day,t)==StatsResult::Ok);
+  CHECK(t[Stat::TapFill].ml==100000 && !t[Stat::TapFill].estimated && !t.wateredMl());
+  r.setInput(Input::HighOk,false);
+  r.advance(800000);
+  CHECK(r.network().draining);
+  for (unsigned i=0;i<30;++i) {
+    r.pulse(Meter::Outlet,4500);
+    r.advance(20000);
+  }
+  r.setInput(Input::HighOk,true);
+  r.advance(1500000);
+  CHECK(!r.network().draining);
+  r.pulse(Meter::Inlet,660);
+  r.advance(100000);
+  CHECK(history.period(day,day,StatsPeriod::Year,t)==StatsResult::Ok);
+  CHECK(t[Stat::TapFill].ml==100000 && t[Stat::PumpOut].ml==300000);
+  CHECK(t[Stat::Collected].um==10000 && t[Stat::Collected].estimated);
+  CHECK(!t.wateredMl() && !t[Stat::Demand].ml && !t[Stat::Saved].ml);
+  CHECK(r.network().rainCreditMl==140000);
+}
+
 int main() {
+  sourceAccounting();
   for (bool filling : {false,true}) {
     openFault(filling);
     for (unsigned percent : {0u,37u,100u}) sensorFaults(filling,percent);
@@ -546,6 +618,7 @@ int main() {
   rainLimit();
   unexpectedFlow();
   sustainedRain();
+  pumpOutVolumeSources();
   rainPumpOut();
   fill();
   drain();

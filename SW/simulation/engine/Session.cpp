@@ -145,7 +145,7 @@ QJsonObject Session::dispatch(const QString& cmd,const QJsonObject& args) {
     pumpomat::StatsHistory history(storage);
     pumpomat::StatsTotals t;
     pumpomat::StatsResult result;
-    if (!args.contains("period") || period=="day") result=history.totals(today,day,day,t);
+    if (!args.contains("period") || period=="day") result=history.period(today,day,pumpomat::StatsPeriod::Day,t);
     else if (period=="week" || period=="month" || period=="year") {
       using pumpomat::StatsPeriod;
       result=history.period(today,day,period=="week" ? StatsPeriod::Week :
@@ -158,7 +158,15 @@ QJsonObject Session::dispatch(const QString& cmd,const QJsonObject& args) {
     QJsonObject values{{"active_days",int(t.activeDays)},{"saved_permille",t.savedPermille()},
                        {"writes",qint64(storage.writes)},{"bytes_written",qint64(storage.bytesWritten)},
                        {"slots",int(storage.weeks.size())},{"watered_ml",qint64(t.wateredMl())}};
-    const char* names[]={"manual","scheduled","saved","pump_out","collected"};
+    values["partial"]=t.partial;
+    values["debt_um"]=qint64(t.debtUm);
+    values["debt_changed"]=bool(t.flags&pumpomat::DebtChanged);
+    values["covered"]=bool(t.flags&pumpomat::Covered);
+    values["deferred"]=bool(t.flags&pumpomat::Deferred);
+    values["completed"]=bool(t.flags&pumpomat::Completed);
+    values["interrupted"]=bool(t.flags&pumpomat::Interrupted);
+    values["missing_coverage"]=bool(t.flags&pumpomat::MissingCoverage);
+    const char* names[]={"manual","scheduled","saved","pump_out","collected","tap_fill","demand"};
     static_assert(sizeof(names)/sizeof(*names)==pumpomat::statCount,"Missing stats field");
     for (unsigned i=0;i<pumpomat::statCount;++i) {
       const auto& amount=t[pumpomat::Stat(i)];

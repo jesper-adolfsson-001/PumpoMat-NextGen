@@ -85,7 +85,7 @@ void alertIds() {
     n.activeAlerts|=1u<<unsigned(e.code);
   }
   n.latestAlert=unsigned(Alert::RainLimit);
-  char json[1280];
+  char json[pumpomat::Network::statusBytes];
   n.status(json,sizeof(json));
   const std::string status=json;
   CHECK(status.find("W07 W08 W09 E01")!=std::string::npos);
@@ -287,17 +287,19 @@ void settingsRows() {
   f.click(Input::RearmKey);
   CHECK(text.find("AlertsWeekly watering")!=std::string::npos);
   CHECK(text.find("Clear rain meter0 LCalib. FlowMet./TimingWi-FiTest")!=std::string::npos);
-  CHECK(text.find("Backlight50%")!=std::string::npos && text.find("Screen timeout")==std::string::npos);
-  CHECK(text.find("Rain efficiency")==std::string::npos);
+  CHECK(text.find("Next watering")!=std::string::npos && text.find("Backlight")==std::string::npos);
+  CHECK(text.find("Rain retention")==std::string::npos);
+  CHECK(text.find("efficiency")==std::string::npos);
   for (unsigned i=0;i<SetupRow::Brightness;++i) f.click(Input::RearmKey);
   text.clear();
-  f.click(Input::RearmKey); // Move to Screen timeout, with Rain efficiency below.
+  f.click(Input::RearmKey); // Move to Screen timeout, with Rain retention below.
   CHECK(text.find("Clear rain meter")!=std::string::npos && text.find("Weekly watering")==std::string::npos);
   CHECK(text.find("Backlight50%Screen timeout5 min")!=std::string::npos);
   f.click(Input::RearmKey);
-  CHECK(text.find("Rain efficiency100%Rain decay0.5 mm/day")!=std::string::npos);
-  for (unsigned i=SetupRow::Efficiency;i<SetupRow::Save;++i) f.click(Input::RearmKey);
-  CHECK(text.find("Rain cap10.0 mmCollect area30 m2Water area140 m2")!=std::string::npos);
+  CHECK(text.find("Rain retention85.0%Rain memory7 days")!=std::string::npos);
+  for (unsigned i=SetupRow::Retention;i<SetupRow::Save;++i) f.click(Input::RearmKey);
+  CHECK(text.find("efficiency")==std::string::npos && text.find("Rain decay")==std::string::npos);
+  CHECK(text.find("Rain cap30.0 mmCollect area30 m2Water area140 m2")!=std::string::npos);
   CHECK(text.find("Max/run1000 LNo flow delay5 sRain pump-outOFFRain pump limit30 min")!=std::string::npos);
   CHECK(text.find("Inlet meterONOutlet meterONInlet pulses/L660Outlet pulses/L450")!=std::string::npos);
   CHECK(text.find("Fill s/L2.000Drain s/L1.200Timeout factor150%")!=std::string::npos);
@@ -314,6 +316,51 @@ void settingsRows() {
   CHECK(text.find("AlertsWeekly watering")!=std::string::npos);
   CHECK(text.find("Diagnostics")==std::string::npos);
   CHECK(text.find("Inlet pulses/L")==std::string::npos);
+}
+
+void rainEditors() {
+  Fixture f;
+  f.app.setup();
+  auto& text=f.board.text;
+  const auto next=Input::RearmKey,plus=Input::PumpKey,minus=Input::ValveKey;
+  auto open=[&](unsigned row) {
+    for (unsigned i=0;i<=row;++i) f.click(next);
+    text.clear();
+    f.click(plus);
+  };
+  open(SetupRow::NextWatering);
+  CHECK(text.find("Weekly watering is off")!=std::string::npos);
+  f.click(plus);
+  open(SetupRow::Memory);
+  CHECK(text.find("7 days")!=std::string::npos);
+  for (int i=0;i<8;++i) { text.clear(); f.click(minus); }
+  for (int i=1;i<=15;++i) {
+    const auto label=i==1 ? std::string("1 day") : std::to_string(i>14 ? 14 : i)+" days";
+    CHECK(text.find(label)!=std::string::npos);
+    text.clear();
+    f.click(plus);
+  }
+  f.click(next);
+  f.click(minus); // Discard draft.
+  open(SetupRow::Memory);
+  CHECK(text.find("7 days")!=std::string::npos);
+  f.click(next);
+  f.click(minus);
+  open(SetupRow::Minimum);
+  CHECK(text.find("2.0 mm")!=std::string::npos && text.find("Below 280.0 L")!=std::string::npos);
+  for (int i=0;i<12;++i) { text.clear(); f.click(minus); }
+  CHECK(text.find("No minimum")!=std::string::npos);
+  for (unsigned i=0;i<=21;++i) {
+    const unsigned v=i>20 ? 40 : 2*i;
+    const auto label=std::to_string(v/10)+"."+std::to_string(v%10)+" mm";
+    CHECK(text.find(label)!=std::string::npos);
+    text.clear();
+    f.click(plus);
+  }
+  f.click(next);
+  f.click(minus);
+  open(SetupRow::Minimum);
+  CHECK(text.find("2.0 mm")!=std::string::npos);
 }
 
 void doseDisplay() {
@@ -338,6 +385,7 @@ void doseDisplay() {
 int main() {
   alertIds();
   alertStorage();
+  rainEditors();
   doseDisplay();
   timeoutSettings();
   settingsRows();

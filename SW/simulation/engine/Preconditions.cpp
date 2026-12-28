@@ -44,8 +44,10 @@ QJsonObject settings(MeterSettings& cfg,QJsonObject patch,bool& approved) {
   number("off_flow_l",cfg.protection.offLitres,1,ProtectionSettings::maxLitres);
   number("collect_area10",cfg.rain.collectArea10,1,RainPolicy::maxArea10);
   number("water_area10",cfg.rain.waterArea10,1,RainPolicy::maxArea10);
-  number("rain_efficiency",cfg.rain.efficiency,0,RainPolicy::maxEfficiency);
-  number("rain_decay10",cfg.rain.decay10,0,RainPolicy::maxDepth10);
+  number("rain_retention_permille",cfg.rain.retentionPermille,0,1000);
+  number("rain_memory_days",cfg.rain.memoryDays,1,14);
+  number("minimum10",cfg.rain.minimum10,0,40);
+  if (cfg.rain.minimum10%2) throw RequestError{"invalid_argument","Minimum dose uses steps of 0.2 mm"};
   number("rain_cap10",cfg.rain.cap10,0,RainPolicy::maxDepth10);
   flag("weekly_enabled",cfg.weekly.enabled);
   flag("weekly_depth",cfg.weekly.depth);
@@ -100,13 +102,13 @@ QJsonObject NvmImage::describe() const {
   cfg.rain=meters.rain.policy;
   bool approved=meters.timedWeeklyApproved==1;
   const auto& last=meters.last;
-  static const char* const outcomes[]={"none","claimed","done","rain","missed","interrupted","failed","estimated"};
-  static_assert(Occurrence::Estimated+1==sizeof(outcomes)/sizeof(*outcomes),"Check outcome names");
-  const auto outcome=last.outcome<=Occurrence::Estimated ? outcomes[last.outcome] : "unknown";
+  static const char* const outcomes[]={"none","claimed","done","rain","missed","interrupted","failed","estimated","deferred"};
+  static_assert(Occurrence::Deferred+1==sizeof(outcomes)/sizeof(*outcomes),"Check outcome names");
+  const auto outcome=last.outcome<=Occurrence::Deferred ? outcomes[last.outcome] : "unknown";
   QJsonArray history;
   for (unsigned i=0;i<alerts.count;++i) history.append(alertId(alerts.events[i].code));
   return {{"settings",settings(cfg,{},approved)},{"rain_mm",meters.rain.creditNm/1000000.0},
-          {"rain_utc",qint64(meters.rain.utc)},{"alert_ids",history},
+          {"rain_utc",qint64(meters.rain.utc)},{"debt_ul",qint64(meters.debtUl)},{"alert_ids",history},
           {"last",QJsonObject{{"day",int(last.day)},{"minute",int(last.minute)},
             {"nominal_l",int(last.nominal)},{"deducted_l",int(last.deducted)},
             {"delivered_ml",int(last.deliveredMl)},{"outcome",outcome}}}};

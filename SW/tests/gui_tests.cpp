@@ -47,9 +47,113 @@ static void checkLamp(Runtime& r,Panel& lcd,Qt::GlobalColor color,int flashes) {
   CHECK(rises==flashes);
 }
 
+static void rainEditorPersistence() {
+  using namespace pumpomat;
+  Panel lcd;
+  Runtime r(&lcd);
+  MeterSettings cfg;
+  cfg.rainLitres=3;
+  MeterRecord rec;
+  rec.word=cfg.encode();
+  rec.rain.creditNm=2000000;
+  rec.weekly.enabled=1;
+  rec.usableMl=240000;
+  r.configureMeters(rec,[&](const MeterRecord& saved){rec=saved; return true;});
+  constexpr int64_t monday=1736139600;
+  r.network().stockholm=false;
+  r.setClock(monday-60,true);
+  r.advance(4300000);
+  const auto next=Input::RearmKey,edit=Input::PumpKey;
+  auto tap=[&](Input key) {
+    r.setInput(key,false); r.advance(25000);
+    r.setInput(key,true); r.advance(25000);
+  };
+  auto scroll=[&](unsigned n){ while (n--) tap(next); };
+  scroll(1+SetupRow::Memory);
+  tap(edit);
+  for (int i=0;i<8;++i) tap(edit);
+  tap(next);
+  scroll(SetupRow::CollectArea-SetupRow::Memory);
+  tap(edit);
+  tap(edit);
+  tap(next);
+  scroll(SetupRow::Minimum-SetupRow::CollectArea);
+  tap(edit);
+  for (int i=0;i<11;++i) tap(edit);
+  CHECK(lcd.pixels.save("minimum-dose.png"));
+  tap(next);
+  scroll(SetupRow::Save-SetupRow::Minimum);
+  tap(edit);
+  CHECK(rec.rain.policy.memoryDays==14 && rec.rain.policy.minimum10==40);
+  CHECK(rec.rain.policy.collectArea10==310 && rec.rain.creditNm==2000000);
+  r.resetMcu();
+  r.network().stockholm=false;
+  r.setClock(monday-60,true);
+  r.advance(5100000); // Qualify the below-full float after the four-second boot.
+  CHECK(r.network().rainCreditMl==280000);
+  CHECK(r.network().forecast.outcome==ScheduledDose::Outcome::Deferred);
+  CHECK(r.network().forecast.carryUl==420000000);
+  r.setInput(Input::HighOk,false);
+  r.advance(800000);
+  CHECK(r.network().draining);
+  r.pulse(Meter::Outlet,1350);
+  r.setInput(Input::HighOk,true);
+  r.advance(1500000);
+  CHECK(!r.network().draining);
+  CHECK(rec.rain.creditNm==2000000+96774+21429); // 3 L over 31 and 140 m2
+  CHECK(rec.rain.policy.memoryDays==14 && rec.rain.policy.minimum10==40);
+}
+
+static void nextWateringPanel() {
+  constexpr int64_t monday=1736139600;
+  struct Case { const char* name; unsigned rainMm,debtL,litres,carryL; };
+  for (auto scenario : {Case{"deliver",2,140,560,0},Case{"deferred",4,0,0,140},
+                        Case{"covered",6,0,0,0},Case{"limited",0,500,1000,200}}) {
+    Panel lcd;
+    Runtime r(&lcd);
+    MeterRecord rec;
+    rec.weekly.enabled=1;
+    rec.rain.creditNm=scenario.rainMm*1000000ULL;
+    rec.creditDay=monday/86400;
+    rec.credits[0]=uint32_t(rec.rain.creditNm);
+    rec.debtUl=scenario.debtL*1000000ULL;
+    unsigned writes=0;
+    r.configureMeters(rec,[&](const MeterRecord& saved){rec=saved; ++writes; return true;});
+    r.network().stockholm=false;
+    r.setClock(monday-60,true);
+    r.advance(4300000);
+    auto tap=[&](Input key) {
+      r.setInput(key,false); r.advance(25000);
+      r.setInput(key,true); r.advance(25000);
+    };
+    const auto name=QString::fromLatin1(scenario.name);
+    CHECK(lcd.pixels.save("home-"+name+".png"));
+    for (unsigned i=0;i<=pumpomat::SetupRow::NextWatering;++i) tap(Input::RearmKey);
+    for (unsigned i=0;i<3;++i) {
+      tap(Input::PumpKey);
+      CHECK(lcd.labels[0]=="Back" && lcd.labels[2]=="Home");
+      const auto& preview=r.network().forecast;
+      CHECK(name==preview.status() && preview.requestLitres==scenario.litres);
+      CHECK(preview.carryUl==scenario.carryL*1000000ULL);
+      CHECK(preview.debtUl==rec.debtUl && preview.nominalLitres==700);
+      CHECK(!writes && r.network().rainCreditMl==scenario.rainMm*140000);
+      if (i!=2) tap(Input::ValveKey);
+    }
+    CHECK(lcd.pixels.save("next-"+name+".png"));
+    r.setClock(monday,true); // Leaving the preview open must not block a scheduled job.
+    r.advance(50000);
+    CHECK(writes==1 && rec.debtUl==scenario.carryL*1000000ULL);
+    CHECK(r.network().requested==scenario.litres && r.output(Output::Pump)==bool(scenario.litres));
+    CHECK(rec.last.outcome==(scenario.litres ? pumpomat::Occurrence::Claimed :
+          scenario.carryL ? pumpomat::Occurrence::Deferred : pumpomat::Occurrence::Rain));
+  }
+}
+
 int main(int argc, char** argv) {
   QApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
   QApplication app(argc, argv);
+  nextWateringPanel();
+  rainEditorPersistence();
   for (auto file : {"segoeui.ttf","segoeuib.ttf","seguisb.ttf","consola.ttf"}) {
     QFontDatabase::addApplicationFont(qEnvironmentVariable("WINDIR")+"/Fonts/"+file);
   }
@@ -57,135 +161,92 @@ int main(int argc, char** argv) {
     Panel lcd;
     Runtime r(&lcd);
     MeterRecord rec;
+    rec.rain.policy.minimum10=0;
     rec.weekly.enabled=1;
     r.configureMeters(rec);
     constexpr int64_t monday=1736139600;
-    pumpomat::StatsDelta delta;
-    pumpomat::StatsHistory history(r.statsStorage());
+    using namespace pumpomat;
+    StatsHistory history(r.statsStorage());
     constexpr uint32_t today=monday/86400;
-    for (unsigned i=0;i<8;++i) {
-      pumpomat::StatsDelta prior;
-      prior.set(pumpomat::Stat::Scheduled,(200+70*i)*1000);
-      prior.set(pumpomat::Stat::Saved,(500-40*i)*1000);
-      prior.set(pumpomat::Stat::Collected,(30+5*i)*1000);
-      prior.set(pumpomat::Stat::PumpOut,(25+7*i)*1000);
-      CHECK(history.record(today-7*(59-i),prior,{})==pumpomat::StatsResult::Ok);
-    }
-    for (unsigned i=0;i<3;++i) {
-      pumpomat::StatsDelta summer;
-      summer.set(pumpomat::Stat::Scheduled,(300+150*i)*1000);
-      summer.set(pumpomat::Stat::Saved,200000);
-      CHECK(history.record(today-145+30*i,summer,{})==pumpomat::StatsResult::Ok);
-      CHECK(history.record(today-145+30*i-366,summer,{})==pumpomat::StatsResult::Ok);
-    }
-    const unsigned delivered[]={380,650,0,500,0,720,160};
-    const unsigned saved[]={300,0,0,330,880,380,0};
-    const unsigned collected[]={30,0,0,72,105,24,51};
-    const unsigned pumped[]={45,0,0,60,90,0,72};
-    for (unsigned i=0;i<7;++i) {
-      delta.set(pumpomat::Stat::Manual,delivered[i]*1000);
-      delta.set(pumpomat::Stat::Saved,saved[i]*1000);
-      delta.set(pumpomat::Stat::Collected,collected[i]*1000);
-      delta.set(pumpomat::Stat::PumpOut,pumped[i]*1000);
-      CHECK(history.record(today-7*(7-i)+(i==6 ? 2 : 0),delta,{})==pumpomat::StatsResult::Ok);
-    }
-    delta.set(pumpomat::Stat::Manual,0);
-    delta.set(pumpomat::Stat::Scheduled,840000);
-    delta.set(pumpomat::Stat::Saved,560000);
-    delta.set(pumpomat::Stat::Collected,52500);
-    delta.set(pumpomat::Stat::PumpOut,40000,true);
-    CHECK(pumpomat::StatsHistory(r.statsStorage()).record(monday/86400,delta,{})==pumpomat::StatsResult::Ok);
     r.network().stockholm=false;
     r.setClock(monday-60,true);
     r.advance(4200000);
-    r.setInput(Input::PumpKey,false);
-    r.advance(25000);
-    r.setInput(Input::PumpKey,true);
-    r.advance(25000);
-    CHECK(lcd.labels[0]=="Home" && !r.network().testing && !r.output(Output::Pump));
-    CHECK(lcd.labels[1]=="Options" && lcd.labels[2]=="YTD");
-    const auto blue=lcd.pixels.pixelColor(6,35),green=lcd.pixels.pixelColor(6,46);
-    CHECK(blue!=green && lcd.pixels.pixelColor(144,94)==blue && lcd.pixels.pixelColor(144,60)==green);
-    CHECK(lcd.pixels.pixelColor(85,94)==green && lcd.pixels.pixelColor(28,94)==blue);
-    CHECK(lcd.pixels.save("stats-active.png"));
+    const auto left=Input::ValveKey,mid=Input::RearmKey,right=Input::PumpKey;
     auto tap=[&](Input key) {
       r.setInput(key,false); r.advance(25000);
       r.setInput(key,true); r.advance(25000);
     };
-    tap(Input::PumpKey);
-    CHECK(lcd.labels[1]=="Chart" && lcd.labels[2]=="Rain");
-    CHECK(lcd.pixels.pixelColor(100,62)==blue && lcd.pixels.pixelColor(101,62)==green);
-    CHECK(lcd.pixels.save("stats-ytd.png"));
-    tap(Input::PumpKey);
-    CHECK(lcd.labels[2]=="Pump-out" && lcd.pixels.save("stats-rain.png"));
-    const auto rain=lcd.pixels.pixelColor(6,35);
-    CHECK(lcd.pixels.pixelColor(144,77)==rain && lcd.pixels.pixelColor(144,76)!=rain);
-    CHECK(lcd.pixels.pixelColor(85,58)==rain);
-    tap(Input::PumpKey);
-    CHECK(lcd.labels[2]=="Water" && lcd.pixels.save("stats-pump.png"));
-    const auto pump=lcd.pixels.pixelColor(6,35);
-    CHECK(pump!=rain && lcd.pixels.pixelColor(144,82)==pump && lcd.pixels.pixelColor(144,81)!=pump);
-    CHECK(lcd.pixels.pixelColor(104,95)!=pump); // Collection without discharge.
-    const auto left=Input::ValveKey,mid=Input::RearmKey,right=Input::PumpKey;
-    tap(mid); tap(right); // Browse
-    CHECK(lcd.labels[0]=="Older" && lcd.labels[1]=="Done" && lcd.labels[2].isEmpty());
+    tap(right);
+    CHECK(lcd.labels[2]=="Pump-out" && lcd.pixels.save("stats-empty.png"));
+    for (int i=0;i<4;++i) tap(right);
+    CHECK(lcd.labels[1]=="Chart" && lcd.pixels.save("stats-empty-ytd.png"));
     tap(left);
-    CHECK(lcd.pixels.save("stats-metered.png"));
-    tap(right); tap(mid); tap(right); // Water
-    tap(mid); tap(right);
-    for (int i=0;i<3;++i) tap(left);
-    CHECK(lcd.pixels.save("stats-credited.png"));
-    for (int i=0;i<5;++i) tap(left);
-    CHECK(lcd.labels[2]=="Newer");
-    tap(mid); tap(mid);
+    // Only today's record has scheduled demand this year. Manual delivery
+    // must not alter the 200 / (300 + 200) share.
+    for (unsigned ago:{160u,127u,95u,65u,40u,34u,24u,14u,8u,6u,5u,3u,2u,0u}) {
+      StatsDelta d;
+      const unsigned tapMl=ago ? (1+ago%5)*24000 : 100000;
+      const unsigned pumpMl=ago ? (1+ago%7)*42000 : 300000;
+      d.set(Stat::TapFill,tapMl,ago==2);
+      d.set(Stat::PumpOut,pumpMl,ago==3);
+      d.set(Stat::Collected,pumpMl,true);
+      if (!ago) {
+        d.set(Stat::Scheduled,300000);
+        d.set(Stat::Manual,100000);
+        d.set(Stat::Saved,200000);
+      }
+      CHECK(history.record(today-ago,d,{})==StatsResult::Ok);
+    }
+    tap(right);
+    const auto writes=r.savedStats().writes;
+    for (auto period:{"daily","weekly","monthly"}) {
+      const QString prefix=QString("stats-")+period+"-";
+      const int pitch=QString(period)=="daily" ? 22 : QString(period)=="weekly" ? 19 : 25;
+      const int last=pitch==22 ? 138 : pitch==19 ? 140 : 133;
+      for (auto series:{"tap","pump","rain","water"}) {
+        CHECK(lcd.labels[0]=="Home" && lcd.labels[1]=="Options");
+        CHECK(lcd.pixels.save(prefix+series+".png"));
+        CHECK(lcd.pixels.pixelColor(last,110)==QColor(Qt::white));
+        if (QString(series)!="water")
+          CHECK(lcd.pixels.pixelColor(last+3,96)==lcd.pixels.pixelColor(6,35));
+        tap(right);
+      }
+      CHECK(lcd.labels[1]=="Chart" && lcd.labels[2]=="Tap fill");
+      CHECK(lcd.pixels.save(prefix+"ytd.png"));
+      CHECK(lcd.pixels.pixelColor(94,92)==lcd.pixels.pixelColor(6,57));
+      CHECK(lcd.pixels.pixelColor(95,92)==lcd.pixels.pixelColor(6,79));
+      tap(right);
+      tap(mid); tap(right);
+      CHECK(lcd.labels[0]=="Older" && lcd.labels[1]=="Done" && lcd.labels[2].isEmpty());
+      r.setInput(left,false); r.advance(1500000);
+      r.setInput(left,true); r.advance(25000);
+      CHECK(lcd.pixels.pixelColor(last-pitch,110)==QColor(Qt::white));
+      CHECK(lcd.labels[2]=="Newer");
+      tap(right);
+      CHECK(lcd.labels[2].isEmpty());
+      const int steps=pitch==22 ? 6 : pitch==19 ? 51 : 11;
+      for (int i=0;i<steps;++i) {
+        CHECK(lcd.labels[0]=="Older");
+        tap(left);
+      }
+      CHECK(lcd.labels[0].isEmpty() && lcd.labels[2]=="Newer");
+      CHECK(lcd.pixels.save(prefix+"boundary.png"));
+      tap(right);
+      CHECK(lcd.labels[0]=="Older");
+      tap(mid); tap(mid); tap(mid); tap(right); // Options > Period
+      CHECK(lcd.pixels.save(prefix+"options.png"));
+      tap(left);
+    }
+    CHECK(r.savedStats().writes==writes);
+    tap(right); tap(right); tap(right); // Watering
+    tap(mid);
     for (int i=0;i<4;++i) tap(mid);
-    tap(right); // Latest
-    CHECK(lcd.labels[1]=="Options" && !r.network().testing);
-    tap(mid); tap(mid); tap(mid); tap(mid); tap(right); // Previous
-    tap(left);
-    CHECK(lcd.pixels.save("stats-previous.png"));
-    tap(mid); tap(mid); tap(mid); tap(mid); tap(right); tap(left); // Both
-    CHECK(lcd.pixels.save("stats-both.png"));
-    CHECK(lcd.pixels.pixelColor(138,94)==blue && lcd.pixels.pixelColor(140,94)!=blue);
-    CHECK(lcd.pixels.pixelColor(150,94)==blue);
-    tap(mid); tap(right); tap(left); // Inspect outline
-    CHECK(lcd.pixels.save("stats-prior-focus.png"));
-    tap(mid); tap(mid); tap(mid); tap(right); // Monthly
-    tap(mid); tap(right); // Depth
-    CHECK(lcd.pixels.save("stats-options.png"));
-    tap(left);
-    CHECK(lcd.pixels.save("stats-monthly.png"));
+    tap(right); tap(left);
+    CHECK(lcd.pixels.save("stats-watering-mm.png"));
     tap(right);
-    CHECK(lcd.pixels.save("stats-depth-ytd.png"));
-    tap(right);
-    CHECK(lcd.pixels.save("stats-monthly-rain.png"));
-    tap(right);
-    CHECK(lcd.pixels.save("stats-monthly-pump.png"));
-    tap(mid); tap(right);
-    auto holdBrowse=[&](Input key){
-      r.setInput(key,false);
-      r.advance(9500000);
-      r.setInput(key,true);
-      r.advance(25000);
-    };
-    holdBrowse(left);
-    CHECK(lcd.labels[2]=="Newer");
-    tap(right);
-    CHECK(lcd.labels[2].isEmpty()); // One tap undoes even a long hold.
-    tap(left); tap(left);
-    holdBrowse(right);
-    CHECK(lcd.labels[2]=="Newer");
-    tap(right);
-    CHECK(lcd.labels[2].isEmpty());
-    for (int i=0;i<60 && !lcd.labels[0].isEmpty();++i) tap(left);
-    CHECK(lcd.labels[0].isEmpty() && lcd.labels[2]=="Newer");
-    CHECK(lcd.pixels.save("stats-outside.png"));
-    tap(right);
-    CHECK(lcd.labels[0]=="Older" && lcd.pixels.save("stats-boundary.png"));
-    tap(mid); tap(mid);
-    for (int i=0;i<4;++i) tap(mid);
-    tap(right);
-    CHECK(lcd.labels[1]=="Options" && lcd.labels[2]=="Water");
+    CHECK(lcd.pixels.save("stats-ytd-mm.png"));
+    tap(mid);
+    CHECK(lcd.labels[2]=="YTD");
     CHECK(!r.network().testing && !r.output(Output::Pump));
     r.setClock(monday,true);
     r.advance(100000);
@@ -200,9 +261,10 @@ int main(int argc, char** argv) {
     Runtime r(&lcd);
     r.useStatsFiles(std::make_unique<StatsFiles>(dir.path()));
     MeterRecord rec;
+    rec.rain.policy.minimum10=0;
     rec.weekly.enabled=1;
     rec.weekly.target=30;
-    rec.rain.policy.decay10=0;
+    rec.rain.policy.retentionPermille=1000;
     rec.rain.creditNm=2000000;
     bool rejectClear=false;
     r.configureMeters(rec,[&](const MeterRecord&){return !rejectClear;});
@@ -224,18 +286,18 @@ int main(int argc, char** argv) {
       r.setInput(Input::PumpKey,false); r.advance(25000);
       r.setInput(Input::PumpKey,true); r.advance(25000);
     };
-    statsKey();
+    for (int i=0;i<4;++i) statsKey();
     CHECK(lcd.labels[2]=="YTD" && lcd.pixels.save("stats-recovery.png"));
-    CHECK(lcd.pixels.pixelColor(144,96)==lcd.pixels.pixelColor(6,35));
-    CHECK(lcd.pixels.pixelColor(144,60)==lcd.pixels.pixelColor(6,46));
+    CHECK(lcd.pixels.pixelColor(144,96)==lcd.pixels.pixelColor(6,43));
+    CHECK(lcd.pixels.pixelColor(144,66)==lcd.pixels.pixelColor(6,53));
     statsKey();
-    CHECK(lcd.labels[2]=="Rain" && lcd.pixels.save("stats-recovery-ytd.png"));
+    CHECK(lcd.labels[2]=="Tap fill" && lcd.pixels.save("stats-recovery-ytd.png"));
     pumpomat::StatsTotals totals;
     StatsFiles reopened(dir.path());
     CHECK(pumpomat::StatsHistory(reopened).period(due/86400,due/86400,
           pumpomat::StatsPeriod::Year,totals)==pumpomat::StatsResult::Ok);
     CHECK(totals.wateredMl()==10000 && totals[pumpomat::Stat::Saved].ml==140000);
-    CHECK(totals.savedPermille()==933 && !r.output(Output::Pump));
+    CHECK(totals.savedPermille()==1000 && !r.output(Output::Pump));
 
     auto tap=[&](Input key) {
       r.setInput(key,false); r.advance(25000);
@@ -344,7 +406,7 @@ int main(int argc, char** argv) {
     CHECK(idlePump==lcd.pixels.copy(69,44,17,15));
     r.setInput(Input::HighOk,false);
     r.advance(800000);
-    CHECK(r.network().tankPercent==100 && r.network().rainCreditMl>20000);
+    CHECK(r.network().tankPercent==100 && !r.network().rainCreditMl);
     checkFloats(true,true);
     for (int x : {15,63}) {
       CHECK(lcd.pixels.pixelColor(x,33)==QColor(Qt::black));
@@ -447,9 +509,11 @@ int main(int argc, char** argv) {
     CHECK(lcd.pixels.pixelColor(77,60)==QColor(Qt::black));
     CHECK(lcd.pixels.pixelColor(77,63)==QColor(Qt::white));
     CHECK(lcd.pixels.pixelColor(77,70)!=QColor(Qt::black));
-    // Both letters of "mm" must fit beside the tank on the same row.
-    CHECK(lcd.pixels.copy(147,64,6,8)==lcd.pixels.copy(153,64,6,8));
-    CHECK(lcd.pixels.copy(153,64,6,8)!=lcd.pixels.copy(153,73,6,8));
+    // "10.0 mm" starts in the same column as the flow readings.
+    CHECK(lcd.pixels.copy(124,64,6,8)==lcd.pixels.copy(130,64,6,8));
+    CHECK(lcd.pixels.copy(130,64,6,8)!=lcd.pixels.copy(130,73,6,8));
+    for (int y=64;y<72;++y)
+      for (int x=136;x<160;++x) CHECK(lcd.pixels.pixelColor(x,y)==QColor(Qt::black));
   }
 
   {
@@ -713,9 +777,11 @@ int main(int argc, char** argv) {
     stored.word=custom.encode();
     stored.screen.brightness=75;
     stored.runLimit=1500;
+    stored.rain.policy.minimum10=0;
     stored.weekly.enabled=1;
     stored.last.day=20094;
     stored.stats.sequence=12;
+    stored.debtUl=50000000;
     pumpomat::StatsDelta past;
     past.set(pumpomat::Stat::Manual,25000);
     CHECK(pumpomat::StatsHistory(r.statsStorage()).record(20094,past,{})==pumpomat::StatsResult::Ok);
@@ -725,7 +791,7 @@ int main(int argc, char** argv) {
     stored.protection.offLitres=7;
     stored.manualLitres=42;
     stored.rain.creditNm=1000000;
-    stored.rain.policy.decay10=0;
+    stored.rain.policy.retentionPermille=1000;
     unsigned attempts=0;
     r.configureMeters(stored,[&](const MeterRecord& data){
       if (++attempts==1) return false;
@@ -773,7 +839,7 @@ int main(int argc, char** argv) {
     r.advance(4200000);
     CHECK(!r.network().weeklyEnabled && r.network().inletEnabled && !r.network().rainCreditMl);
     CHECK(r.network().runLimit==1000 && r.backlight().highTicks==2048);
-    CHECK(stored.stats.sequence==12 && r.savedStats().weeks==beforeReset);
+    CHECK(!stored.debtUl && stored.stats.sequence==12 && r.savedStats().weeks==beforeReset);
   }
   QTemporaryDir settings;
   CHECK(settings.isValid());
@@ -847,7 +913,7 @@ int main(int argc, char** argv) {
   CHECK(get("key2")->text().startsWith("Stats."));
   pressKey("key2");
   CHECK(!sim.network().testing && get("key0")->text().startsWith("Home"));
-  CHECK(w.frame().save("stats-week.png"));
+  CHECK(w.frame().save("stats-day.png"));
   pressKey("key0");
   auto logLed=w.findChild<QCheckBox*>("logLed");
   CHECK(logLed && !logLed->isChecked());
@@ -1265,7 +1331,7 @@ int main(int argc, char** argv) {
       CHECK(button("key1")->text().startsWith("Clear"));
       CHECK(controller.frame().save("clear-rain.png"));
       tap("key0");
-      CHECK(controller.runtime().network().rainCreditMl>0);
+      CHECK(!controller.runtime().network().rainCreditMl);
     }
     tap("key1"); // Calibration follows Clear rain meter.
     tap("key2");
@@ -1311,12 +1377,12 @@ int main(int argc, char** argv) {
         if (!i) tap("key1");
       }
       CHECK(controller.frame().save("timing-settings.png"));
-      scroll(pumpomat::SetupRow::MaxDrain,pumpomat::SetupRow::Efficiency);
-      CHECK(controller.runtime().network().rainCreditMl>=14997 && controller.runtime().network().rainCreditMl<=15000);
-      for (int i=0;i<5;++i) {
+      scroll(pumpomat::SetupRow::MaxDrain,pumpomat::SetupRow::Retention);
+      CHECK(!controller.runtime().network().rainCreditMl);
+      for (const char* increment : {"+1%","+1 day","+0.1","+1 m2","+1 m2","+0.2"}) {
         tap("key2");
-        CHECK(button("key2")->text().startsWith(i>=3 ? "+1 m2" : i==0 ? "+1%" : "+0.1"));
-        tap("key2"); // Increment each area, efficiency, decay and cap.
+        CHECK(button("key2")->text().startsWith(increment));
+        tap("key2");
         tap("key1");
         tap("key1");
       }
@@ -1340,9 +1406,10 @@ int main(int argc, char** argv) {
       CHECK(ini.value("protection/offLitres").toUInt()==6);
       CHECK(ini.value("rain/collectArea10").toUInt()==310);
       CHECK(ini.value("rain/waterArea10").toUInt()==1410);
-      CHECK(ini.value("rain/efficiency").toUInt()==101);
-      CHECK(ini.value("rain/decay10").toUInt()==6);
-      CHECK(ini.value("rain/cap10").toUInt()==101);
+      CHECK(ini.value("rain/retentionPermille").toUInt()==860);
+      CHECK(ini.value("rain/memoryDays").toUInt()==8);
+      CHECK(ini.value("rain/minimum10").toUInt()==22);
+      CHECK(ini.value("rain/cap10").toUInt()==301);
       CHECK(ini.value("tank/fillMsPerL").toUInt()==1+(ini.value("tank/fillMs").toUInt()*1000+ml/2)/ml);
       CHECK(ini.value("tank/drainMsPerL").toUInt()+1==(ini.value("tank/drainMs").toUInt()*1000+ml/2)/ml);
       tap("key1"); // Setup
@@ -1383,7 +1450,7 @@ int main(int argc, char** argv) {
   CHECK(timed.runtime().savedMeters().manualLitres==11);
   CHECK(!timed.runtime().network().outletEnabled && timed.runtime().network().inletEnabled);
   const auto savedDepth=persisted.value("rain/creditNm").toULongLong();
-  CHECK(savedDepth>=107100 && savedDepth<=107143);
+  CHECK(!savedDepth);
   CHECK(timed.runtime().network().rainCreditMl==(savedDepth*141)/1000);
   CHECK(timed.runtime().network().drainMsPerL==persisted.value("tank/drainMsPerL").toUInt());
   CHECK(persisted.value("tank/timeoutFactor").toUInt()==155);

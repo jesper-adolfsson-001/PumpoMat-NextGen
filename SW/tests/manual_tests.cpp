@@ -57,6 +57,22 @@ void physicalDose(int litres, int calibration) {
   CHECK(r.network().inlet==0 && r.network().outlet>=uint64_t(litres)*calibration);
 }
 
+void manualCreditIndependent() {
+  Runtime r;
+  MeterRecord record;
+  record.rain.creditNm=2000000;
+  record.rain.policy.retentionPermille=1000;
+  r.configureMeters(record);
+  r.advance(4100000);
+  CHECK(r.network().rainCreditMl==280000);
+  start(r);
+  r.pulse(Meter::Outlet,4500);
+  r.advance(10000);
+  result(r,"Target reached");
+  CHECK(r.network().delivered==10000 && r.network().rainCreditMl==280000);
+  CHECK(r.savedMeters().rain.creditNm==2000000 && !r.savedMeters().last.day);
+}
+
 void rememberedDose() {
   Runtime r;
   pumpomat::MeterRecord saved;
@@ -458,6 +474,7 @@ int main() {
   physicalDose(1,450);
   physicalDose(10,450);
   physicalDose(80,620);
+  manualCreditIndependent();
   rememberedDose();
   localJob();
   refillDose(31,10,false,false);

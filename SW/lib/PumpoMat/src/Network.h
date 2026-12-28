@@ -1,5 +1,6 @@
 #pragma once
 #include <stdint.h>
+#include "Weekly.h"
 
 namespace pumpomat {
 enum class Command { None, Water, TimedWater, EnterTest, Stop, Rearm, PumpOn, PumpOff, ValveOn, ValveOff };
@@ -16,6 +17,8 @@ struct Network {
   unsigned drainMsPerL=0,runLimit=0;
   int tankPercent=-1;
   unsigned rainCreditMl=0;
+  DosePreview forecast;
+  static constexpr unsigned statusBytes=1536;
   uint64_t inletMl=0,outletMl=0;
   bool inletEnabled=true,outletEnabled=true;
   bool fillVolumeTrip=false,drainVolumeTrip=false;

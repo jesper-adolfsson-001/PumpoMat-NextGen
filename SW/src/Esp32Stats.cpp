@@ -8,11 +8,13 @@
 
 namespace {
 #ifdef PM_STATS_FLASH_CHECK
-constexpr const char* filename="/stats/bench-week-%u.bin";
+constexpr const char* filename="/stats/bench3-week-%u.bin";
+constexpr const char* previous="/stats/bench-week-%u.bin";
 constexpr const char* temp="/stats/bench-week.tmp";
 #else
-constexpr const char* filename="/stats/pm-week-%u.bin";
-constexpr const char* temp="/stats/pm-week.tmp";
+constexpr const char* filename="/stats/pm3-week-%u.bin";
+constexpr const char* previous="/stats/pm2-week-%u.bin";
+constexpr const char* temp="/stats/pm2-week.tmp";
 #endif
 // The default esp32dev table calls the data partition "spiffs". Never
 // reformat an existing filesystem (including an old SPIFFS volume) on error.
@@ -49,18 +51,26 @@ class FlashStats final : public pumpomat::StatsStorage {
   bool clearHistory() override {
     if (!mount(false)) return blank;
     char path[32];
-    for (unsigned slot=0;slot<slotCount;++slot) {
-      snprintf(path,sizeof(path),filename,slot);
+    for (unsigned slot=0;slot<slotCount+previousSlots;++slot) {
+      snprintf(path,sizeof(path),slot<slotCount ? filename : previous,slot<slotCount ? slot : slot-slotCount);
       if (unlink(path)!=0 && errno!=ENOENT) return false;
     }
     return unlink(temp)==0 || errno==ENOENT;
   }
 
   bool readWeek(unsigned slot,uint8_t* bytes,unsigned& size) override {
+    return readSlot(filename,slot,bytes,size);
+  }
+
+  bool readPrevious(unsigned slot,uint8_t* bytes,unsigned& size) override {
+    return readSlot(previous,slot,bytes,size);
+  }
+
+  bool readSlot(const char* pattern,unsigned slot,uint8_t* bytes,unsigned& size) {
     size=0;
     if (!mount(false)) return blank;
     char path[32];
-    snprintf(path,sizeof(path),filename,slot);
+    snprintf(path,sizeof(path),pattern,slot);
     const int fd=open(path,O_RDONLY);
     if (fd<0) return errno==ENOENT;
     const auto length=lseek(fd,0,SEEK_END);

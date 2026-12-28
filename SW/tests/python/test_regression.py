@@ -83,7 +83,7 @@ def test_weekly_rain_adjusted_refill(sil: Session, metered, mode, outcome):
     due = datetime(2025, 1, 6, 5, tzinfo=timezone.utc)
     plan = weekly(days=["Mon", "Wed", "Fri"], start=time(5), litres=60)
     start(sil, initial_l=31, clock=due - timedelta(seconds=10), zone="UTC", rain_mm=0.05,
-          settings={**plan, "rain_decay10": 0, "usable_ml": 240000, "inlet": metered,
+          settings={**plan, "minimum10": 0, "rain_retention_permille": 1000, "usable_ml": 240000, "inlet": metered,
                     "outlet": metered, "approve_timed_weekly": not metered})
     running = sil.advance_to(due + timedelta(seconds=1))
     assert running.firmware.weeklyJob and bool(running.firmware.jobTimed) == (not metered)
@@ -110,18 +110,18 @@ def test_weekly_rain_adjusted_refill(sil: Session, metered, mode, outcome):
 #   Pump out 4 L, then collect rain twice as fast as the pump can drain.
 #   Keep the high float wet for several seconds, then stop the rain.
 # Expected result
-#   One full event adds about 18.7 L of credit. Overflow raises W02 while pumping.
-#   When the level falls the pump stops, the warning clears and credit stays unchanged.
+#   Overflow raises W02 while pumping. Credit stays zero until pump-out ends.
+#   The warning clears and the actual discharge earns one combined rain credit.
 def test_heavy_rain_recovery(sil: Session):
-    start(sil, initial_l=12, physics=SMALL_TANK,
-          settings={"usable_ml": 10000, "rain_pump_l": 2, "rain_decay10": 0})
+    start(sil, initial_l=12, physics=SMALL_TANK, clock=datetime(2025, 1, 6, tzinfo=timezone.utc),
+          settings={"usable_ml": 10000, "rain_pump_l": 2, "rain_retention_permille": 1000})
     sil.advance(1)
     sil.water(4)
     assert sil.advance(22).firmware.tankPercent == 60
     sil.rain(lpm=120)
     wet = sil.advance(3)
     assert wet.firmware.draining and not wet.hardware.valve.command
-    sil.check("firmware.rainCreditMl", 4000 * 140 / 30, tolerance=50)
+    sil.check("firmware.rainCreditMl", 0)
     full = sil.advance(5)
     assert full.water.overflowL > 0 and full.hardware.pump.engaged
     assert "W02" in full.firmware.activeAlerts
@@ -129,14 +129,16 @@ def test_heavy_rain_recovery(sil: Session):
     end = sil.advance(8)
     assert_idle(end)
     assert not end.firmware.activeAlerts and end.water.highClosed
-    assert end.firmware.rainCreditMl == full.firmware.rainCreditMl == wet.firmware.rainCreditMl
+    assert full.firmware.rainCreditMl == wet.firmware.rainCreditMl == 0
+    pumped_ml = (end.water.pumpedL - 4) * 1000
+    sil.check("firmware.rainCreditMl", pumped_ml * (1 + 140 / 30), tolerance=100)
 
 
 def begin_calibration(sil, **settings):
     start(sil, initial_l=5, settings={"usable_ml": 200000, **settings},
           physics={"inlet_lpm": 180, "pump_lpm": 240, "outlet_ppl": 90})
     before = sil.nvm().settings
-    for _ in range(4):  # Setup, then three rows down to calibration.
+    for _ in range(5):  # Setup, then four rows down to calibration.
         sil.press("middle")
     sil.press("right")
     assert sil.screenshot().labels[2] == "Start"

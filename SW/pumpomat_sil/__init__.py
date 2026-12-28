@@ -150,7 +150,7 @@ class Session:
         """Read committed records, optionally retaining a copy until session close."""
         args = {} if save_as is None else {"nvm": save_as}
         _, data = self._request("nvm", **args)
-        return Nvm(data["settings"], data["rain_mm"], data["rain_utc"],
+        return Nvm(data["settings"], data["rain_mm"], data["rain_utc"], data["debt_ul"],
                    Occurrence(**data["last"]), tuple(data["alert_ids"]))
 
     def stats(self, period: Literal["day", "week", "month", "year"] = "day", *,
@@ -309,6 +309,7 @@ class Session:
         usb: bool | None = None,
         field_connected: bool | None = None,
         logic_enabled: bool | None = None,
+        settings_write_failure: bool | None = None,
         frozen: bool | None = None,
         left: bool | None = None,
         middle: bool | None = None,
@@ -335,6 +336,7 @@ class Session:
             "usb": usb,
             "field_connected": field_connected,
             "logic_enabled": logic_enabled,
+            "settings_write_failure": settings_write_failure,
             "frozen": frozen,
             "left": left,
             "middle": middle,

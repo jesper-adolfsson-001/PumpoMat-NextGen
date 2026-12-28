@@ -7,13 +7,13 @@
 #include <array>
 
 namespace pumpomat {
-enum class Page { Home, Test, Meters, Volume, Alerts, Calibration, Dose, Review, Job, Wizard, RainEdit, ClearRain, Weekly, Days, WeekValue, ConfirmTimed, FactoryReset, Stats, TestHome, Wifi, ClearStats, StatsCleared };
+enum class Page { Home, Test, Meters, Volume, Alerts, Calibration, Dose, Review, Job, Wizard, RainEdit, ClearRain, Weekly, Days, WeekValue, ConfirmTimed, FactoryReset, Stats, TestHome, Wifi, ClearStats, StatsCleared, NextWatering };
 namespace SetupRow {
 enum : unsigned {
-  Alerts, Weekly, ClearRain, Wizard, Wifi, Test,
+  Alerts, Weekly, NextWatering, ClearRain, Wizard, Wifi, Test,
   Brightness, Timeout,
-  Efficiency, Decay, Cap,
-  CollectArea, WaterArea,
+  Retention, Memory, Cap,
+  CollectArea, WaterArea, Minimum,
   Usable, Limit, Delay, Rain, RainLimit,
   Inlet, Outlet, InletPpl, OutletPpl, Fill, Drain,
   Factor, MaxFill, MaxDrain,
@@ -22,7 +22,7 @@ enum : unsigned {
 };
 inline bool timing(unsigned row) { return row==Fill || row==Drain; }
 inline bool groupStart(unsigned row) {
-  return row==Brightness || row==Efficiency || row==CollectArea || row==Usable ||
+  return row==Brightness || row==Retention || row==CollectArea || row==Usable ||
          row==Inlet || row==Factor || row==OffFlow || row==Save;
 }
 }
@@ -53,7 +53,7 @@ class Dashboard {
  private:
   Display& d;
   // Compare small display fields, without padding bytes or redraws for every pulse.
-  using View = std::array<int,63>;
+  using View = std::array<int,64>;
   View previous{};
   uint32_t lastRefresh=0,lastHome=0;
   bool initialized=false;
@@ -66,6 +66,7 @@ class Dashboard {
   void wifiRing(int y);
   void wifiPanel(const Navigation&,unsigned pressed);
   void statsPanel(const StatsView&,unsigned pressed,bool clockValid);
+  void nextWatering(const Controls&,const Schedule&,bool draft,unsigned pressed);
   void weeklyPanel(const Navigation&,unsigned pressed);
   void delivery(const Watering&,const MeterSettings&);
   void wizard(const Navigation&,const Controls&,unsigned pressed);

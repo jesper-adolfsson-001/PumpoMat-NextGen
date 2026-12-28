@@ -24,6 +24,7 @@ class Hardware:
     inletCounter: int
     outletCounter: int
     fieldConnected: bool
+    settingsWriteFailure: bool
     logicOk: bool
     logicEnabled: bool
     frozen: bool
@@ -113,6 +114,14 @@ class Firmware:
     drainMsPerL: int
     tankPercent: int
     rainCreditMl: int
+    nextDay: int
+    nextMinute: int
+    nextOutcome: str
+    nextNominalLitres: int
+    nextDebtMl: int
+    nextRainMl: int
+    nextLitres: int
+    nextCarryMl: int
     inletPulses: int
     outletPulses: int
     inletMl: int

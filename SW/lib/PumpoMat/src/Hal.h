@@ -1,5 +1,6 @@
 #pragma once
 #include <stdint.h>
+#include "DatedRainCredit.h"
 
 namespace pumpomat {
 struct AlertSnapshot;
@@ -50,16 +51,25 @@ struct FlowTiming {
 // Areas in tenths of a square metre, depth settings in tenths of a mm.
 // One mm over one square metre is one litre.
 struct RainPolicy {
-  unsigned collectArea10=300, waterArea10=1400, efficiency=100;
-  unsigned decay10=5, cap10=100;
-  static constexpr unsigned maxArea10=10000, maxDepth10=9999, maxEfficiency=200;
+  unsigned collectArea10=300, waterArea10=1400;
+  unsigned retentionPermille=850, memoryDays=7, cap10=300, minimum10=20;
+  static constexpr unsigned maxArea10=10000, maxDepth10=9999;
+  RainCreditSettings creditSettings() const {
+    RainCreditSettings settings;
+    settings.memoryDays=memoryDays;
+    settings.retentionPermille=retentionPermille;
+    settings.cap10=cap10;
+    return settings;
+  }
   bool valid() const {
     return collectArea10 && collectArea10<=maxArea10 && waterArea10 && waterArea10<=maxArea10 &&
-           efficiency<=maxEfficiency && decay10<=maxDepth10 && cap10<=maxDepth10;
+           retentionPermille<=1000 && memoryDays && memoryDays<=14 &&
+           minimum10<=40 && !(minimum10%2) && cap10<=maxDepth10;
   }
   bool operator!=(const RainPolicy& other) const {
     return collectArea10!=other.collectArea10 || waterArea10!=other.waterArea10 ||
-           efficiency!=other.efficiency || decay10!=other.decay10 || cap10!=other.cap10;
+           retentionPermille!=other.retentionPermille || memoryDays!=other.memoryDays ||
+           minimum10!=other.minimum10 || cap10!=other.cap10;
   }
   uint64_t volumeUl(uint64_t depthNm) const { return (depthNm*waterArea10+5)/10; }
   uint64_t depthNm(uint64_t volumeUl) const { return (volumeUl*10+waterArea10/2)/waterArea10; }
@@ -69,13 +79,6 @@ struct RainRecord {
   uint64_t creditNm=0; // one million nanometres per mm
   int64_t utc=0;
   RainPolicy policy;
-  uint32_t reserved=0;
-  static RainRecord fromLitres(uint64_t legacyUl,int64_t timestamp) {
-    RainRecord result;
-    result.creditNm=result.policy.depthNm(legacyUl);
-    result.utc=timestamp;
-    return result;
-  }
 };
 
 // One local start per selected day. Depth targets use tenths of a millimetre.
@@ -91,7 +94,7 @@ struct Weekly {
 };
 
 struct Occurrence {
-  enum Outcome : unsigned { None, Claimed, Done, Rain, Missed, Interrupted, Failed, Estimated };
+  enum Outcome : unsigned { None, Claimed, Done, Rain, Missed, Interrupted, Failed, Estimated, Deferred };
   unsigned day=0,minute=0,nominal=0,deducted=0,deliveredMl=0,outcome=None;
   unsigned area10=0; // Keep the historical depth when the lawn area changes.
 };
@@ -130,6 +133,13 @@ struct StatsClaim {
   uint32_t sequence=0, finishedDay=0, timed=0;
 };
 
+// Durable split for replay of a scheduled job after an interrupted file write.
+// Normal jobs span at most one midnight. Keep the first date separate.
+struct DeliveryRecord {
+  uint32_t firstDay=0, firstMl=0, firstTapMl=0, tapMl=0;
+  uint32_t debtUm=0, flags=0, tapTimed=0;
+};
+
 struct MeterRecord {
   uint64_t word=0;
   TankCalibration tank;
@@ -147,8 +157,24 @@ struct MeterRecord {
   StatsClaim stats;
   static constexpr unsigned defaultDose=10;
   unsigned manualLitres=defaultDose;
+  uint32_t savedMl=0;
+  uint64_t debtUl=0;
+  uint32_t creditDay=0, credits[DatedRainCredit::maxDays]={};
+
+  DeliveryRecord delivery;
+
+  void restartWatering() {
+    const auto old=rain.policy;
+    rain=RainRecord{};
+    if (old.collectArea10 && old.collectArea10<=RainPolicy::maxArea10) rain.policy.collectArea10=old.collectArea10;
+    if (old.waterArea10 && old.waterArea10<=RainPolicy::maxArea10) rain.policy.waterArea10=old.waterArea10;
+    stats={};
+    savedMl=0;
+    debtUl=creditDay=0;
+    for (auto& nm:credits) nm=0;
+  }
 };
-static_assert(sizeof(MeterRecord)==184,"Unexpected meter storage layout");
+static_assert(sizeof(MeterRecord)==280,"Unexpected meter storage layout");
 
 struct MeterSettings {
   ProtectionSettings protection;

@@ -405,4 +405,32 @@ int main(int argc, char** argv) {
   status=QJsonDocument::fromJson(request("/api/status",200)).object();
   CHECK(status["jobTimed"].toInt()==1 && status["deliveredMl"].toInt()==1000);
   CHECK(status["outletMl"].toInt()==1000 && !sim.output(sil::Output::Pump));
+  CHECK(status["nextOutcome"]=="off");
+
+  // Sunday credit must age once for Monday, regardless of HTTP polling.
+  constexpr int64_t due=1736136000; // Monday 05:00 Stockholm
+  sil::MeterRecord saved;
+  saved.weekly.enabled=1;
+  saved.rain.creditNm=2000000;
+  saved.creditDay=20093; // Sunday
+  saved.credits[0]=2000000;
+  saved.debtUl=140000000;
+  unsigned writes=0;
+  sim.configureMeters(saved,[&](const sil::MeterRecord& next){saved=next; ++writes; return true;});
+  sim.resetMcu();
+  host.setClock(due-6*3600,true);
+  sim.advance(4300000);
+  for (int i=0;i<3;++i) {
+    const auto preview=QJsonDocument::fromJson(request("/api/status",200)).object();
+    CHECK(preview["nextDay"].toInt()==20094 && preview["nextMinute"].toInt()==300);
+    CHECK(preview["nextNominalLitres"].toInt()==700 && preview["nextDebtMl"].toInt()==140000);
+    CHECK(preview["nextRainMl"].toInt()==238000 && preview["nextOutcome"]=="deliver");
+    CHECK(preview["nextLitres"].toInt()==602 && preview["nextCarryMl"].toInt()==0);
+    CHECK(preview["rainCreditMl"].toInt()==280000);
+  }
+  CHECK(!writes && saved.debtUl==140000000 && saved.rain.creditNm==2000000);
+  host.setClock(due,true);
+  sim.advance(50000);
+  CHECK(writes==1 && saved.last.deducted==238 && !saved.debtUl && !saved.rain.creditNm);
+  CHECK(sim.network().weeklyJob && sim.network().requested==602);
 }

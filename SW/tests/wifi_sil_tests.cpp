@@ -29,6 +29,7 @@ int main(int argc,char** argv) {
   Recorder recorder;
   Runtime sim;
   MeterRecord record;
+  record.rain.policy.minimum10=0;
   record.weekly.enabled=1;
   record.weekly.depth=0;
   record.weekly.target=30; // Monday, Wednesday and Friday, 10 L each.
@@ -160,6 +161,18 @@ int main(int argc,char** argv) {
   CHECK(!sim.output(Output::Pump) && !sim.output(Output::Valve) && !net.manualBusy);
   CHECK(sim.savedMeters().last.outcome==pumpomat::Occurrence::Done);
   CHECK(sim.savedMeters().last.deliveredMl==10000);
+  // Local accounting must finish while disconnected and survive reconnection.
+  auto checkMonday=[&] {
+    pumpomat::StatsTotals totals;
+    pumpomat::StatsHistory history(sim.statsStorage());
+    const auto day=unsigned(monday/86400);
+    CHECK(history.period(day,day,pumpomat::StatsPeriod::Day,totals)==pumpomat::StatsResult::Ok);
+    CHECK(totals[pumpomat::Stat::Demand].ml==10000 && totals[pumpomat::Stat::Scheduled].ml==10000);
+    CHECK(!totals[pumpomat::Stat::Saved].ml && !totals[pumpomat::Stat::Manual].ml);
+    CHECK(!sim.savedMeters().debtUl && (totals.flags&pumpomat::Completed));
+  };
+  checkMonday();
+  const auto writes=sim.savedStats().writes;
   click("routerPower");
   toggle("Internet",true);
   CHECK(QTest::qWaitFor([&]{return ui.online();},4000));
@@ -167,6 +180,8 @@ int main(int argc,char** argv) {
   request("/api/status",200);
   sim.advance(16000000);
   CHECK(!net.manualBusy && sim.nextWateringUtc()==monday+2*86400);
+  checkMonday();
+  CHECK(sim.savedStats().writes==writes);
 
   // The flow interlock must still shut down a manually started pump offline.
   request("/api/water/10",202,true);

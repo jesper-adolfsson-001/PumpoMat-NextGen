@@ -5,6 +5,7 @@
 namespace pumpomat {
 namespace {
 constexpr uint16_t white=0xffff,muted=0xa617,blue=0x251f,green=0x4f48;
+constexpr uint16_t violet=0xcaff,cyan=0x07bf;
 constexpr uint16_t grid=0x2145,highlight=0x1149,amber=0xfd60;
 
 // Both mL and micrometres are stored in thousandths of the display unit.
@@ -19,148 +20,151 @@ void quantity(char* value,size_t size,uint64_t amount,bool estimated,bool depth)
 }
 
 void Dashboard::statsPanel(const StatsView& view,unsigned pressed,bool clockValid) {
-  const bool year=view.screen==StatsView::Year,pump=view.screen==StatsView::PumpOut;
-  const bool rain=view.screen==StatsView::Rain || pump;
-  const uint16_t rainColor=pump ? amber : 0x07bf;
-  if (view.mode==StatsView::Options) {
-    const char* labels[]={"Browse history","Period","Units","Compare","Jump to latest"};
-    const char* values[]={"",view.monthly ? "Monthly" : "Weekly",view.depth ? "mm" : "Litres",
-      view.compare==StatsView::Both ? "Both" : view.compare==StatsView::Previous ? "Previous" : "Current",""};
-    for (unsigned i=0;i<StatsView::OptionCount;++i) {
-      const auto y=21+15*i;
+  using V=StatsView;
+  const bool year=view.screen==V::Year,water=view.screen==V::Water;
+  const bool daily=view.period==StatsPeriod::Day,monthly=view.period==StatsPeriod::Month;
+  const char* period=daily ? "Daily" : monthly ? "Monthly" : "Weekly";
+  if (view.mode==V::Options) {
+    const char* labels[]={"Browse history","Period","Jump to latest","Year to date","Water units"};
+    const char* values[]={"",period,"","",view.depth ? "mm" : "Litres"};
+    for (unsigned i=0;i<(water ? V::OptionCount : V::Units);++i) {
+      const int y=21+15*i;
       const uint16_t bg=i==view.option ? highlight : 0;
       d.fillRect(2,y,156,14,bg);
       text(6,y+3,labels[i],white,bg);
-      text(154-6*int(strlen(values[i])),y+3,values[i],0x07bf,bg);
+      text(154-6*int(strlen(values[i])),y+3,values[i],cyan,bg);
     }
-    text(5,100,view.monthly ? "Same month last year" : "52 weeks earlier",muted);
-    keys("Done","Next",view.option==StatsView::Scroll ? "Browse" :
-         view.option==StatsView::Latest ? "Go" : "Change",pressed);
+    text(5,100,daily ? "Last 7 days" : monthly ? "Last 12 months" : "Last 52 weeks",muted);
+    keys("Done","Next",view.option==V::Scroll ? "Browse" :
+         view.option==V::Latest || view.option==V::Summary ? "Go" : "Change",pressed);
     return;
   }
-  if (view.mode==StatsView::Browse)
+  if (view.mode==V::Browse)
     keys(view.canMove(true) ? "Older" : "","Done",view.canMove(false) ? "Newer" : "",pressed);
-  else keys("Home",year ? "Chart" : "Options",
-            year ? "Rain" : pump ? "Water" : rain ? "Pump-out" : "YTD",pressed);
+  else {
+    const char* next[]={"Pump-out","Rain","Water","YTD","Tap fill"};
+    keys("Home",year ? "Chart" : "Options",next[view.screen],pressed);
+  }
   if (!clockValid || view.result!=StatsResult::Ok) {
     text(6,54,clockValid ? "History unavailable" : "Clock unavailable",amber);
     return;
   }
   char line[32];
-  auto row=[&](int y,const char* label,uint64_t amount,bool estimated,uint16_t color,bool depth) {
+  auto row=[&](int y,const char* label,const StatsAmount& amount,uint16_t color,bool depth) {
     d.fillRect(5,y+1,6,6,color);
-    quantity(line,sizeof(line),amount,estimated,depth);
-    // Tighten the unit spacing for unusually large totals.
+    quantity(line,sizeof(line),depth ? amount.um : amount.ml,amount.estimated,depth);
     if (strlen(label)+strlen(line)>23) strcpy(strchr(line,' '),depth ? "mm" : "L");
-    if (strlen(label)+strlen(line)>23) label=!strcmp(label,"Estimated") ? "Est." : "Water";
+    if (strlen(label)+strlen(line)>23) label="Total";
     text(15,y,label,white);
     text(155-int(strlen(line))*6,y,line,color);
   };
-  const auto& t=view.detail;
-  const auto& chosen=view.earlier() ? view.prior[view.selected] : view.bars[view.selected];
   if (year) {
-    row(25,"Watered",view.depth ? t[Stat::Manual].um+t[Stat::Scheduled].um : t.wateredMl(),
-        t[Stat::Manual].estimated || t[Stat::Scheduled].estimated,blue,view.depth);
-    row(41,"Saved",view.depth ? t[Stat::Saved].um : t[Stat::Saved].ml,false,green,view.depth);
+    const auto& t=view.detail;
+    row(21,"Tap fill",t[Stat::TapFill],blue,false);
+    row(32,"Pump-out",t[Stat::PumpOut],amber,false);
+    row(43,"Est. rain",t[Stat::Collected],cyan,true);
+    d.drawFastHLine(5,53,150,grid);
+    row(56,"Scheduled",t[Stat::Scheduled],blue,view.depth);
+    row(67,"Manual",t[Stat::Manual],violet,view.depth);
+    row(78,"Saved",t[Stat::Saved],green,view.depth);
     const int share=t.savedPermille();
-    d.fillRect(5,59,150,10,grid);
+    d.fillRect(5,90,150,6,grid);
     if (share>=0) {
       int width=(150*share+500)/1000;
       if (t[Stat::Saved].ml && !width) width=1;
-      if (t.wateredMl() && width==150) width=149;
-      if (width<150) d.fillRect(5,59,150-width,10,blue);
-      if (width) d.fillRect(155-width,59,width,10,green);
+      if (t[Stat::Scheduled].ml && width==150) width=149;
+      if (width<150) d.fillRect(5,90,150-width,6,blue);
+      if (width) d.fillRect(155-width,90,width,6,green);
       snprintf(line,sizeof(line),"%d.%d%% saved",share/10,share%10);
     } else strcpy(line,"Saved share  -");
-    text(80-3*int(strlen(line)),80,line,share<0 ? muted : green);
-    text(5,99,t.activeDays ? "1 Jan through today" : "No recorded activity",muted);
+    text(5,101,line,share<0 ? muted : green);
+    if (t.flags&MissingCoverage) text(112,101,"Gaps",amber);
+    else if (!t.activeDays) text(112,101,"No data",muted);
     return;
   }
   static const char* months[]={"---","Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"};
-  const bool both=view.compare==StatsView::Both;
-  const char* side=view.earlier() ? "Prior" : both ? "Main" : "";
-  char period[8];
-  if (view.monthly) strcpy(period,months[chosen.month]);
-  else snprintf(period,sizeof(period),"W%02u",unsigned(chosen.week));
-  if (chosen.outside) text(5,21,"Prior outside history",amber);
-  else {
-    snprintf(line,sizeof(line),"%s %u  %s%s",period,unsigned(chosen.year),side,chosen.partial ? " Partial" : "");
-    text(5,21,line,white);
-  }
-  if (rain && chosen.available) {
-    const auto& value=pump ? chosen.pumped : chosen.collected;
-    const bool estimated=pump ? chosen.pumpEstimated : value.ml!=0;
-    row(view.depth ? 44 : 33,estimated ? "Estimated" : value.ml ? "Metered" : "Volume",value.ml,estimated,rainColor,false);
-    row(view.depth ? 33 : 44,"Depth",value.um,estimated,rainColor,true);
-  } else if (chosen.available) {
-    row(33,"Watered",view.depth ? chosen.deliveredUm : chosen.delivered,chosen.estimated,blue,view.depth);
-    row(44,"Saved",view.depth ? chosen.savedUm : chosen.saved,false,green,view.depth);
-  } else text(5,38,chosen.outside ? "Beyond 104 weeks" : "No recorded activity",muted);
-
-  auto rainAmount=[&](const StatsView::RainValue& value) { return view.depth ? value.um : value.ml; };
-  uint64_t peak=1;
+  static const char* days[]={"Mon","Tue","Wed","Thu","Fri","Sat","Sun"};
+  const auto& chosen=view.bars[view.selected];
+  if (daily) snprintf(line,sizeof(line),"%s %u %s %u",days[chosen.weekday],unsigned(chosen.day),
+                      months[chosen.month],unsigned(chosen.year));
+  else if (monthly) snprintf(line,sizeof(line),"%s %u",months[chosen.month],unsigned(chosen.year));
+  else snprintf(line,sizeof(line),"Week %02u  %u",unsigned(chosen.week),unsigned(chosen.year));
+  text(5,21,chosen.outside ? "Outside history" : line,white);
+  const auto& t=chosen.totals;
+  const char* badge=(t.flags&MissingCoverage) ? "Gaps" : chosen.partial ? "Partial" : water ? period : "";
+  text(155-6*int(strlen(badge)),21,badge,chosen.partial ? amber : muted);
+  uint64_t peak=0;
   for (unsigned i=0;i<view.columns();++i) {
-    for (unsigned j=0;j<2;++j) {
-      const auto& bar=j ? view.prior[i] : view.bars[i];
-      if (rain) {
-        if (rainAmount(bar.collected)>peak) peak=rainAmount(bar.collected);
-        if (rainAmount(bar.pumped)>peak) peak=rainAmount(bar.pumped);
-      } else if (bar.demand(view.depth)>peak) peak=bar.demand(view.depth);
+    const auto value=view.bars[i].value(view.screen,view.depth);
+    if (value>peak) peak=value;
+  }
+  const bool rain=view.screen==V::Rain,pump=view.screen==V::PumpOut;
+  const uint16_t color=rain ? cyan : pump ? amber : blue;
+  if (!chosen.available()) {
+    text(5,38,(t.flags&MissingCoverage) ? "Incomplete coverage" : "No recorded activity",muted);
+  } else if (water) {
+    row(32,"Scheduled",t[Stat::Scheduled],blue,view.depth);
+    row(42,"Manual",t[Stat::Manual],violet,view.depth);
+    row(52,"Saved",t[Stat::Saved],green,view.depth);
+  } else {
+    const auto& amount=t[rain ? Stat::Collected : pump ? Stat::PumpOut : Stat::TapFill];
+    row(34,amount.estimated ? "Estimated" : rain ? "Rain" : "Volume",amount,color,rain);
+  }
+  if (!water) {
+    text(5,47,period,muted);
+    if (peak) {
+      char value[24];
+      quantity(value,sizeof(value),peak,false,rain);
+      snprintf(line,sizeof(line),"Max %s",value);
+      text(155-6*int(strlen(line)),47,line,muted);
     }
   }
-  constexpr int base=97,height=39;
-  const int pitch=view.monthly ? 25 : 19;
-  const int width=both ? (pitch-5)/2 : pitch-7;
-  d.fillRoundRect(4+pitch*view.selected,55,pitch-1,57,3,highlight);
-  for (int y=base;y>=base-height;y-=13) d.drawFastHLine(4,y,151,grid);
-  auto drawBar=[&](const StatsView::Bar& bar,int x,bool outline) {
-    if (bar.outside) {
-      d.drawLine(x,base-6,x+4,base-2,amber);
-      d.drawLine(x,base-2,x+4,base-6,amber);
-      return;
-    }
-    if (bar.partial) d.drawFastHLine(x,55,width,amber);
-    const auto delivered=view.depth ? bar.deliveredUm : bar.delivered;
-    const auto saved=view.depth ? bar.savedUm : bar.saved;
-    const auto total=rain ? rainAmount(pump ? bar.pumped : bar.collected) : bar.demand(view.depth);
-    if (!total) {
-      if (!bar.available) d.drawFastHLine(x+width/2-2,base-3,4,muted);
-      return;
-    }
-    auto segment=[&](int y,int h,uint16_t color) {
-      if (!h) return;
-      if (!outline) d.fillRect(x,y,width,h,color);
+  const int base=97,height=water ? 32 : 39;
+  const int pitch=daily ? 22 : monthly ? 25 : 19,width=pitch-7;
+  const int start=(160-pitch*int(view.columns()))/2;
+  d.fillRoundRect(start+pitch*view.selected,base-height-2,pitch-1,height+17,3,highlight);
+  for (int i=0;i<=3;++i) d.drawFastHLine(start,base-height*i/3,160-2*start,grid);
+  for (unsigned i=0;i<view.columns();++i) {
+    const auto& bar=view.bars[i];
+    const int x=start+pitch*i+3;
+    if (bar.partial) d.drawFastHLine(x,base-height-2,width,amber);
+    const auto total=bar.value(view.screen,view.depth);
+    if (!bar.available()) d.drawFastHLine(x+width/2-2,base-3,4,muted);
+    else if (total) {
+      int h=int((total*height+peak/2)/peak);
+      if (!water) d.fillRect(x,base-(h ? h : 1),width,h ? h : 1,color);
       else {
-        d.drawFastHLine(x,y,width,color);
-        d.drawFastHLine(x,y+h-1,width,color);
-        d.drawFastVLine(x,y,h,color);
-        d.drawFastVLine(x+width-1,y,h,color);
+        // Keep every nonzero component visible even when a much larger
+        // week sets the scale. Round against the remaining pixel budget.
+        const Stat kinds[]={Stat::Scheduled,Stat::Manual,Stat::Saved};
+        const uint16_t colors[]={blue,violet,green};
+        int remaining=0;
+        for (auto k:kinds) if (view.depth ? bar.totals[k].um : bar.totals[k].ml) ++remaining;
+        if (h<remaining) h=remaining;
+        auto rest=total;
+        int y=base;
+        for (unsigned k=0;k<3;++k) {
+          const auto& a=bar.totals[kinds[k]];
+          const auto value=view.depth ? a.um : a.ml;
+          if (!value) continue;
+          --remaining;
+          int part=int((value*h+rest/2)/rest);
+          if (!part) part=1;
+          if (part>h-remaining) part=h-remaining;
+          y-=part;
+          d.fillRect(x,y,width,part,colors[k]);
+          h-=part;
+          rest-=value;
+        }
       }
-    };
-    int h=int((total*height+peak/2)/peak);
-    const int minimum=rain ? 1 : (delivered!=0)+(saved!=0);
-    if (h<minimum) h=minimum;
-    if (rain) segment(base-h,h,rainColor);
-    else {
-      int water=int((delivered*h+total/2)/total);
-      if (delivered && !water) water=1;
-      if (saved && water==h) --water;
-      segment(base-water,water,blue);
-      segment(base-h,h-water,green);
     }
-  };
-  for (unsigned i=0;i<view.columns();++i) {
-    const int x=4+pitch*i;
-    const int priorX=x+(both ? 1 : 3),currentX=x+(both ? pitch-2-width : 3);
-    if (view.compare!=StatsView::Current) drawBar(view.prior[i],priorX,true);
-    if (view.compare!=StatsView::Previous) drawBar(view.bars[i],currentX,false);
-    const auto& label=view.earlier() ? view.prior[i] : view.bars[i];
-    if (label.outside) strcpy(line,"--");
-    else if (view.monthly) strcpy(line,months[label.month]);
-    else snprintf(line,sizeof(line),"%02u",unsigned(label.week));
+    if (bar.outside) strcpy(line,"--");
+    else if (daily) snprintf(line,sizeof(line),"%02u",unsigned(bar.day));
+    else if (monthly) strcpy(line,months[bar.month]);
+    else snprintf(line,sizeof(line),"%02u",unsigned(bar.week));
     const bool selected=i==view.selected;
-    text(x+3,101,line,selected ? white : muted,selected ? highlight : 0);
-    if (selected) d.drawFastHLine(view.earlier() ? priorX : currentX,110,width,white);
+    text(x+(width-int(strlen(line))*6)/2,101,line,selected ? white : muted,selected ? highlight : 0);
+    if (selected) d.drawFastHLine(x,110,width,white);
   }
 }
 }

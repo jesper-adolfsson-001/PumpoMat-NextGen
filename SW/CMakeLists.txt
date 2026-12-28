@@ -19,6 +19,9 @@ add_library(pumpomat STATIC
   lib/PumpoMat/src/CalibrationRun.cpp
   lib/PumpoMat/src/Flow.cpp
   lib/PumpoMat/src/WaterBalance.cpp
+  lib/PumpoMat/src/PumpOutRain.cpp
+  lib/PumpoMat/src/DatedRainCredit.cpp
+  lib/PumpoMat/src/ScheduledDose.cpp
   lib/PumpoMat/src/Home.cpp
   lib/PumpoMat/src/Alerts.cpp
   lib/PumpoMat/src/Controls.cpp
@@ -51,8 +54,8 @@ add_test(NAME virtual_wifi COMMAND virtual_wifi_tests)
 
 add_executable(pumpomat_sil targets/sil/main.cpp)
 target_link_libraries(pumpomat_sil PRIVATE sil_runtime)
-add_test(NAME sil_cli COMMAND pumpomat_sil --us 4450000 --at 4030000 rearm-key 0 --at 4055000 rearm-key 1 --at 4080000 rearm-key 0 --at 4105000 rearm-key 1 --at 4130000 rearm-key 0 --at 4155000 rearm-key 1 --at 4180000 rearm-key 0 --at 4205000 rearm-key 1 --at 4230000 rearm-key 0 --at 4255000 rearm-key 1 --at 4280000 rearm-key 0 --at 4305000 rearm-key 1 --at 4330000 pump-key 0 --at 4355000 pump-key 1 --at 4390000 rearm-key 0)
-set_tests_properties(sil_cli PROPERTIES PASS_REGULAR_EXPRESSION "4410000.pump-rearm.1")
+add_test(NAME sil_cli COMMAND pumpomat_sil --us 4500000 --at 4030000 rearm-key 0 --at 4055000 rearm-key 1 --at 4080000 rearm-key 0 --at 4105000 rearm-key 1 --at 4130000 rearm-key 0 --at 4155000 rearm-key 1 --at 4180000 rearm-key 0 --at 4205000 rearm-key 1 --at 4230000 rearm-key 0 --at 4255000 rearm-key 1 --at 4280000 rearm-key 0 --at 4305000 rearm-key 1 --at 4330000 rearm-key 0 --at 4355000 rearm-key 1 --at 4380000 pump-key 0 --at 4405000 pump-key 1 --at 4440000 rearm-key 0)
+set_tests_properties(sil_cli PROPERTIES PASS_REGULAR_EXPRESSION "4460000.pump-rearm.1")
 add_executable(sil_tests tests/sil_tests.cpp)
 target_link_libraries(sil_tests PRIVATE sil_runtime)
 add_test(NAME sil_runtime COMMAND sil_tests)

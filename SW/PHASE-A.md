@@ -8,11 +8,11 @@ After the Sprinkl splash, release any held buttons. The left, centre and right b
 
 | Page | Left | Centre | Right |
 |---|---|---|---|
-| Home | [Water](PHASE-B.md) | Setup | Stats. |
+| Home | [Water](PHASE-B.md) | Setup | Stats. · Tap fill | Home | Options | Pump-out |
+| Stats. · Rain pump-out | Home | Options | Rain |
+| Stats. · Estimated rain | Home | Options | Water |
 | Stats. · Watering | Home | Options | YTD |
-| Stats. · Year to date | Home | Chart | Rain |
-| Stats. · Rain collected | Home | Options | Pump-out |
-| Stats. · Auto pump-out | Home | Options | Water |
+| Stats. · Year to date | Home | Chart | Tap fill |
 | Chart options | Done | Next | Browse, Change or Go |
 | Browse history | Older | Done | Newer |
 | Alerts | Back | Previous, Clear or Ack | Next |
@@ -27,7 +27,16 @@ After the Sprinkl splash, release any held buttons. The left, centre and right b
 | Rain timeout | −1 s | Done | +1 s |
 | Rain pump-out | | STOP | |
 
-**Sprinkl Home** shows the local weekday and clock, tank, inlet and outlet rates, rain credit and the last and next weekly events. The round status light on Home and every menu follows the physical LED. Each two-second cycle shows one long green flash for normal operation, two short yellow flashes for a warning or three short red flashes for an error. The light dims between flashes and the Wi-Fi ring stays steady. Open **Setup → Alerts** for the cause. **Stats.** shows delivered water in blue and spent rain credit in green. Open **Options** to choose weekly or monthly bars, litres or mm, and Current, Previous or Both. Select **Browse history** and press **Older** or **Newer** to move the underline one bar per press. Holding a button does not repeat. In Both mode the earlier period is outlined on the left and the main period is solid on the right. Weekly comparisons go back 52 weeks. Monthly comparisons use the same month one year earlier. Amber lines indicate partial periods and crosses mark dates outside retained history. A dash marks a week without recorded activity and a tilde marks estimates. **YTD** shows delivery and savings since 1 January, with the percentage of total demand covered by rain credit. Select **Rain** for estimated collection in cyan and **Pump-out** for automatic discharge in amber. Both charts share the selected scale and show litres and equivalent mm over the collection area. Pump-out may include water already in the tank. A tilde marks totals containing an estimate, including timed discharge. **Setup → Test** shows field power, tank status, pump and valve commands, and pulse counts for enabled meters. Commands and rearm indicators describe firmware outputs. Verify actual operation against the meters and hardware.
+**Sprinkl Home** shows the local weekday and clock, tank, inlet and outlet rates, rain credit and the last and next weekly events. The round status light on Home and every menu follows the physical LED. Each two-second cycle shows one long green flash for normal operation, two short yellow flashes for a warning or three short red flashes for an error. The light dims between flashes and the Wi-Fi ring stays steady. Open **Setup → Alerts** for the cause.
+
+Open **Stats.** to see **Tap fill** in litres. The right key cycles through automatic **Pump-out** in litres, estimated **Rain** in mm, **Water** and **YTD**. The rain chart uses the collection area at the time of discharge. A 300 L automatic pump-out from a 30 m² collector represents 10 mm of estimated rain. The extra depth applied by the pump contributes to rain credit only.
+
+- **Options → Period** cycles between the last seven days, 52 weeks and 12 months, including the current period. Changing rain memory leaves these windows unchanged. **Browse history** moves one period per press. **Jump to latest** selects the current period.
+- The underline selects the exact reading. **Max** is the highest visible value. Amber lines mark incomplete periods. A dash marks a gap in activity and a tilde identifies an estimate. **Gaps** warns of incomplete coverage.
+- **Watering** shows scheduled delivery in blue, manual watering in violet and spent rain credit in green. **Options → Water units** switches these rows between litres and mm, including on YTD.
+- **Options → Year to date** shows all six quantities since 1 January. The savings bar compares saved water with scheduled delivery. A dash means neither amount has been recorded. For example, 200 L saved and 300 L scheduled means 40% saved regardless of manual watering. **Chart** returns to the selected chart.
+
+**Setup → Test** shows field power, tank status, pump and valve commands, and pulse counts for enabled meters. Commands and rearm indicators describe firmware outputs. Verify actual operation against the meters and hardware.
 
 **Tank level** uses **Setup → Usable tank**, the volume between the low and high floats. Enter it manually or use [adaptive calibration](PHASE-B.md#adaptive-calibration). Changing the volume invalidates the previous percentage until a float provides a reference. The two dots turn green when water reaches their respective floats. Hollow dots indicate dry floats and amber rings indicate unavailable signals. The low and high contacts set the endpoints at 0% and 100%. In between, the firmware adds inlet volume and subtracts outlet volume. Each channel independently uses meter pulses or elapsed command time. The tap shows inlet flow and the pump shows outlet flow. A falling drop and spinning impeller indicate flow from the selected source. Timed flow is an estimate. Unmetered rain, leaks and overflow can make the displayed level inaccurate between float events.
 
@@ -39,29 +48,40 @@ After the last key is released, the timeout turns off the backlight. The control
 
 **Lst** shows the last scheduled outcome and **Nxt** previews the next rain-adjusted dose. Completed and upcoming volumes show litres and the equivalent depth in millimetres. Completed jobs retain the area used when the job started.
 
+Open **Setup → Next watering** for the calculation behind **Nxt**. The screen shows litres and millimetres side by side. **Target** is the next scheduled dose. Add **Debt** from earlier doses and subtract **Rain**, the amount of credit expected to be spent at the scheduled time. Credit ages up to that date. New rain or a change to the schedule can change the forecast.
+
+- **Deliver** shows the expected pump request. **Covered** means rain covers the full demand.
+- **Deferred** means the remaining dose is below the minimum. **Limited** means a run limit applies. Home abbreviates this as **Max**.
+- **Carry** shows what will remain for the following scheduled run. For example, a 700 L target plus 140 L of debt minus 280 L of rain gives 560 L to deliver and zero carry.
+
+The preview uses saved settings. **Back** returns to Setup. With no pending edits, **Home** returns directly to the dashboard and leaving the preview open allows scheduled watering. With unsaved edits the screen says **Saved plan** and the normal Setup interlock still applies. Return to Setup and save or cancel before a scheduled start.
+
 A diagonal blue triangle and **--%** mean the floats place the level between low and full, but the controller has no numeric estimate. The triangle disappears if the field supply or float readings are invalid.
 
 For a fixed weekly target, open [Weekly watering](FIRMWARE-PLAN.md#weekly-timer-and-clock) in Setup. The program is disabled by default.
 
 To reset the Home rain credit once, select **Setup → Clear rain meter → Open**. Review the current balance and press **Clear** to save zero immediately or **Cancel** to keep it. This leaves rain collection enabled, preserves the cap and does not save other pending edits. The separate full-to-full estimate and flow counters are unchanged.
 
-**Rain credit** represents water that rain has already supplied to the lawn. The rain cloud on Home shows the equivalent litres and rain depth in mm, each rounded to the nearest whole unit. Edit the following under **Setup**, then select **Save settings**.
+**Rain credit** represents water that rain has already supplied to the lawn. The rain cloud on Home shows rain credit in millimetres to one decimal place. Edit the following under **Setup**, then select **Save settings**.
 
 | Setting | Default | Meaning |
 |---|---:|---|
 | Collect area | 30 m² | Roof area draining to the tank |
 | Water area | 140 m² | Area covered by irrigation |
-| Rain efficiency | 100% | Combined correction applied to newly detected rain, adjustable from 0 to 200% |
-| Rain decay | 0.5 mm/day | Daily reduction. Set to zero to suspend decay |
-| Rain cap | 10.0 mm | Maximum stored depth. Set to zero to clear and disable credit |
+| Rain retention | 85% | Fraction of unused credit kept each local midnight |
+| Rain memory | 7 days | Keep 1 to 14 local dates, including today |
+| Rain cap | 30.0 mm | Maximum unused depth in 0.1 mm steps. Zero disables credit |
+| Minimum dose | 2.0 mm | Defer smaller scheduled doses, adjustable from 0 to 4 mm in 0.2 mm steps |
 
-Both areas are displayed and edited in whole square metres from 1 to 1,000 m². Previously saved fractional areas keep their exact values until edited. Depth settings use 0.1 mm steps. Hold a button for larger steps. The TFT uses m2 for square metres.
+Edit areas in whole square metres from 1 to 1,000 m². Previously saved fractional areas keep their exact values until edited. The TFT uses m2 for square metres.
 
-**Effective rain (mm) = missing litres ÷ collection area (m²) × efficiency (%) ÷ 100.** Multiply the remaining mm by the watering area in m² to obtain equivalent litres. The controller keeps the balance as a depth. Editing the watering area changes the litre equivalent immediately. Collection area and efficiency edits apply to future rain. The first upgrade converts the old litre balance using the default lawn area and replaces the old factor and litre-based limits with the new defaults.
+**Effective rain (mm) = automatic pump-out litres / collection area + automatic pump-out litres / watering area.** The first term estimates direct rainfall. The second measures water applied from the tank. With the default areas, pumping 30 L adds about 1.21 mm of credit. Adjust the collection area to calibrate the estimate. Overflow, tap water and previously stored water can affect its accuracy.
 
-For example, when a 240 L working tank reaches full from an estimated 75%, 60 L are unaccounted for. At the defaults that adds 2 mm of credit, equivalent to 280 L on the lawn. After one day without more rain, 1.5 mm (210 L) remain. The 10 mm cap corresponds to 1,400 L. Credit can exceed the tank capacity because it represents water on the lawn. The estimate only counts one confirmed high event after a stable below-full interval. It excludes booting full, unknown levels, inlet activity, valve filling and two seconds of settling. Manual doses and rain pump-out do not spend credit. The Last and Next rows are placeholders until scheduling is implemented.
+The controller records automatic discharge when pumping stops, including partial and timed runs and the first discharge after enabling with a full tank. Timed volumes are estimates. A full float alone earns nothing. Without a valid local date, the controller skips credit and logs the missing date. Manual watering never earns or spends credit.
 
-The firmware saves credit on changes and checkpoints decay hourly while idle. It uses elapsed controller time while running. When UTC is available at save and restart, it also accounts for downtime. Without UTC it restores the last checkpoint and resumes decay from there.
+The next scheduled run adds any deferred amount to its normal dose, then spends available rain credit if enabled. At 140 m² the default minimum is 280 L. A remaining 279 L carries forward and 280 L runs. Excess above the run limit also carries forward. Saving a changed or disabled weekly schedule clears the debt. Stopping a run creates no catch-up demand.
+
+Credit ages across shutdowns. The first upgrade starts with empty credit, debt and statistics, preserving the schedule, last occurrence, areas and calibration. The existing charts show only events recorded after the upgrade.
 
 ### Continuous fill and drain limits
 
@@ -87,25 +107,25 @@ Seven rows are visible. Thin lines separate the groups without adding extra key 
 
 | Rows | Settings in order |
 |---|---|
-| 1–6 | Alerts, Weekly watering, Clear rain meter, Calib. FlowMet./Timing, [Wi-Fi](NETWORK.md#wi-fi-on-the-controller), Test |
-| 7–8 | Backlight, Screen timeout |
-| 9–11 | Rain efficiency, Rain decay, Rain cap |
-| 12–13 | Collect area, Water area |
-| 14–18 | Usable tank, Max/run, No flow delay, Rain pump-out (Rain timeout with outlet meter off), Rain pump limit |
-| 19–24 | Inlet meter, Outlet meter, Inlet pulses/L, Outlet pulses/L, Fill s/L, Drain s/L |
-| 25–27 | Timeout factor, Max fill time and Max drain time (both times read-only) |
-| 28 | Off flow alert |
-| 29–31 | Save settings, Clear Statistics, Factory Reset |
+| 1–7 | Alerts, Weekly watering, Next watering, Clear rain meter, Calib. FlowMet./Timing, [Wi-Fi](NETWORK.md#wi-fi-on-the-controller), Test |
+| 8–9 | Backlight, Screen timeout |
+| 10–12 | Rain retention, Rain memory, Rain cap |
+| 13–15 | Collect area, Water area, Minimum dose |
+| 16–20 | Usable tank, Max/run, No flow delay, Rain pump-out (Rain timeout with outlet meter off), Rain pump limit |
+| 21–26 | Inlet meter, Outlet meter, Inlet pulses/L, Outlet pulses/L, Fill s/L, Drain s/L |
+| 27–29 | Timeout factor, Max fill time and Max drain time (both times read-only) |
+| 30 | Off flow alert |
+| 31–33 | Save settings, Clear Statistics, Factory Reset |
 
 ### Clear Statistics
 
-Select **Setup → Clear Statistics → Open**. Press **Cancel** to return without changes, or press the centre **Clear** button to permanently erase the full 104-week history, including YTD totals. Press **Back** after confirmation. Current rain credit, settings, Wi-Fi and the last scheduled watering record remain in place. If clearing fails or power is interrupted, some weeks may remain. Repeat the clear to finish.
+Select **Setup → Clear Statistics → Open**. Press **Cancel** to return without changes, or press the centre **Clear** button to permanently erase all history, including YTD totals. Press **Back** after confirmation. Current rain credit, deferred watering, settings, Wi-Fi and the last scheduled watering record remain in place. If clearing fails or power is interrupted, some weeks may remain. Repeat the clear to finish.
 
 ### Factory Reset
 
 Select **Setup → Factory Reset → Open**. Press **Cancel** to keep the draft, or press the centre **Reset** button to restore the controller defaults immediately. Pressing Open again has no effect. If the save fails the previous settings remain in use and you can retry.
 
-Reset clears calibration, usable volume, rain credit, weekly programming and the last schedule claim. Committed statistics are retained. Both meters return to their default calibrations. Weekly watering and rain pump-out start disabled. Set the usable tank volume or calibrate again before relying on volume-based protection. Reset preserves alerts and latched trips, the running clock, and the simulator's tank, faults and virtual routers. It clears the controller's saved virtual Wi-Fi selection.
+Reset clears calibration, usable volume, rain credit, debt, weekly programming and the last schedule claim. Committed statistics are retained. Both meters return to their default calibrations. Weekly watering and rain pump-out start disabled. Set the usable tank volume or calibrate again before relying on volume-based protection. Reset preserves alerts and latched trips, the running clock, and the simulator's tank, faults and virtual routers. It clears the controller's saved virtual Wi-Fi selection.
 
 ## Timed weekly watering
 
@@ -184,7 +204,7 @@ The delay covers both initial startup and flow loss during operation. An outlet 
 
 Disabling a meter suspends pulse accumulation and its no-flow check. The volume total then uses [elapsed command time](PHASE-B.md#timing-settings). The physical counter and other interlocks continue. Disabling the outlet meter removes the no-flow protection. The inlet defaults to 660 pulses/L and the outlet to 450 pulses/L. [Phase B](PHASE-B.md) adds independent calibration. Changing the laboratory calibration does not change firmware calibration. Calibrate before relying on absolute consumption.
 
-The controller internally estimates unmetered inflow for the last completed full-to-full interval. After a stable below-full reading, the next stable full transition establishes the reference. The following qualified cycle yields outlet litres minus inlet litres. A full tank at startup does not count. Each state must persist for 500 ms. A meter disabled, detected flow failure, field loss or conflicting contacts invalidate the reference. Negative results are unavailable. Overflow, leakage, meter error and float variation affect the estimate. This cannot measure all rain, garden moisture or rainfall depth. The Home rain credit uses the shortfall at a confirmed full transition.
+The controller internally estimates unmetered inflow for the last completed full-to-full interval. After a stable below-full reading, the next stable full transition establishes the reference. The following qualified cycle yields outlet litres minus inlet litres. A full tank at startup does not count. Each state must persist for 500 ms. A meter disabled, detected flow failure, field loss or conflicting contacts invalidate the reference. Negative results are unavailable. Overflow, leakage, meter error and float variation affect the estimate. This cannot measure all rain, garden moisture or rainfall depth. The Home rain credit uses automatic discharge independently of this diagnostic.
 
 The simulator records no LED edges by default. Enable **Log LED** above the event log or use `pumpomat_sil --log-led`. The visible indicator continues to blink whether or not it is logged.
 

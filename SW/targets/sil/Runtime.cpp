@@ -157,7 +157,7 @@ struct Runtime::State final : Hal, HeadlessDisplay {
   WifiUi* wifiUi() override { return &owner.wifiUi; }
   StatsStorage* statsStorage() override { return &owner.statsStorage(); }
   bool saveMeterSettings(const MeterRecord& record) override {
-    if (owner.saveMeters && !owner.saveMeters(record)) return false;
+    if (owner.failSettingsWrites || (owner.saveMeters && !owner.saveMeters(record))) return false;
     owner.storedMeters=record;
     return true;
   }

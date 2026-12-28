@@ -59,11 +59,6 @@ const char* Schedule::name(unsigned day) {
   return names[weekday(day)];
 }
 
-unsigned Schedule::discount(const Weekly& w,unsigned dose,uint64_t creditUl) {
-  const unsigned available=w.rain ? unsigned((creditUl+500000)/1000000) : 0;
-  return available<dose ? available : dose;
-}
-
 bool Schedule::due(const Weekly& w) const {
   return w.enabled && today>last.day && minute==int(w.minute) && (w.days&(1u<<weekday(today)));
 }
@@ -79,9 +74,37 @@ unsigned Schedule::next(const Weekly& w) const {
   return 0;
 }
 
-void Schedule::describe(char* line,unsigned size,bool upcoming,const MeterSettings& cfg,uint64_t creditUl) const {
+const char* DosePreview::status() const {
+  using Reason=ScheduledDose::Outcome;
+  switch (outcome) {
+    case Reason::NotScheduled: return "off";
+    case Reason::Covered: return "covered";
+    case Reason::Deferred: return "deferred";
+    case Reason::Limited: return "limited";
+    case Reason::Deliver: return "deliver";
+    default: return day ? "invalid" : "waiting";
+  }
+}
+
+DosePreview Schedule::preview(const MeterSettings& cfg,const WateringBalance& balance) const {
+  DosePreview result;
+  if (!cfg.weekly.enabled) return result;
+  result.day=next(cfg.weekly);
+  result.minute=cfg.weekly.minute;
+  const auto dose=planDose(cfg,result.day,balance,cfg.rain.minimum10);
+  result.outcome=dose.outcome;
+  result.nominalLitres=dose.nominalLitres;
+  result.debtUl=dose.debtInUl;
+  result.savedUl=dose.savedUl;
+  result.requestLitres=dose.requestLitres;
+  result.carryUl=dose.after.debtUl;
+  return result;
+}
+
+void Schedule::describe(char* line,unsigned size,bool upcoming,const MeterSettings& cfg,const WateringBalance& balance) const {
   const auto& w=cfg.weekly;
-  const unsigned day=upcoming ? next(w) : last.day;
+  const auto dose=upcoming ? preview(cfg,balance) : DosePreview{};
+  const unsigned day=upcoming ? dose.day : last.day;
   if (!day) {
     if (!upcoming) snprintf(line,size,"Lst: --");
     else snprintf(line,size,"Nxt: %s",!w.enabled ? "--" : minute<0 ? "Waiting for time" : "Check clock");
@@ -91,14 +114,25 @@ void Schedule::describe(char* line,unsigned size,bool upcoming,const MeterSettin
   const bool estimated=!upcoming && last.outcome==Occurrence::Estimated;
   if (!upcoming && last.outcome!=Occurrence::Done && !estimated) {
     const char* result=last.outcome==Occurrence::Rain ? "Rain" :
+        last.outcome==Occurrence::Deferred ? "Deferred" :
         last.outcome==Occurrence::Missed ? "Skipped" : last.outcome==Occurrence::Failed ? "Blocked" : "Stopped";
     snprintf(line,size,"Lst: %s %02u:%02u %s",name(day),time/60,time%60,result);
     return;
   }
   unsigned ml=last.deliveredMl;
   if (upcoming) {
-    const unsigned dose=w.dose(weekday(day),cfg.rain.waterArea10);
-    ml=(dose-discount(w,dose,creditUl))*1000;
+    using Reason=ScheduledDose::Outcome;
+    if (dose.outcome==Reason::Limited) {
+      snprintf(line,size,"Nxt %s %02u:%02u Max %u L",name(day),time/60,time%60,dose.requestLitres);
+      return;
+    }
+    if (dose.outcome!=Reason::Deliver) {
+      const char* reason=dose.outcome==Reason::Covered ? "Covered" :
+                         dose.outcome==Reason::Deferred ? "Deferred" : "Check plan";
+      snprintf(line,size,"Nxt %s %02u:%02u %s",name(day),time/60,time%60,reason);
+      return;
+    }
+    ml=dose.requestLitres*1000;
   }
   const unsigned area=!upcoming && last.area10 ? last.area10 : cfg.rain.waterArea10;
   const unsigned depth=unsigned((uint64_t(ml)+area/2)/area); // hundredths of a mm

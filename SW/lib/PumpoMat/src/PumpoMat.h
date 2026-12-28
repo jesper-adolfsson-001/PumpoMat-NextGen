@@ -34,19 +34,27 @@ class Application {
   int64_t lastUtc=-1;
   bool lastZone=false;
   Schedule schedule;
+  bool forecastDirty=true;
   StatsClaim claim;
   Occurrence missedWhileRunning;
   uint64_t drainStartUl=0;
+  uint32_t savedMl=0, balanceFailedAt=0;
+  bool balanceDirty=false, balanceRetry=false;
+  DeliveryRecord delivery;
+  uint64_t tapUl=0;
+  uint32_t deliveryDay=0,manualBoundaryMl=0;
+  bool undated=false;
   struct Event {
-    uint32_t day,ml,area10,receipt;
-    Stat kind;
-    bool timed;
+    uint32_t day,area10,receipt;
+    StatsDelta delta;
   };
   Event pending[8];
   unsigned pendingCount=0;
   uint32_t failedAt=0;
   uint32_t eventDay() const { return schedule.minute<0 ? 0 : schedule.today; }
-  void account(Stat kind,uint32_t ml,bool timed=false);
+  void accountDrain(uint32_t day);
+  void accountDelivery(uint32_t day,uint32_t area10,uint32_t receipt,uint32_t ml,
+                       uint32_t tapMl,bool scheduled,bool timed,bool tapTimed,uint8_t flags);
   void queueEvent(Event event);
   void accountSchedule();
   void flushStats(uint32_t now);

@@ -1,4 +1,5 @@
 #pragma once
+#include "ScheduledDose.h"
 #include "Alerts.h"
 #include "WaterBalance.h"
 
@@ -59,7 +60,8 @@ class Controls {
   FlowMonitor flow;
   CalibrationResult calibration;
   TankLevel level;
-  RainCredit credit;
+  WateringBalance balance;
+  uint64_t creditUl() const { return flow.settings.rain.volumeUl(balance.credit.depthNm()); }
   bool storageWarning=false,statsWarning=false;
   AlertLog alerts;
   bool fillTimeout=false,drainTimeout=false,fillVolumeTrip=false,drainVolumeTrip=false;

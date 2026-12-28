@@ -404,18 +404,22 @@ Window::Window(const QString& settingsDir, bool enableNetwork) {
   initial.tank.drainMs=stored.value("tank/drainMs").toUInt();
   initial.timing.fill=stored.value("tank/fillMsPerL").toUInt();
   initial.timing.drain=stored.value("tank/drainMsPerL").toUInt();
-  const auto rainUtc=stored.value("rain/utc").toLongLong();
-  if (stored.contains("rain/creditNm")) {
-    auto& policy=initial.rain.policy;
-    policy.collectArea10=stored.value("rain/collectArea10",policy.collectArea10).toUInt();
-    policy.waterArea10=stored.value("rain/waterArea10",policy.waterArea10).toUInt();
-    policy.efficiency=stored.value("rain/efficiency",policy.efficiency).toUInt();
-    policy.decay10=stored.value("rain/decay10",policy.decay10).toUInt();
+  const bool dated=stored.value("rain/version").toUInt()==2;
+  auto& policy=initial.rain.policy;
+  policy.collectArea10=stored.value("rain/collectArea10",policy.collectArea10).toUInt();
+  policy.waterArea10=stored.value("rain/waterArea10",policy.waterArea10).toUInt();
+  if (dated) {
+    policy.retentionPermille=stored.value("rain/retentionPermille",policy.retentionPermille).toUInt();
+    policy.memoryDays=stored.value("rain/memoryDays",policy.memoryDays).toUInt();
+    policy.minimum10=stored.value("rain/minimum10",policy.minimum10).toUInt();
     policy.cap10=stored.value("rain/cap10",policy.cap10).toUInt();
     initial.rain.creditNm=stored.value("rain/creditNm").toULongLong();
-    initial.rain.utc=rainUtc;
-  } else {
-    initial.rain=pumpomat::RainRecord::fromLitres(stored.value("rain/creditUl").toULongLong(),rainUtc);
+    initial.rain.utc=stored.value("rain/utc").toLongLong();
+    initial.creditDay=stored.value("rain/creditDay").toUInt();
+    initial.debtUl=stored.value("rain/debtUl").toULongLong();
+    initial.savedMl=stored.value("last/savedMl").toUInt();
+    for (unsigned i=0;i<pumpomat::DatedRainCredit::maxDays;++i)
+      initial.credits[i]=stored.value(QString("rain/bucket%1").arg(i)).toUInt();
   }
   initial.timedWeeklyApproved=stored.value("weekly/timedApproved",0).toUInt();
   initial.weekly.enabled=stored.value("weekly/enabled",initial.weekly.enabled).toUInt();
@@ -431,6 +435,13 @@ Window::Window(const QString& settingsDir, bool enableNetwork) {
   initial.stats.sequence=stored.value("last/sequence",0).toUInt();
   initial.stats.finishedDay=stored.value("last/finishedDay",0).toUInt();
   initial.stats.timed=stored.value("last/timed",0).toUInt();
+  initial.delivery.firstDay=stored.value("last/firstDay").toUInt();
+  initial.delivery.firstMl=stored.value("last/firstMl").toUInt();
+  initial.delivery.firstTapMl=stored.value("last/firstTapMl").toUInt();
+  initial.delivery.tapMl=stored.value("last/tapMl").toUInt();
+  initial.delivery.debtUm=stored.value("last/debtUm").toUInt();
+  initial.delivery.flags=stored.value("last/flags").toUInt();
+  initial.delivery.tapTimed=stored.value("last/tapTimed").toUInt();
   initial.last.area10=stored.value("last/area10",0).toUInt();
   initial.last.day=stored.value("last/day",initial.last.day).toUInt();
   initial.last.minute=stored.value("last/minute",initial.last.minute).toUInt();
@@ -438,6 +449,7 @@ Window::Window(const QString& settingsDir, bool enableNetwork) {
   initial.last.deducted=stored.value("last/deducted",initial.last.deducted).toUInt();
   initial.last.deliveredMl=stored.value("last/deliveredMl",initial.last.deliveredMl).toUInt();
   initial.last.outcome=stored.value("last/outcome",initial.last.outcome).toUInt();
+  if (!dated) initial.restartWatering();
   sim.configureMeters(initial,[path](const MeterRecord& record){
     QSettings settings(path,QSettings::IniFormat);
     settings.setValue("meters",record.word);
@@ -454,8 +466,15 @@ Window::Window(const QString& settingsDir, bool enableNetwork) {
     settings.setValue("tank/drainMsPerL",record.timing.drain);
     settings.setValue("rain/collectArea10",record.rain.policy.collectArea10);
     settings.setValue("rain/waterArea10",record.rain.policy.waterArea10);
-    settings.setValue("rain/efficiency",record.rain.policy.efficiency);
-    settings.setValue("rain/decay10",record.rain.policy.decay10);
+    settings.setValue("rain/version",2);
+    settings.setValue("rain/retentionPermille",record.rain.policy.retentionPermille);
+    settings.setValue("rain/memoryDays",record.rain.policy.memoryDays);
+    settings.setValue("rain/minimum10",record.rain.policy.minimum10);
+    settings.setValue("rain/creditDay",record.creditDay);
+    settings.setValue("rain/debtUl",record.debtUl);
+    settings.setValue("last/savedMl",record.savedMl);
+    for (unsigned i=0;i<pumpomat::DatedRainCredit::maxDays;++i)
+      settings.setValue(QString("rain/bucket%1").arg(i),record.credits[i]);
     settings.setValue("rain/cap10",record.rain.policy.cap10);
     settings.setValue("rain/creditNm",record.rain.creditNm);
     settings.setValue("rain/utc",record.rain.utc);
@@ -473,6 +492,13 @@ Window::Window(const QString& settingsDir, bool enableNetwork) {
     settings.setValue("last/sequence",record.stats.sequence);
     settings.setValue("last/finishedDay",record.stats.finishedDay);
     settings.setValue("last/timed",record.stats.timed);
+    settings.setValue("last/firstDay",record.delivery.firstDay);
+    settings.setValue("last/firstMl",record.delivery.firstMl);
+    settings.setValue("last/firstTapMl",record.delivery.firstTapMl);
+    settings.setValue("last/tapMl",record.delivery.tapMl);
+    settings.setValue("last/debtUm",record.delivery.debtUm);
+    settings.setValue("last/flags",record.delivery.flags);
+    settings.setValue("last/tapTimed",record.delivery.tapTimed);
     settings.setValue("last/area10",record.last.area10);
     settings.setValue("last/day",record.last.day);
     settings.setValue("last/minute",record.last.minute);

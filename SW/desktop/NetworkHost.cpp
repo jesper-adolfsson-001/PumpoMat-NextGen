@@ -284,7 +284,7 @@ void NetworkHost::answer(QTcpSocket* socket,const QByteArray& data) {
   } else if (key!=deviceKey.toLatin1()) code=403;
   else if (request[0]=="GET" && request[1]=="/api/status") {
     updateClock();
-    char json[1280];
+    char json[pumpomat::Network::statusBytes];
     sim.network().status(json,sizeof(json));
     body=json;
     code=200;
@@ -331,7 +331,7 @@ void NetworkHost::sendStatus(const QUrl& endpoint,const QByteArray& secret,quint
   request.setTransferTimeout(8000);
   request.setHeader(QNetworkRequest::ContentTypeHeader,"application/json");
   request.setRawHeader("Authorization","Bearer "+secret);
-  char json[1280];
+  char json[pumpomat::Network::statusBytes];
   sim.network().status(json,sizeof(json));
   auto reply = client.post(request,QByteArray(json));
   reply->setReadBufferSize(4096);

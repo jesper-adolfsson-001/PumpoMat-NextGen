@@ -12,14 +12,20 @@ class StatsFiles final : public pumpomat::StatsStorage {
     if (folder.isSymLink()) return false;
     if (!folder.exists()) return true;
     if (!folder.isDir() || !folder.isReadable()) return false;
-    for (unsigned slot=0;slot<slotCount;++slot) {
-      QFile file(path(slot));
+    for (unsigned slot=0;slot<slotCount+previousSlots;++slot) {
+      QFile file(slot<slotCount ? path(slot) : path(slot-slotCount,true));
       if (file.exists() && !file.remove()) return false;
     }
     return true;
   }
   bool readWeek(unsigned slot,uint8_t* bytes,unsigned& size) override {
-    QFile file(path(slot));
+    return read(path(slot),bytes,size);
+  }
+  bool readPrevious(unsigned slot,uint8_t* bytes,unsigned& size) override {
+    return read(path(slot,true),bytes,size);
+  }
+  static bool read(const QString& name,uint8_t* bytes,unsigned& size) {
+    QFile file(name);
     if (!file.exists()) { size=0; return true; }
     if (!file.open(QIODevice::ReadOnly)) return false;
     const auto length=file.size();
@@ -36,5 +42,7 @@ class StatsFiles final : public pumpomat::StatsStorage {
   }
  private:
   QDir dir;
-  QString path(unsigned slot) const { return dir.filePath(QString("week-%1.bin").arg(slot)); }
+  QString path(unsigned slot,bool previous=false) const {
+    return dir.filePath(QString(previous ? "v2-week-%1.bin" : "v3-week-%1.bin").arg(slot));
+  }
 };

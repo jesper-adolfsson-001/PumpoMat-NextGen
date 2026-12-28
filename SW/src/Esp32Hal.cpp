@@ -21,8 +21,18 @@ pumpomat::MeterRecord Esp32Hal::meterSettings() {
   Preferences store;
   pumpomat::MeterRecord record;
   if (!store.begin("pumpomat",true)) return record;
+  if (store.isKey("meters18")) {
+    if (store.getBytes("meters18",&record,sizeof(record))!=sizeof(record)) return {};
+    return record;
+  }
+  if (store.isKey("meters17")) {
+    if (store.getBytes("meters17",&record,256)!=256) return {};
+    record.delivery={}; // Ignore trailing padding in meters17.
+    return record;
+  }
   if (store.isKey("meters16")) {
-    if (store.getBytes("meters16",&record,sizeof(record))!=sizeof(record)) return {};
+    static_assert(offsetof(pumpomat::MeterRecord,debtUl)==184,"Unexpected meters16 layout");
+    if (store.getBytes("meters16",&record,184)!=184) return {};
   } else if (store.isKey("meters15")) {
     static_assert(offsetof(pumpomat::MeterRecord,manualLitres)==176,"Unexpected meters15 layout");
     if (store.getBytes("meters15",&record,176)!=176) return {};
@@ -69,7 +79,6 @@ pumpomat::MeterRecord Esp32Hal::meterSettings() {
     record.word=old.word;
     record.tank=old.tank;
     record.timing=old.timing;
-    record.rain=pumpomat::RainRecord::fromLitres(old.creditUl,old.utc);
   } else if (store.isKey("meters6")) {
     constexpr size_t oldSize=offsetof(pumpomat::MeterRecord,rain);
     static_assert(oldSize==32,"Unexpected meters6 layout");
@@ -81,11 +90,12 @@ pumpomat::MeterRecord Esp32Hal::meterSettings() {
   } else {
     record.word=store.isKey("meters4") ? store.getULong64("meters4",0) : store.getUInt("meters",0);
   }
+  record.restartWatering();
   return record;
 }
 bool Esp32Hal::saveMeterSettings(const pumpomat::MeterRecord& record) {
   Preferences store;
-  return store.begin("pumpomat",false) && store.putBytes("meters16",&record,sizeof(record))==sizeof(record);
+  return store.begin("pumpomat",false) && store.putBytes("meters18",&record,sizeof(record))==sizeof(record);
 }
 
 using namespace pumpomat;

@@ -15,7 +15,7 @@
 
 The [Wi-Fi setup plan](WIFI-PLAN.md) covers mobile onboarding and simulator testing. The current [network interface](NETWORK.md) remains available during development.
 
-[Statistics](STATS-PLAN.md) now records manual and scheduled delivery, spent rain credits, rain pump-out and estimated collection in a sparse 104-week history. Open **Stats.** on Home for delivered water and savings. Use **Options** to browse eight weeks or six months at a time, change litres to mm, or compare with the previous year. Select **YTD** for annual totals and the percentage saved, then **Rain** and **Pump-out** for estimated collection and automatic discharge. Use **Setup → Clear Statistics** to erase history while keeping rain credit and settings. Factory Reset preserves Stats. In **Setup**, [Wi-Fi](NETWORK.md#wi-fi-on-the-controller) sits between calibration and hardware **Test**.
+[Watering statistics](WATERING-PLAN.md#4-statistics-and-charts) record tap fills, automatic pump-out, estimated rainfall, scheduled demand, delivery and rain savings. The simulator can query seven local dates, 52 weeks, 12 calendar months and the current year. Open **Stats.** on Home for tap fill, pump-out, estimated rain, watering and **YTD**. Use **Options** to change the period or browse one bar at a time. Savings exclude manual watering. **Setup → Clear Statistics** keeps the schedule, rain credit and deferred dose. Factory Reset preserves history. In **Setup**, [Wi-Fi](NETWORK.md#wi-fi-on-the-controller) sits between calibration and hardware **Test**.
 
 ## Where the targets differ
 
@@ -53,7 +53,7 @@ Use `.\build.ps1 -Release -Gui` to launch the simulator after verification. For 
 
 The [CMake build](CMakeLists.txt) runs both [PlatformIO profiles](platformio.ini) before building the simulator. It uses the ESP32 build’s Adafruit GFX source for the display. These build commands leave hardware untouched.
 
-Choose **test_stats.py** in Test Runner to run the [20 statistics scenarios](TEST-ENGINE.md#stats-regression-scenarios) and inspect the final controller displays and measured totals.
+In Test Runner, select **test_watering_season.py** to replay [a watering season](tests/python/test_watering_season.py) or **test_stats.py** to inspect [statistics and displays](TEST-ENGINE.md#stats-regression-scenarios).
 
 ## Run a two-litre test
 

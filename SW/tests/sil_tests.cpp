@@ -1,4 +1,5 @@
 #include "Runtime.h"
+#include "DatedRainCredit.h"
 #include <cstdio>
 #include <cstdlib>
 #include <stdexcept>
@@ -259,6 +260,7 @@ void enableRainWhileFull() {
     Runtime r;
     pumpomat::MeterSettings cfg;
     cfg.outlet=scenario!=Timed;
+    r.setClock(1736139600,true);
     if (scenario==Boot || scenario==Reopen) cfg.rainLitres=1;
     MeterRecord record{cfg.encode(),{}};
     record.usableMl=240000;
@@ -307,8 +309,12 @@ void enableRainWhileFull() {
       r.setInput(Input::HighOk,true);
       r.advance(50000);
       stopped();
+      CHECK(r.savedMeters().rain.creditNm>0);
     } else {
+      r.pulse(Meter::Outlet,225); // Half a litre before STOP.
+      r.advance(10000);
       tap(next); // STOP with full still asserted.
+      CHECK(r.savedMeters().rain.creditNm==20238);
       r.advance(2000000);
       stopped();
       r.setInput(Input::HighOk,true);
@@ -321,6 +327,53 @@ void enableRainWhileFull() {
       r.advance(50000);
       stopped();
     }
+  }
+}
+
+void rainCreditCalendar() {
+  // Drive the same UTC clock and Stockholm offset as the weekly scheduler.
+  Runtime r;
+  r.network().stockholm=true;
+  auto localDay=[&]() -> uint32_t {
+    const auto& n=r.network();
+    return n.utc>0 ? uint32_t((n.utc/60+n.offsetMinutes())/1440) : 0;
+  };
+  constexpr unsigned mm=1000000;
+  for (bool spring:{true,false}) {
+    // Local midnight starting 29 March or 25 October 2026.
+    const int64_t midnight=spring ? 1774738800 : 1792879200;
+    const unsigned hours=spring ? 23 : 25;
+    r.setClock(midnight,true);
+    const auto start=localDay();
+    pumpomat::DatedRainCredit rain;
+    CHECK(rain.add(start,10*mm)==10*mm);
+    r.setClock(midnight+hours*3600-1,true);
+    CHECK(localDay()==start);
+    rain.advance(localDay());
+    CHECK(rain.depthNm()==10*mm);
+    r.advance(1100000);
+    CHECK(localDay()==start+1);
+    rain.advance(localDay());
+    CHECK(rain.depthNm()==8500000);
+    r.setClock(midnight,true);
+    rain.advance(localDay());
+    CHECK(rain.depthNm()==8500000);
+    CHECK(rain.add(localDay(),mm)==850000);
+    r.setClock(midnight+hours*3600,true);
+    rain.advance(localDay());
+    CHECK(rain.depthNm()==9350000);
+    r.setClock(0,true);
+    CHECK(!rain.consume(localDay(),mm) && !rain.add(localDay(),mm));
+    CHECK(rain.depthNm()==9350000);
+
+    // Copy the balances as a restart would. Persistence follows in Watering 4.
+    auto resumed=rain;
+    for (unsigned i=2;i<=5;++i) rain.advance(start+i);
+    resumed.advance(start+5);
+    CHECK(resumed.depthNm()==rain.depthNm() && resumed.depthNm()>0);
+    r.setClock(midnight+180LL*86400,true);
+    resumed.advance(localDay());
+    CHECK(!resumed.depthNm());
   }
 }
 
@@ -450,6 +503,7 @@ int main() {
   blinkCodes();
   settingsRange();
   enableRainWhileFull();
+  rainCreditCalendar();
   rainMeasurement();
   deterministicExecution();
   duringDelay();

@@ -4,7 +4,7 @@ Phases A and B, automatic refill and the first weekly scheduler are implemented.
 
 ## Phase A delivered
 
-See [the operating guide](PHASE-A.md) for the controller modules, settings, protection logic and test instructions. The splash and board mapping are unchanged. Home, Setup, Hardware Test and flow settings are active. The Sprinkl home screen, tank estimator and rain credit are implemented. Water Now includes [automatic refill](PHASE-B.md#automatic-refill-during-water-now). The weekly scheduler applies rain credit before dispatch. Rain falls on the plants as well as the collector. Use the full-to-full water balance as a separate diagnostic. Never mistake collected litres for garden rainfall or spend both estimates for one storm.
+See [the operating guide](PHASE-A.md) for the controller modules, settings, protection logic and test instructions. The splash and board mapping are unchanged. Home, Setup, Hardware Test and flow settings are active. The Sprinkl home screen, tank estimator and rain credit are implemented. Water Now includes [automatic refill](PHASE-B.md#automatic-refill-during-water-now). The weekly scheduler applies rain credit before dispatch. Rain falls on the plants as well as the collector. Automatic pump-out supplies the [rain estimate](#rain-credit).
 
 ## Phase B delivered
 
@@ -27,7 +27,7 @@ Use a compact home screen and scrollable detail pages. Use the three physical bu
 Sprinkl           14:32
 Tank 75%      IN  METER
               OUT TIMED
-Rain credit  15.00 L
+Rain credit  2.0 mm
 Last: --
 Next: --
 [Water] [Setup] [Stats.]
@@ -75,30 +75,22 @@ Add maximum job volume, runtime, daily allowance and a maximum refill count. Cho
 
 ## Rain credit
 
-Treat a full event as evidence of rain. A nearly full tank might need only one litre to trigger the float. Continued heavy rain may cause overflow with no new transition. Neither the number of events nor tank capacity determines garden rainfall.
+At the end of an automatic pump-out, the controller dates the discharged volume using local time. A 300 L discharge from a 30 m² collector onto 140 m² of lawn represents 10 mm of estimated natural rain plus 2.14 mm applied by the pump. Stats shows 300 L pumped and 10 mm estimated rain. The combined 12.14 mm can reduce future watering. Stored or mixed water can bias the estimate, including the first discharge of an already full tank. Calibrate with the effective collection area.
 
-**Agreed principle: credit is consumed as well as decaying**
-
-1. Qualify a stable transition to full and exclude valve activity, supply loss and unknown levels as described in [the operating guide](PHASE-A.md).
-2. Convert the unaccounted litres to effective rainfall in mm using the roof collection area and rain efficiency. Apply the cap in mm and decay in mm/day. Store depth and time. Multiply remaining depth by the watering area for the equivalent litre credit. The weekly program spends this credit once per eligible run.
-3. At the start of a rain-aware event, freeze the adjustment. Deduct the smaller of credit and nominal dose. Skip a zero target and log the reason. Consume the deduction once so two jobs cannot both spend it. Unadjusted events and manual jobs do not spend credit. A later rain event affects future jobs.
-4. Commit the local date and deduction together before operating either output. A full rain skip consumes only that day’s share. No debit for a blocked start. Record the decision against the occurrence to avoid double spending across restarts.
-5. Use monotonic elapsed time while running. Restore elapsed downtime only from credible UTC timestamps. Never create credit on a backward clock adjustment. Mark time uncertainty and avoid counting downtime twice.
-
-Default garden settings are a 30 m² collection area, a 140 m² lawn, 100% rain efficiency, a 10 mm cap and 0.5 mm/day decay. A 60 L shortfall adds 2 mm or 280 L. After one day 1.5 mm or 210 L remain. A rain-aware 2 mm event would then water 0.5 mm (70 L) and consume 1.5 mm of credit. If the garden has multiple independent zones, reconsider a shared balance before implementing this rule.
+Unused credit retains 85% at each local midnight by default. The balance is capped at 30 mm and expires after seven local dates including today. Setup allows 1–14 dates. The oldest available rain is spent first. Scheduled and manual delivery never generate fresh credit. See the [worked examples](WATERING-PLAN.md#worked-example-a--avoid-self-compensation).
 
 ## Weekly timer and clock
 
 ### Weekly watering, fixed distribution (Option A)
 
-Open **Setup → Weekly watering → Open**. The default is **off**, 15.0 mm/week, Monday, Wednesday and Friday at 05:00 local time, rain credit on, shared maximum 1,000 L per run. Switch **Enabled** off and save to pause. **Back** returns to the Setup draft. **Save setup** commits all settings together. Calibration is fourth in [Setup](PHASE-A.md#setup-order). Factory Reset is last and requires a separate confirmation.
+Open **Setup → Weekly watering → Open**. The default is **off**, 15.0 mm/week, Monday, Wednesday and Friday at 05:00 local time, rain credit on, shared maximum 1,000 L per run. Switch **Enabled** off and save to pause. **Back** returns to the Setup draft. **Save setup** commits all settings together. Calibration is fifth in [Setup](PHASE-A.md#setup-order). Factory Reset is last and requires a separate confirmation.
 
 - Select **Units** to convert the target to whole litres or tenths of a millimetre. **Target/week** edits that quantity. Tap for a single step or hold to accelerate. For **Days**, move with Next, Toggle each day and press Done. Edit **Start** once for all days. The time wraps at midnight.
 - Depth uses the lawn watering area. 15 mm × 140 m² gives 2,100 L/week or 700 L on each of three days. The litre target stays constant when the area changes. Round the weekly volume once to the nearest whole litre. Assign any extra litres to the earliest selected days so doses differ by at most 1 L.
 - **Setup → Max/run** sets a shared 1–3,000 L ceiling for Water Now, the local browser and weekly watering. Edit in litres and read the equivalent depth for the configured lawn area. An area change leaves the volume ceiling fixed. The previous weekly limit carries over automatically. Validate the unadjusted weekly amount against the selected day count and limit before saving, including changes to lawn area. Show the required maximum when blocked. At 2,100 L per week, two days require 1,050 L each. Add a day, lower the target or explicitly raise the limit. At least one day and 1 L per run are required. [Timed weekly watering](PHASE-A.md#timed-weekly-watering) requires explicit panel approval, a usable tank volume and valid fill and drain times. Both timed modes limit the requested pump time to 30 minutes. Scheduled doses must fit before rain deductions.
-- The Home preview uses current credit and may change as credit decays. At dispatch, round available credit to the nearest litre, cap the deduction at the nominal dose and never consume more credit than exists. A full deduction skips the pump. The job does not change if rain arrives later.
-- Only the scheduled local minute is eligible. Leave the panel on Home or Stats. for automatic starts. A busy controller, active Test, editing, blocked inputs or a missed minute never increases another day’s dose. No backlog. Use the existing UTC or Europe/Stockholm clock. A missing or frozen clock prevents starts. The date guard prevents duplicates on a repeated autumn hour or reset. A nonexistent spring minute is skipped. The Windows clock can be set in simulation. ESP32 needs network time configured.
-- The latest local date, time, nominal litres, deduction, delivered mL and result are stored with the settings and credit in **meters16** on ESP32 and **firmware.ini** in SIL. Existing meters9 through meters15 schedules are preserved. The new record also stores the last manual dose selected on the panel. The [continuous fill and drain limits](PHASE-A.md#continuous-fill-and-drain-limits) use the saved usable volume and timing settings with a default factor of 150%. Earlier versions migrate with scheduling disabled. Screen defaults are 50% brightness and a five-minute timeout. A failed claim write blocks starting. An interrupted job never resumes after boot.
+- **Setup → Next watering** projects credit to the next start and shows nominal demand, debt, rain, delivery and carry. A fully covered dose needs no pump. A positive remainder below the minimum (default 2 mm, adjustable from 0 to 4 mm in 0.2 mm steps) becomes debt. Max/run also carries any excess. Future rain can cover debt. Changing or disabling the schedule clears debt when saved.
+- Only the scheduled local minute is eligible. Leave the panel on Home, Stats. or the saved Next watering screen for automatic starts. A busy controller, active Test, editing, blocked inputs or a missed minute never increases another day’s dose. Only an accepted dose can create debt. Use the existing UTC or Europe/Stockholm clock. A missing or frozen clock prevents starts. The date guard prevents duplicates on a repeated autumn hour or reset. A nonexistent spring minute is skipped. The Windows clock can be set in simulation. ESP32 needs network time configured.
+- The latest local date, time, nominal litres, deduction, delivered mL and result are stored with the settings and credit in **meters18** on ESP32 and **firmware.ini** in SIL. Existing meters9 through meters17 schedules are preserved. The new record also stores the last manual dose selected on the panel. The [continuous fill and drain limits](PHASE-A.md#continuous-fill-and-drain-limits) use the saved usable volume and timing settings with a default factor of 150%. Earlier versions migrate with scheduling disabled. Screen defaults are 50% brightness and a five-minute timeout. A failed claim write blocks starting. An interrupted job never resumes after boot.
 - Weekly jobs use the same sequential pump, low-float refill, stop checks and protection logic as Water Now. They allow up to 16 refills with the existing 50 L reserve. The job time budget uses 1.5 times the estimated fill (including reserve) and pump time plus two minutes, bounded between 30 minutes and four hours. These are initial engineering limits. Check actual flow rates and float span before field use. STOP on Home or the job screen cancels the remaining delivery.
 - Future work includes a longer event history, offline clock quality tracking, and weather forecasts. Neither forecast-based postponement nor automatic redistribution is part of this release.
 
@@ -114,7 +106,7 @@ Open **Setup → Weekly watering → Open**. The default is **off**, 15.0 mm/wee
 
 - Tank capacity, low/high positions, refill policy, inlet and outlet calibration, pump startup and valve settling times.
 - Minimum and maximum dose, daily and per-job limits, fill timeout, flow thresholds, grace intervals, retry policy and service timeout.
-- Credit per full event, cap, decay, quiet period, minimum time between events, credit reset and event history.
+- Collection and watering areas, cap, daily retention, memory, minimum dose and event history.
 - Weekly programmes, operating mode, schedule pause, time zone, NTP host, sync interval, clock freshness and optional manual time.
 - Wi-Fi provisioning and reconnection, device access, cloud enable and endpoint, remote permissions and credential replacement. Changes must not leave the controller inaccessible.
 - Weather location and decision parameters, display brightness and sleep, units, calibration wizard, recent jobs, alarms, firmware version and factory reset.
@@ -127,7 +119,7 @@ Open **Setup → Weekly watering → Open**. The default is **off**, 15.0 mm/wee
 | B | One metered manual job, initially without refill, flow calibration and basic protections | Deliver a requested dose within a measured tolerance, stop on low, no flow, field loss or cancel, show partial result |
 | C | Manual refill and refill protection implemented. Persistent limit settings, interruption record and broader fault injection remain | Test long doses, stop during refill, bad sensors, stuck valve, reset and invalid settings. Add the needed [SIL fault injection](SIL-PLAN.md) here |
 | D | Fixed weekly program and latest occurrence implemented. Extended history and clock monitoring remain | Run an accelerated week, including offline startup, overlaps, clock jumps, DST and reboot during delivery |
-| E | Local rain credit, area settings and Home display implemented. Integrate per-event opt-out and deductions with both timer units | Verify full-at-boot, bouncing float, valve fill, heavy rain, decay, skip, two events and restart |
+| E | Dated rain credit, deferred doses, Home preview and Stats implemented for both timer units | Verify full-at-boot, bouncing float, valve fill, heavy rain, decay, skip, two events and restart |
 | F | Browser configuration and history, remote policy and optional weather preview | Same command validation on TFT and web. No secret leakage. Weather failure leaves local operation intact |
 | G | Opt-in weather decisions, fault regression and bench validation | Replay representative weeks, verify actual flow and interlocks, then assess readiness for unattended use |
 

@@ -99,7 +99,7 @@ int main(int argc,char** argv) {
   auto stats=scenario(tree,"test_stats_ytd_recovery");
   CHECK(stats->parent()->text(0)=="test_stats.py");
   tree->setCurrentItem(stats);
-  CHECK(description->toPlainText().contains("66.7 percent"));
+  CHECK(description->toPlainText().contains("all scheduled demand"));
   stats->parent()->setCheckState(0,Qt::Checked);
   run->click();
   waitForRunner(*runner);

@@ -11,7 +11,7 @@ namespace {
 constexpr uint32_t monday=19723;
 
 // Each successful step adds exactly 1 L to all five quantities on one day.
-// A partial pass across the 104 slots resumes from the first unfinished day.
+// A partial pass across the 54 slots resumes from the first unfinished day.
 bool check(bool write,bool expectFull=false) {
   StatsHistory history(*benchStorage());
   unsigned steps=0;
@@ -19,7 +19,7 @@ bool check(bool write,bool expectFull=false) {
   for (unsigned i=0;i<7*StatsStorage::slotCount;++i) {
     const auto day=monday+i;
     StatsTotals t;
-    const auto status=history.totals(monday+727,day,day,t);
+    const auto status=history.totals(monday+377,day,day,t);
     if (status!=StatsResult::Ok) {
       Serial.printf("Read failed day %u result %d\n",i,int(status));
       return false;
@@ -27,7 +27,7 @@ bool check(bool write,bool expectFull=false) {
     for (unsigned k=0;k<statCount;++k) {
       const auto& amount=t[Stat(k)];
       if (amount.ml!=(t.activeDays ? 1000u : 0u) ||
-          amount.um!=(t.activeDays ? (k<unsigned(Stat::PumpOut) ? 7u : 33u) : 0u)) {
+          amount.um!=(t.activeDays ? (k==unsigned(Stat::TapFill) ? 0u : k==unsigned(Stat::Collected) || k==unsigned(Stat::PumpOut) ? 33u : 7u) : 0u)) {
         Serial.printf("Invalid totals day %u quantity %u\n",i,k);
         return false;
       }
@@ -52,8 +52,8 @@ bool check(bool write,bool expectFull=false) {
     if (steps%7==0) Serial.printf("Week %u committed\n",steps/7);
     delay(1);
   }
-  Serial.printf("Recorded days %u/728, slowest update %u us\n",steps,worst);
-  if (expectFull && steps!=728) return false;
+  Serial.printf("Recorded days %u/378, slowest update %u us\n",steps,worst);
+  if (expectFull && steps!=378) return false;
   size_t total=0,used=0;
   if (esp_littlefs_info("spiffs",&total,&used)==ESP_OK)
     Serial.printf("LittleFS total %u used %u free %u bytes\n",unsigned(total),unsigned(used),unsigned(total-used));

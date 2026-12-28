@@ -51,6 +51,7 @@ class Runtime {
   Runtime& operator=(const Runtime&) = delete;
 
   pumpomat::WifiUi wifiUi;
+  bool failSettingsWrites=false; // SIL fault, independent of chart and alert storage.
   pumpomat::Network& network();
   const pumpomat::Network& network() const;
   // Opt-in controller clock. Headless scenarios can still supply UTC directly.

@@ -42,10 +42,11 @@ struct Fixture {
     io=new Probe(sim,dir.path());
     sim.useStatsFiles(std::unique_ptr<StatsStorage>(io));
     MeterRecord rec;
+    rec.rain.policy.minimum10=0;
     rec.weekly.enabled=weekly;
     rec.weekly.target=30; // 140 L per occurrence
     rec.rain.creditNm=credit;
-    rec.rain.policy.decay10=0;
+    rec.rain.policy.retentionPermille=1000;
     sim.configureMeters(rec);
     sim.network().stockholm=false;
     sim.advance(4200000);
@@ -89,7 +90,7 @@ void powerCuts() {
     f.cut();
     const auto t=f.day();
     CHECK(t[Stat::Saved].ml==70000 && t[Stat::Scheduled].ml==2000);
-    CHECK(f.io->writes==2 && f.io->bytes==62);
+    CHECK(f.io->writes==2 && f.io->bytes==79);
   }
   Fixture active;
   active.clock(due);
@@ -117,21 +118,109 @@ void writeBudget() {
   }
   f.sim.advance(1400000);
   CHECK(f.day()[Stat::Manual].ml==10000);
-  CHECK(f.io->writes==1 && f.io->bytes==23);
+  CHECK(f.io->writes==1 && f.io->bytes==24);
   f.cut();
   for (int week:{0,1,26,52,103,104,150}) {
     f.clock(due+int64_t(week)*7*86400);
     StatsView v;
-    v.compare=StatsView::Both;
     for (bool monthly:{false,true}) {
-      v.monthly=monthly;
+      v.period=monthly ? StatsPeriod::Month : StatsPeriod::Week;
       v.latest();
       v.refresh(monday+7*week,f.io);
       CHECK(v.result==StatsResult::Ok);
     }
   }
   CHECK(f.io->attempts==1);
-  std::puts("4500 pulses: 1 replacement, 23 bytes. Idle, boot, seasonal jumps and chart reads: 0 additional writes");
+  std::puts("4500 pulses: 1 replacement, 24 bytes. Idle, boot, seasonal jumps and chart reads: 0 additional writes");
+}
+
+void clearPreservesBalances() {
+  sil::Runtime r;
+  MeterRecord rec;
+  rec.weekly.enabled=1;
+  rec.weekly.target=30;
+  rec.rain.policy.retentionPermille=1000;
+  rec.rain.creditNm=500000;
+  rec.debtUl=250000000;
+  rec.last.day=monday-2;
+  rec.last.outcome=Occurrence::Deferred;
+  rec.stats.sequence=3;
+  rec.last.nominal=140;
+  rec.last.area10=1400;
+  r.configureMeters(rec);
+  r.network().stockholm=false;
+  r.setClock(due-60,true);
+  r.advance(4300000);
+  CHECK(!r.savedStats().weeks.empty());
+  auto tap=[&](Input key) {
+    r.setInput(key,false); r.advance(25000);
+    r.setInput(key,true); r.advance(25000);
+  };
+  for (unsigned i=0;i<=SetupRow::ClearStats;++i) tap(Input::RearmKey);
+  tap(Input::PumpKey);
+  tap(Input::RearmKey);
+  CHECK(r.savedStats().weeks.empty());
+  r.cyclePower(200000);
+  r.advance(4300000);
+  CHECK(r.savedStats().weeks.empty() && r.savedMeters().debtUl==250000000);
+  CHECK(r.network().rainCreditMl==70000);
+  r.setClock(due,true);
+  r.advance(50000);
+  CHECK(r.output(Output::Pump) && r.network().requested==320);
+  CHECK(!r.savedMeters().debtUl && !r.savedMeters().rain.creditNm);
+}
+
+void newYearSplit() {
+  Fixture f;
+  constexpr uint32_t dec31=20088; // Tuesday, 2024
+  auto rec=f.sim.savedMeters();
+  rec.weekly.days=127;
+  rec.weekly.minute=1439;
+  rec.weekly.target=70;
+  f.sim.configureMeters(rec);
+  f.cut();
+  const auto midnight=int64_t(dec31+1)*86400;
+  f.clock(midnight-5);
+  CHECK(f.sim.output(Output::Pump));
+  f.sim.pulse(Meter::Outlet,1350);
+  f.sim.advance(50000);
+  f.clock(midnight);
+  f.io->failAt=3; // Simulate losing the second date after the first was committed.
+  f.partial();
+  f.cut();
+  f.cut();
+  const auto first=f.day(dec31),second=f.day(dec31+1);
+  CHECK(first[Stat::Demand].ml==140000 && first[Stat::Saved].ml==70000);
+  CHECK(first[Stat::Scheduled].ml==3000 && second[Stat::Scheduled].ml==2000);
+  CHECK(!second[Stat::Demand].ml && !second[Stat::Saved].ml && (second.flags&Interrupted));
+  StatsFiles disk(f.dir.path());
+  StatsHistory h(disk);
+  StatsTotals t;
+  CHECK(h.period(dec31+1,dec31+1,StatsPeriod::Year,t)==StatsResult::Ok && t.wateredMl()==2000);
+  CHECK(h.period(dec31+1,dec31,StatsPeriod::Month,t)==StatsResult::Ok && t.wateredMl()==3000);
+  CHECK(h.period(dec31+1,dec31,StatsPeriod::Week,t)==StatsResult::Ok && t.wateredMl()==5000);
+}
+
+void deferredRecovery() {
+  Fixture f;
+  auto rec=f.sim.savedMeters();
+  rec.rain.policy.minimum10=20;
+  f.sim.configureMeters(rec);
+  f.cut();
+  f.clock(due);
+  CHECK(f.sim.savedMeters().last.outcome==Occurrence::Deferred);
+  CHECK(f.sim.savedMeters().debtUl==70000000 && !f.sim.savedMeters().rain.creditNm);
+  CHECK(f.day()[Stat::Saved].ml==70000 && !f.day()[Stat::Scheduled].ml);
+  f.cut();
+  f.clock(due);
+  CHECK(f.sim.savedMeters().debtUl==70000000 && f.io->writes==1);
+  f.clock(due+2*86400);
+  CHECK(f.sim.savedMeters().debtUl==210000000 && !f.sim.output(Output::Pump));
+  f.clock(due+4*86400);
+  CHECK(!f.sim.savedMeters().debtUl && f.sim.network().requested==350);
+  f.cut();
+  f.clock(due+4*86400);
+  CHECK(!f.sim.output(Output::Pump) && !f.sim.savedMeters().debtUl);
 }
 
 void repeatedClaim() {
@@ -146,7 +235,7 @@ void repeatedClaim() {
   f.clock(due);
   f.cut();
   CHECK(f.day()[Stat::Saved].ml==280000 && f.sim.network().rainCreditMl==140000);
-  CHECK(f.io->attempts==2 && f.io->bytes==54);
+  CHECK(f.io->attempts==2 && f.io->bytes==72);
 }
 
 void jumpDuringJob() {
@@ -167,6 +256,9 @@ void jumpDuringJob() {
 int main() {
   powerCuts();
   writeBudget();
+  clearPreservesBalances();
+  newYearSplit();
+  deferredRecovery();
   repeatedClaim();
   jumpDuringJob();
 }

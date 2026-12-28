@@ -1,4 +1,4 @@
-"""Stats 7.1. Exercise the live controller, persistent history and displayed charts."""
+"""Exercise the live controller, persistent history and displayed charts."""
 from datetime import date, datetime, time, timedelta, timezone
 
 import pytest
@@ -10,6 +10,7 @@ DUE = datetime(2025, 1, 6, 5, tzinfo=timezone.utc)
 DAY = timedelta(days=1)
 WEEK = 7 * DAY
 PLAN = weekly(days=["Mon", "Wed", "Fri"], start=time(5), litres=60)
+PLAN["minimum10"] = 0
 
 
 def start(sil, clock=DUE, **options):
@@ -48,8 +49,9 @@ def keys(sil, sequence):
 
 def chart(sil, screen="watering"):
     assert sil.screenshot().labels[2] == "Stats."
-    sequence, label = {"watering": ("P", "YTD"), "year": ("PP", "Rain"),
-                       "rain": ("PPP", "Pump-out"), "pump": ("PPPP", "Water")}[screen]
+    sequence, label = {"tap": ("P", "Pump-out"), "pump": ("PP", "Rain"),
+                       "rain": ("PPP", "Water"), "watering": ("PPPP", "YTD"),
+                       "year": ("PPPPP", "Tap fill")}[screen]
     shot = keys(sil, sequence)
     assert shot.labels == ("Home", "Chart" if screen == "year" else "Options", label)
     return shot
@@ -58,9 +60,9 @@ def chart(sil, screen="watering"):
 # Precondition
 #   A calibrated outlet and a 100 square metre lawn start with no history.
 # Execution
-#   Deliver 10 L, inspect the counter while watering, then open the weekly chart.
+#   Deliver 10 L, inspect the counter while watering, then open the daily chart.
 # Expected result
-#   Only the finished job writes history. It adds 0.1 mm and a single blue bar.
+#   Only the finished job writes history. It adds 0.1 mm and a single manual delivery bar.
 def test_stats_manual_write_budget(sil: Session):
     start(sil, settings={"water_area10": 1000})
     sil.water(10)
@@ -69,10 +71,10 @@ def test_stats_manual_write_budget(sil: Session):
     end = sil.advance(30)
     sil.check("water.pumpedL", 10, tolerance=0.02)
     sil.stats(manual_ml=end.firmware.deliveredMl, manual_um=100, scheduled_ml=0,
-              manual_estimated=False, writes=1, bytes_written=23)
+              manual_estimated=False, writes=1, bytes_written=24)
     shot = chart(sil)
-    assert shot.pixel(144, 60) == shot.pixel(6, 35)
-    sil.stats("week", active_days=1, saved_permille=0, writes=1)
+    assert shot.pixel(144, 66) == shot.pixel(6, 43)
+    sil.stats("week", active_days=1, saved_permille=-1, writes=1)
 
 
 # Precondition
@@ -105,7 +107,7 @@ def test_stats_missing_clock(sil: Session):
     with pytest.raises(CommandError, match="not_ready"):
         sil.stats()
     jump(sil, DUE)
-    sil.stats(active_days=0, writes=0, saved_permille=-1)
+    sil.stats(active_days=0, writes=1, missing_coverage=True, watered_ml=0, saved_permille=-1)
     chart(sil, "year")
 
 
@@ -135,7 +137,7 @@ def test_stats_excludes_hardware_test(sil: Session):
 def test_stats_excludes_calibration(sil: Session):
     start(sil, initial_l=5, settings={"usable_ml": 200000},
           physics={"inlet_lpm": 180, "pump_lpm": 240, "outlet_ppl": 90})
-    assert keys(sil, "RRRRPP").labels[1] == "STOP"
+    assert keys(sil, "RRRRRPP").labels[1] == "STOP"
     end = sil.advance(200)
     assert end.water.suppliedL > 200 and end.water.pumpedL > 200
     assert sil.screenshot().labels[2] == "Save"
@@ -152,18 +154,19 @@ def test_stats_excludes_calibration(sil: Session):
 def test_stats_refill_and_credit(sil: Session, mode):
     timed = mode == "timed"
     start(sil, DUE - timedelta(seconds=10), initial_l=31, rain_mm=0.05,
-          settings={**PLAN, "rain_decay10": 0, "usable_ml": 240000, "inlet": not timed,
+          settings={**PLAN, "rain_retention_permille": 1000, "usable_ml": 240000, "inlet": not timed,
                     "outlet": not timed, "approve_timed_weekly": timed})
     sil.advance_to(DUE + timedelta(seconds=80))
     assert sil.status().water.suppliedL > 0
     delivered = sil.nvm().last.delivered_ml
     assert 13000 <= delivered < 13020
     reboot(sil)
-    sil.stats("week", scheduled_ml=delivered, scheduled_estimated=timed, manual_ml=0,
+    totals = sil.stats("week", demand_ml=20000, tap_fill_estimated=timed, scheduled_ml=delivered, scheduled_estimated=timed, manual_ml=0,
               saved_ml=7000, saved_permille=350, collected_ml=0, writes=2)
+    assert totals["tap_fill_ml"] > 0 and totals["completed"]
     shot = chart(sil)
-    assert shot.pixel(144, 60) == shot.pixel(6, 46)
-    assert shot.pixel(144, 94) == shot.pixel(6, 35)
+    assert shot.pixel(144, 66) == shot.pixel(6, 53)
+    assert shot.pixel(144, 94) == shot.pixel(6, 33)
 
 
 # Precondition
@@ -173,7 +176,7 @@ def test_stats_refill_and_credit(sil: Session, mode):
 # Expected result
 #   One green bar records 20 L saved and 100 percent savings. No pump runs.
 def test_stats_full_credit_once(sil: Session):
-    start(sil, DUE - timedelta(minutes=1), rain_mm=1, settings={**PLAN, "rain_decay10": 0})
+    start(sil, DUE - timedelta(minutes=1), rain_mm=1, settings={**PLAN, "rain_retention_permille": 1000})
     jump(sil, DUE)
     reboot(sil)
     jump(sil, DUE - timedelta(minutes=1))
@@ -181,7 +184,7 @@ def test_stats_full_credit_once(sil: Session):
     sil.check("water.pumpedL", 0)
     sil.stats(saved_ml=20000, watered_ml=0, saved_permille=1000, writes=1)
     shot = chart(sil)
-    assert shot.pixel(144, 94) == shot.pixel(6, 46)
+    assert shot.pixel(144, 94) == shot.pixel(6, 53)
 
 
 # Precondition
@@ -191,7 +194,7 @@ def test_stats_full_credit_once(sil: Session):
 # Expected result
 #   The claim survives. No finished delivery is invented or automatically resumed.
 def test_stats_active_power_cut(sil: Session):
-    start(sil, DUE - timedelta(minutes=1), rain_mm=0.05, settings={**PLAN, "rain_decay10": 0})
+    start(sil, DUE - timedelta(minutes=1), rain_mm=0.05, settings={**PLAN, "rain_retention_permille": 1000})
     jump(sil, DUE)
     assert sil.advance(2).water.pumpedL > 0
     sil.stats(writes=0)
@@ -206,9 +209,9 @@ def test_stats_active_power_cut(sil: Session):
 # Execution
 #   Jump to the Wednesday start minute, stop the first job and restart.
 # Expected result
-#   Monday retains the deduction. Wednesday records only the actual partial delivery.
+#   Monday retains the deduction and pre-jump delivery. Wednesday records the remaining flow.
 def test_stats_jump_during_job(sil: Session):
-    start(sil, DUE - timedelta(minutes=1), rain_mm=0.05, settings={**PLAN, "rain_decay10": 0})
+    start(sil, DUE - timedelta(minutes=1), rain_mm=0.05, settings={**PLAN, "rain_retention_permille": 1000})
     jump(sil, DUE)
     sil.advance(2)
     jump(sil, DUE + 2 * DAY)
@@ -216,23 +219,24 @@ def test_stats_jump_during_job(sil: Session):
     delivered = sil.advance(2).firmware.deliveredMl
     assert 0 < delivered < 13000
     reboot(sil)
-    sil.stats(on=DUE.date(), saved_ml=7000, watered_ml=0)
-    sil.stats(saved_ml=0, scheduled_ml=delivered)
+    first = sil.stats(on=DUE.date(), saved_ml=7000, demand_ml=20000)["scheduled_ml"]
+    assert 0 < first <= delivered
+    sil.stats(saved_ml=0, demand_ml=0, scheduled_ml=delivered-first, interrupted=True)
     sil.stats("week", active_days=2, saved_ml=7000, scheduled_ml=delivered)
     chart(sil)
 
 
 # Precondition
-#   A full tank has a 10 L usable span and zero credit efficiency.
+#   A full tank has a 10 L usable span and a zero rain cap.
 # Execution
 #   Deliver 4 L and start a heavy storm. Open the {screen} chart after automatic discharge.
 # Expected result
-#   Collection is about 4 L before credit adjustments. The longer pump-out exceeds 5 L.
+#   Collection follows actual automatic discharge, which exceeds 5 L even with credit disabled.
 @pytest.mark.parametrize("screen", ["rain", "pump"])
 def test_stats_storm(sil: Session, screen):
     start(sil, initial_l=12, physics=dict(capacity_l=15, high_l=12, low_l=2,
           hysteresis_l=0.5, pump_lpm=60), settings={"usable_ml": 10000, "rain_pump_l": 2,
-          "rain_efficiency": 0, "collect_area10": 100})
+          "rain_cap10": 0, "collect_area10": 100})
     sil.advance(1)
     manual = dose(sil, 4)
     sil.rain(120)
@@ -241,7 +245,7 @@ def test_stats_storm(sil: Session, screen):
     assert not sil.advance(8).firmware.draining
     sil.check("firmware.rainCreditMl", 0)
     t = sil.stats(manual_ml=manual, saved_ml=0, collected_estimated=True, pump_out_estimated=False)
-    assert 4000 <= t["collected_ml"] < 4050 and t["pump_out_ml"] > 5000
+    assert t["collected_ml"] == t["pump_out_ml"] > 5000
     sil.stats(collected_um=(t["collected_ml"] + 5) // 10, pump_out_um=(t["pump_out_ml"] + 5) // 10)
     shot = chart(sil, screen)
     assert shot.pixel(144, 95) == shot.pixel(6, 35)
@@ -262,27 +266,27 @@ def test_stats_named_memory(sil: Session):
     start(sil)
     sil.stats(writes=0, slots=0)
     start(sil, nvm="first")
-    sil.stats(manual_ml=first, writes=1, bytes_written=23)
+    sil.stats(manual_ml=first, writes=1, bytes_written=24)
     chart(sil)
 
 
 # Precondition
 #   History begins on a Monday and the system is idle through the following seasons.
 # Execution
-#   Jump ahead 103 weeks, then one more. Water again in the reused slot.
+#   Jump ahead 51 weeks, then one more. Water again in the new week.
 # Expected result
 #   Inactivity adds no writes. The old week expires and its volume never reappears.
 def test_stats_retention_boundary(sil: Session):
     start(sil)
     first = dose(sil, 2)
-    jump(sil, DUE + 103 * WEEK)
+    jump(sil, DUE + 51 * WEEK)
     sil.stats("week", on=DUE.date(), manual_ml=first, writes=1)
-    jump(sil, DUE + 104 * WEEK)
+    jump(sil, DUE + 52 * WEEK)
     with pytest.raises(CommandError, match="outside retained"):
-        sil.stats(on=DUE.date())
+        sil.stats("week", on=DUE.date())
     sil.stats("week", active_days=0, slots=1, writes=1)
     second = dose(sil, 5)
-    sil.stats("week", manual_ml=second, slots=1, writes=2)
+    sil.stats("week", manual_ml=second, slots=2, writes=2)
     chart(sil)
 
 
@@ -302,55 +306,35 @@ def test_stats_leap_month(sil: Session):
     sil.stats("month", manual_ml=march, active_days=1)
     sil.stats("week", manual_ml=feb + march, active_days=2)
     chart(sil)
-    shot = keys(sil, "RRPVRPV")
+    shot = keys(sil, "RRPPVRPV")
     assert shot.labels == ("Older", "Done", "Newer")
     assert shot.pixel(108, 110) == (255, 255, 255)
 
 
-# Precondition
-#   The first week of 2021 follows an ISO year with 53 weeks.
-# Execution
-#   Water 52 weeks apart, select Both and inspect the outlined previous bar.
-# Expected result
-#   The prior job in week 2 of 2020 is paired with week 1 of 2021. The outline is hollow.
-def test_stats_week_comparison(sil: Session):
-    current = datetime(2021, 1, 4, 12, tzinfo=timezone.utc)
-    previous = current - 52 * WEEK
-    start(sil, previous)
-    prior = dose(sil, 3)
-    jump(sil, current)
-    main = dose(sil, 6)
-    sil.stats("week", on=previous.date(), manual_ml=prior)
-    sil.stats("week", manual_ml=main)
-    chart(sil)
-    shot = keys(sil, "RRRRPPVRPV")
-    blue = shot.pixel(6, 35)
-    assert shot.pixel(138, 94) == blue != shot.pixel(140, 94)
-    assert shot.pixel(150, 94) == blue
-    assert shot.pixel(138, 110) == (255, 255, 255)
-    sil.stats(writes=2)
+def test_stats_daily_window(sil: Session):
+    start(sil)
+    first = dose(sil, 3)
+    jump(sil, DUE + 6 * DAY)
+    sil.stats(on=DUE.date(), manual_ml=first, partial=False)
+    jump(sil, DUE + WEEK)
+    with pytest.raises(CommandError, match="outside retained"):
+        sil.stats(on=DUE.date())
+    sil.stats("week", on=DUE.date(), manual_ml=first, writes=1)
+    sil.stats("month", manual_ml=first, writes=1)
 
 
-# Precondition
-#   A 10 square metre lawn receives water in February of two consecutive years.
-# Execution
-#   Water on leap day and again on 15 February next year. Select Monthly, mm and Both.
-# Expected result
-#   The full prior month includes leap day. The partial current month has twice the depth.
-def test_stats_month_comparison_mm(sil: Session):
+def test_stats_month_window_mm(sil: Session):
     leap = datetime(2024, 2, 29, 12, tzinfo=timezone.utc)
     start(sil, leap, settings={"water_area10": 100})
     prior = dose(sil, 4)
-    jump(sil, datetime(2025, 2, 15, 12, tzinfo=timezone.utc))
-    current = dose(sil, 8)
+    jump(sil, datetime(2025, 1, 15, 12, tzinfo=timezone.utc))
     sil.stats("month", on=leap.date(), manual_um=(prior + 5) // 10)
+    sil.stats("year", active_days=0, manual_ml=0)
+    jump(sil, datetime(2025, 2, 15, 12, tzinfo=timezone.utc))
+    with pytest.raises(CommandError, match="outside retained"):
+        sil.stats("month", on=leap.date())
+    current = dose(sil, 8)
     sil.stats("month", manual_um=(current + 5) // 10)
-    chart(sil)
-    shot = keys(sil, "RRPRPRPPV")
-    blue = shot.pixel(6, 35)
-    assert shot.pixel(130, 94) == blue != shot.pixel(130, 65)
-    assert shot.pixel(146, 65) == blue
-    assert shot.pixel(145, 55) == (255, 174, 0)
 
 
 # Precondition
@@ -358,16 +342,16 @@ def test_stats_month_comparison_mm(sil: Session):
 # Execution
 #   Deliver 10 L manually, cross the scheduled minute, reboot and open YTD.
 # Expected result
-#   Manual demand remains in the denominator and rain covers 66.7 percent of the total.
+#   Rain covered all scheduled demand. Manual watering leaves that percentage unchanged.
 def test_stats_ytd_recovery(sil: Session):
-    start(sil, DUE - timedelta(minutes=2), rain_mm=1, settings={**PLAN, "rain_decay10": 0})
+    start(sil, DUE - timedelta(minutes=2), rain_mm=1, settings={**PLAN, "rain_retention_permille": 1000})
     actual = dose(sil, 10)
     jump(sil, DUE)
     reboot(sil)
-    sil.stats("year", manual_ml=actual, scheduled_ml=0, saved_ml=20000, saved_permille=667)
+    sil.stats("year", manual_ml=actual, scheduled_ml=0, saved_ml=20000, saved_permille=1000)
     shot = chart(sil, "year")
-    assert shot.pixel(54, 62) == shot.pixel(6, 27)
-    assert shot.pixel(55, 62) == shot.pixel(6, 43)
+    assert shot.pixel(6, 92) == shot.pixel(6, 79)
+    assert shot.pixel(154, 92) == shot.pixel(6, 79)
 
 
 # Precondition
@@ -375,16 +359,18 @@ def test_stats_ytd_recovery(sil: Session):
 # Execution
 #   Begin a job just before local midnight and finish while UTC still reads June 30.
 # Expected result
-#   Delivery belongs to July 1 locally and June remains empty.
+#   Both local months contain their share of the same delivery.
 def test_stats_stockholm_midnight(sil: Session):
     start(sil, datetime(2025, 6, 30, 21, 59, 54, tzinfo=timezone.utc), zone="Europe/Stockholm")
     sil.check("firmware.offsetMinutes", 120)
     actual = dose(sil, 5)
-    sil.stats("month", on=date(2025, 6, 30), active_days=0)
-    sil.stats(on=date(2025, 7, 1), manual_ml=actual)
-    sil.stats("month", manual_ml=actual)
+    june = sil.stats("month", on=date(2025, 6, 30), active_days=1)["manual_ml"]
+    assert 0 < june < actual
+    sil.stats(on=date(2025, 7, 1), manual_ml=actual-june)
+    sil.stats("month", manual_ml=actual-june)
+    sil.stats("year", manual_ml=actual)
     chart(sil)
-    keys(sil, "RRPV")
+    keys(sil, "RRPPV")
 
 
 # Precondition

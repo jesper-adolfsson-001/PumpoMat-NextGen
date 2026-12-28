@@ -1,4 +1,5 @@
 #include "PumpoMat.h"
+#include "PumpOutRain.h"
 #include "sprinkl.h"
 #include <stdio.h>
 
@@ -32,8 +33,15 @@ void Application::setup() {
   control.calibration={stored.tank,stored.lastCalibration};
   const auto volume=stored.usableMl==UINT32_MAX ? stored.tank.usableMl : stored.usableMl;
   control.flow.settings.usableMl=volume<=MeterSettings::maxUsableMl ? unsigned(volume) : 0;
-  control.credit.restore(stored.rain,hal.millis());
-  control.flow.settings.rain=control.credit.settings();
+  if (stored.rain.policy.valid()) {
+    control.flow.settings.rain=stored.rain.policy;
+    control.balance.credit.configure(stored.rain.policy.creditSettings());
+    if (!control.balance.credit.restore(stored.creditDay,stored.credits,stored.rain.creditNm))
+      control.storageWarning=true;
+    control.balance.debtUl=stored.debtUl;
+  } else control.storageWarning=true;
+  savedMl=stored.savedMl;
+  delivery=stored.delivery;
   control.flow.settings.timing=stored.timing;
   control.flow.settings.timing.resolve(stored.tank);
   auto& cfg=control.flow.settings;
@@ -100,6 +108,9 @@ void Application::dispatch(Command cmd) {
 }
 
 void Application::startWatering(unsigned litres) {
+  tapUl=0;
+  deliveryDay=eventDay();
+  manualBoundaryMl=0;
   job.start(control,litres,hal.millis(),false,keys.pressed!=0);
   nav.page=Page::Job;
   hal.log(job.active() ? "Manual watering started\n" : "Manual start blocked\n");
@@ -115,6 +126,7 @@ bool Application::persist(const MeterSettings& settings,const CalibrationResult&
   record.runLimit=settings.runLimit;
   if (reset!=Reset::Factory) {
     record.last=schedule.last;
+    record.delivery=delivery;
     record.manualLitres=manualLitres>settings.runLimit ? settings.runLimit : manualLitres;
   }
   record.usableMl=settings.usableMl;
@@ -123,15 +135,32 @@ bool Application::persist(const MeterSettings& settings,const CalibrationResult&
   record.tank=calibration.tank;
   record.lastCalibration=calibration.info;
   record.timing=settings.timing;
-  record.rain=control.credit.snapshot(settings.rain,network ? network->utc : 0);
-  if (reset!=Reset::None) record.rain.creditNm=0;
+  auto next=control.balance;
+  next.credit.configure(settings.rain.creditSettings());
+  if (reset!=Reset::None) next.credit.clear();
+  if (reset==Reset::Factory || settings.weekly!=control.flow.settings.weekly) next.debtUl=0;
+  record.rain.policy=settings.rain;
+  record.rain.utc=network ? network->utc : 0;
+  record.rain.creditNm=next.credit.depthNm();
+  record.creditDay=next.credit.date();
+  next.credit.store(record.credits);
+  record.debtUl=next.debtUl;
+  record.savedMl=reset==Reset::Factory ? 0 : savedMl;
   const bool ok=hal.saveMeterSettings(record);
   const auto now=hal.millis();
   control.storageWarning=!ok;
   control.alerts.observe(Alert::Save,control.storageError(),now);
   if (ok) {
     manualLitres=record.manualLitres;
-    control.credit.saved(record.rain,now);
+    if (reset!=Reset::Factory && control.balance.debtUl && !next.debtUl) {
+      StatsDelta closing;
+      closing.flags=DebtChanged;
+      queueEvent({eventDay(),settings.rain.waterArea10,0,closing});
+    }
+    control.balance=next;
+    forecastDirty=true;
+    savedMl=record.savedMl;
+    balanceDirty=balanceRetry=false;
     schedule.dirty=false;
   }
   return ok;
@@ -153,6 +182,7 @@ void Application::clearStatistics() {
   }
   if (!storage->clearHistory()) return;
   pendingCount=0;
+  undated=false;
   control.statsWarning=false;
   dashboard.stats.latest();
   dashboard.stats.dirty=true;
@@ -222,6 +252,11 @@ void Application::save(const MeterSettings& settings,const CalibrationResult& ca
 
 void Application::navigate(unsigned edges,unsigned step) {
   const bool left=edges&1, middle=edges&2, right=edges&4;
+  if (nav.page==Page::NextWatering) {
+    if (left) nav.page=Page::Meters;
+    else if (right && !(nav.draft!=control.flow.settings)) nav=Navigation{};
+    return;
+  }
   if (nav.page==Page::Wifi) {
     wifiInput(left,middle,right);
     dashboard.invalidate();
@@ -395,17 +430,20 @@ void Application::navigate(unsigned edges,unsigned step) {
     const bool area=nav.row==SetupRow::CollectArea || nav.row==SetupRow::WaterArea;
     auto& value=nav.row==SetupRow::CollectArea ? rain.collectArea10 :
                 nav.row==SetupRow::WaterArea ? rain.waterArea10 :
-                nav.row==SetupRow::Efficiency ? rain.efficiency :
-                nav.row==SetupRow::Decay ? rain.decay10 : rain.cap10;
-    const unsigned limit=area ? RainPolicy::maxArea10 :
-                         nav.row==SetupRow::Efficiency ? RainPolicy::maxEfficiency : RainPolicy::maxDepth10;
+                nav.row==SetupRow::Retention ? rain.retentionPermille :
+                nav.row==SetupRow::Memory ? rain.memoryDays :
+                nav.row==SetupRow::Minimum ? rain.minimum10 : rain.cap10;
+    const unsigned limit=area ? RainPolicy::maxArea10 : nav.row==SetupRow::Retention ? 1000 :
+                         nav.row==SetupRow::Memory ? 14 : nav.row==SetupRow::Minimum ? 40 : RainPolicy::maxDepth10;
+    if (nav.row==SetupRow::Retention) step*=10;
+    if (nav.row==SetupRow::Minimum) step*=2;
     if (middle) nav.page=Page::Meters;
     else {
       if (area) {
         value=((value+5)/10)*10;
         step*=10;
       }
-      if (left) value=value>step ? value-step : (area ? 10u : 0u);
+      if (left) value=value>step ? value-step : (area ? 10u : nav.row==SetupRow::Memory ? 1u : 0u);
       else if (right) value=value+step>limit ? limit : value+step;
     }
     return;
@@ -440,7 +478,7 @@ void Application::navigate(unsigned edges,unsigned step) {
         case SetupRow::Limit: case SetupRow::InletPpl: case SetupRow::OutletPpl:
         case SetupRow::Usable: case SetupRow::Fill: case SetupRow::Drain: nav.page=Page::Calibration; break;
         case SetupRow::CollectArea: case SetupRow::WaterArea:
-        case SetupRow::Efficiency: case SetupRow::Decay: case SetupRow::Cap:
+        case SetupRow::Retention: case SetupRow::Memory: case SetupRow::Minimum: case SetupRow::Cap:
           nav.page=Page::RainEdit;
           break;
         case SetupRow::Save:
@@ -457,6 +495,9 @@ void Application::navigate(unsigned edges,unsigned step) {
         case SetupRow::ClearRain:
           nav.saveFailed=false;
           nav.page=Page::ClearRain;
+          break;
+        case SetupRow::NextWatering:
+          nav.page=Page::NextWatering;
           break;
         case SetupRow::Weekly:
           nav.saveFailed=false;
@@ -491,21 +532,40 @@ void Application::navigate(unsigned edges,unsigned step) {
     nav.draft=control.flow.settings;
   } else if (right) {
     nav.page=Page::Stats;
-    dashboard.stats.screen=StatsView::Water;
+    dashboard.stats.screen=StatsView::Tap;
     dashboard.stats.mode=StatsView::Chart;
     dashboard.stats.latest();
   }
 }
 
-void Application::account(Stat kind,uint32_t ml,bool timed) {
-  const auto& policy=control.flow.settings.rain;
-  const auto area=kind==Stat::Manual ? policy.waterArea10 : policy.collectArea10;
-  queueEvent({eventDay(),ml,area,0,kind,timed});
+void Application::accountDrain(uint32_t day) {
+  const auto end=control.flow.outlet.microlitres;
+  const auto ul=end-drainStartUl;
+  drainStartUl=end;
+  const auto& cfg=control.flow.settings;
+  PumpOutRain rain;
+  if (!ul || !calculatePumpOutRain(ul,cfg.rain.collectArea10,cfg.rain.waterArea10,!cfg.outlet,rain)) return;
+  if (control.balance.credit.add(day,rain.effectiveNm())) balanceDirty=forecastDirty=true;
+  StatsDelta delta;
+  const auto ml=uint32_t((ul+500)/1000);
+  delta.set(Stat::Collected,ml,true);
+  delta.set(Stat::PumpOut,ml,rain.timed);
+  queueEvent({day,cfg.rain.collectArea10,0,delta});
+}
+
+void Application::accountDelivery(uint32_t day,uint32_t area10,uint32_t receipt,uint32_t ml,
+                                  uint32_t tapMl,bool scheduled,bool timed,bool tapTimed,uint8_t flags) {
+  StatsDelta delta;
+  delta.set(scheduled ? Stat::Scheduled : Stat::Manual,ml,timed);
+  delta.set(Stat::TapFill,tapMl,tapTimed);
+  delta.flags=flags;
+  if (ml || tapMl || flags) queueEvent({day,area10,receipt,delta});
 }
 
 void Application::queueEvent(Event event) {
-  if (!event.ml || !hal.statsStorage()) return;
+  if (!hal.statsStorage()) return;
   if (!event.day) {
+    undated=true;
     hal.log("Stats skipped, clock unavailable\n");
     return;
   }
@@ -517,16 +577,29 @@ void Application::queueEvent(Event event) {
   pending[pendingCount++]=event;
 }
 
-// The same two receipts are replayed from the last durable occurrence on boot.
-// A claim survives a power cut during watering, but no delivery is inferred.
+// Demand and savings belong to the claim. Each local delivery date has
+// its own receipt, so a restart can replay any prefix of the transaction.
 void Application::accountSchedule() {
   const auto& last=schedule.last;
-  if (!claim.sequence || claim.finishedDay==StatsClaim::clearedDay || !last.day || last.outcome==Occurrence::Missed ||
-      last.outcome==Occurrence::Failed || last.outcome==Occurrence::None) return;
-  queueEvent({last.day,last.deducted*1000u,last.area10,claim.sequence,Stat::Saved,false});
-  if (last.outcome!=Occurrence::Claimed && last.outcome!=Occurrence::Rain)
-    queueEvent({claim.finishedDay,last.deliveredMl,last.area10,claim.sequence+1,
-                Stat::Scheduled,claim.timed!=0});
+  if (!claim.sequence || claim.finishedDay==StatsClaim::clearedDay || !last.day ||
+      last.outcome==Occurrence::Missed || last.outcome==Occurrence::Failed || last.outcome==Occurrence::None) return;
+  StatsDelta decision;
+  decision.set(Stat::Demand,last.nominal*1000u);
+  decision.set(Stat::Saved,savedMl);
+  decision.flags=uint8_t(delivery.flags);
+  decision.debtUm=delivery.debtUm;
+  if (last.outcome==Occurrence::Rain) decision.flags|=Covered;
+  if (last.outcome==Occurrence::Deferred) decision.flags|=Deferred;
+  if (last.outcome==Occurrence::Claimed) decision.flags|=Interrupted|MissingCoverage;
+  queueEvent({last.day,last.area10,claim.sequence,decision});
+  if (last.outcome==Occurrence::Claimed || last.outcome==Occurrence::Rain || last.outcome==Occurrence::Deferred) return;
+  const auto first=delivery.firstMl<=last.deliveredMl ? delivery.firstMl : 0;
+  if (delivery.firstDay || first || delivery.firstTapMl)
+    accountDelivery(delivery.firstDay,last.area10,claim.sequence+1,first,delivery.firstTapMl,
+                    true,claim.timed,delivery.tapTimed,0);
+  accountDelivery(claim.finishedDay,last.area10,claim.sequence+(delivery.firstDay ? 2 : 1),
+                  last.deliveredMl-first,delivery.tapMl,true,claim.timed,delivery.tapTimed,
+                  last.outcome==Occurrence::Interrupted ? Interrupted : Completed);
 }
 
 void Application::flushStats(uint32_t now) {
@@ -536,9 +609,7 @@ void Application::flushStats(uint32_t now) {
     const auto& e=pending[0];
     RainPolicy policy;
     policy.waterArea10=policy.collectArea10=e.area10;
-    StatsDelta delta;
-    delta.set(e.kind,e.ml,e.timed);
-    const auto result=history.record(e.day,delta,policy,e.receipt);
+    const auto result=history.record(e.day,e.delta,policy,e.receipt);
     if (result==StatsResult::StorageError) {
       failedAt=now;
       control.statsWarning=true;
@@ -555,6 +626,7 @@ void Application::flushStats(uint32_t now) {
 void Application::finishSchedule() {
   auto& last=schedule.last;
   claim.finishedDay=eventDay();
+  delivery.tapMl=uint32_t((tapUl+500)/1000);
   last.deliveredMl=job.deliveredMl;
   last.outcome=job.result!=Watering::Result::Complete ? Occurrence::Interrupted :
                job.timed ? Occurrence::Estimated : Occurrence::Done;
@@ -617,7 +689,10 @@ void Application::updateAlertClock() {
   const bool moving=network && network->utc!=lastUtc;
   const unsigned next=moving && schedule.minute>=0 && network->stockholm==lastZone
                       ? schedule.next(weekly) : 0;
+  const auto oldDay=schedule.today;
+  const auto oldMinute=schedule.minute;
   if (network) updateCalendar();
+  if (oldDay!=schedule.today || oldMinute!=schedule.minute) forecastDirty=true;
   const bool valid=network && schedule.minute>=0;
   const int64_t local=valid ? network->utc+zoneMinutes*60 : 0;
   control.alerts.setTime(local>0 && local<=UINT32_MAX ? uint32_t(local) : 0);
@@ -647,27 +722,42 @@ void Application::tickSchedule(bool idle) {
   last.area10=cfg.rain.waterArea10;
   last.nominal=w.dose(Schedule::weekday(last.day),cfg.rain.waterArea10);
   last.outcome=Occurrence::Missed;
-  if (!running) schedule.dirty=true;
+  if (!running) { schedule.dirty=true; savedMl=0; }
   if (!idle || cfg.weeklyError() ||
       Watering::check(control,last.nominal)!=Watering::Result::None) {
     skipped();
     hal.log("Weekly watering skipped: busy or blocked\n");
     return;
   }
-  last.deducted=Schedule::discount(w,last.nominal,control.credit.amount());
-  const auto litres=last.nominal-last.deducted;
-  last.outcome=litres ? Occurrence::Claimed : Occurrence::Rain;
+  const auto dose=planDose(cfg,last.day,control.balance,cfg.rain.minimum10);
+  const auto litres=dose.requestLitres;
+  const bool deferred=dose.outcome==ScheduledDose::Outcome::Deferred;
+  if (!litres && !deferred && dose.outcome!=ScheduledDose::Outcome::Covered) {
+    skipped();
+    return;
+  }
+  savedMl=uint32_t((dose.savedUl+500)/1000);
+  last.deducted=unsigned((dose.savedUl+500000)/1000000);
+  last.outcome=litres ? Occurrence::Claimed : deferred ? Occurrence::Deferred : Occurrence::Rain;
   // Claim the local date and spend rain in a single save before either output.
   const auto previousClaim=claim;
-  // Even receipts identify savings, the following odd receipt is delivery.
-  claim.sequence+=2;
+  const auto previousDelivery=delivery;
+  delivery={};
+  delivery.tapTimed=!cfg.inlet;
+  if (dose.after.debtUl!=control.balance.debtUl) {
+    delivery.flags=DebtChanged;
+    delivery.debtUm=uint32_t((cfg.rain.depthNm(dose.after.debtUl)+500)/1000);
+  }
+  claim.sequence+=3;
   claim.finishedDay=0;
   claim.timed=!cfg.outlet;
-  const auto before=control.credit;
-  if (last.deducted) control.credit.consume(uint64_t(last.deducted)*1000000);
+  const auto before=control.balance;
+  control.balance=dose.after;
   if (!persist(cfg,control.calibration)) {
-    control.credit=before;
+    control.balance=before;
+    savedMl=0;
     claim=previousClaim;
+    delivery=previousDelivery;
     last.outcome=Occurrence::Failed;
     last.deducted=0;
     schedule.dirty=false;
@@ -675,11 +765,14 @@ void Application::tickSchedule(bool idle) {
     hal.log("Weekly watering blocked: claim save failed\n");
     return;
   }
-  if (!litres) { accountSchedule(); hal.log("Weekly watering skipped: rain\n"); return; }
+  if (!litres) { accountSchedule(); hal.log(deferred ? "Weekly watering deferred\n" : "Weekly watering skipped: rain\n"); return; }
+  tapUl=0;
+  deliveryDay=eventDay();
   job.start(control,litres,hal.millis(),true);
   if (!job.active()) {
     skipped();
-    control.credit=before;
+    control.balance=before;
+    savedMl=0;
     last.deducted=0;
     finishSchedule();
     return;
@@ -717,7 +810,11 @@ void Application::publish() {
   n.runLimit=control.flow.settings.runLimit;
   n.drainMsPerL=control.flow.settings.timing.drain;
   n.tankPercent=control.level.percent();
-  n.rainCreditMl=unsigned(control.credit.amount()/1000);
+  n.rainCreditMl=unsigned(control.creditUl()/1000);
+  if (forecastDirty) {
+    n.forecast=schedule.preview(control.flow.settings,control.balance);
+    forecastDirty=false;
+  }
   n.inletMl=control.flow.inlet.microlitres/1000;
   n.outletMl=control.flow.outlet.microlitres/1000;
   n.manualStatus=job.status();
@@ -754,7 +851,6 @@ void Application::loop() {
   const bool wasBusy=job.active() || control.active() || nav.testing();
   const bool wasDraining=control.draining();
   const bool backgroundTest=nav.page==Page::TestHome;
-  control.credit.advance(hal.millis(),network ? network->utc : 0);
   const auto revision=control.alerts.revision();
   const auto previousDay=eventDay();
   const bool viewingStats=nav.page==Page::Stats;
@@ -764,9 +860,38 @@ void Application::loop() {
     nav.wifiScreen=WifiScreen::Status;
   updateAlertClock();
   const bool calibrating=nav.page==Page::Wizard && nav.run.active();
-  const auto rain=control.update(calibrating);
-  if (rain && !calibrating && !nav.testing())
-    account(Stat::Collected,uint32_t((rain+500)/1000),true);
+  const auto& cfg=control.flow.settings;
+  if (wasDraining && previousDay!=eventDay()) accountDrain(previousDay);
+  if (job.active() && eventDay()!=deliveryDay) {
+    // Close the previous date before sampling the new one. Never write
+    // flash while a pump or valve is operating.
+    const auto tap=uint32_t((tapUl+500)/1000);
+    if (job.scheduled) {
+      delivery.firstDay=deliveryDay;
+      delivery.firstMl=job.deliveredMl;
+      delivery.firstTapMl=tap;
+    } else {
+      accountDelivery(deliveryDay,cfg.rain.waterArea10,0,job.deliveredMl-manualBoundaryMl,tap,false,job.timed,!cfg.inlet,0);
+      manualBoundaryMl=job.deliveredMl;
+    }
+    deliveryDay=eventDay();
+    tapUl=0;
+  }
+  if (undated && eventDay()) {
+    StatsDelta gap;
+    gap.flags=MissingCoverage;
+    undated=false;
+    queueEvent({eventDay(),cfg.rain.waterArea10,0,gap});
+  }
+  auto& credit=control.balance.credit;
+  if (eventDay()>credit.date()) {
+    if (credit.depthNm()) balanceDirty=true;
+    credit.advance(eventDay());
+  }
+  const bool filling=job.active() && control.valve.command;
+  const auto inlet=control.flow.inlet.microlitres;
+  control.update(calibrating);
+  if (filling) tapUl+=control.flow.inlet.microlitres-inlet;
   const auto now=hal.millis();
   unsigned edges=keys.poll(hal,now);
   // Never acknowledge a different trip from the one displayed. Keep Stop
@@ -807,7 +932,9 @@ void Application::loop() {
     job.update(control,now,cancel,!keys.pressed);
     if (!job.active()) {
       if (job.scheduled) finishSchedule();
-      else account(Stat::Manual,job.deliveredMl,job.timed);
+      else accountDelivery(eventDay(),cfg.rain.waterArea10,0,job.deliveredMl-manualBoundaryMl,
+                           uint32_t((tapUl+500)/1000),false,job.timed,!cfg.inlet,
+                           job.result==Watering::Result::Complete ? Completed : Interrupted);
       char message[96];
       snprintf(message,sizeof(message),"%s %u L: %s, %u mL %s\n",
                job.scheduled ? "Weekly" : "Manual",job.target,Watering::description(job.result),job.deliveredMl,job.timed ? "estimated" : "delivered");
@@ -839,27 +966,27 @@ void Application::loop() {
     const unsigned step=nav.page==Page::Volume ? 1 :
                         nav.page==Page::Calibration && nav.row==SetupRow::Brightness ? 1 :
                         (nav.page==Page::WeekValue || nav.page==Page::Dose) && now-heldSince>=3000 ? 100 :
-                        nav.page==Page::RainEdit && nav.row!=SetupRow::Efficiency && now-heldSince>=3000 ? 100 :
+                        nav.page==Page::RainEdit && nav.row!=SetupRow::Retention && now-heldSince>=3000 ? 100 :
                         nav.page==Page::Calibration && (nav.row==SetupRow::Usable || SetupRow::timing(nav.row)) && now-heldSince>=4000 ? 1000 :
                         nav.page==Page::Calibration && now-heldSince>=2500 ? 100 :
                         now-heldSince>=1200 ? 10 : 1;
     navigate(keys.pressed,step);
     repeatAt=now+75;
   }
-  const bool dashboardIdle=nav.page==Page::Home || nav.page==Page::Stats;
+  // The read-only forecast must not block the job it describes.
+  const bool dashboardIdle=nav.page==Page::Home || nav.page==Page::Stats ||
+                           (nav.page==Page::NextWatering && !(nav.draft!=cfg));
   const bool idleContext=!job.active() && (dashboardIdle || nav.page==Page::Alerts) &&
                          !wasDraining && remote==Command::None;
   const bool idle=idleContext && !keys.pressed;
-  if (wasDraining && !control.draining()) {
-    const auto ul=control.flow.outlet.microlitres-drainStartUl;
-    account(Stat::PumpOut,uint32_t((ul+500)/1000),!control.flow.settings.outlet);
-  }
+  if (wasDraining && !control.draining()) accountDrain(eventDay());
   // Keep flash writes outside active actuator commands and calibration.
   tickSchedule(idle && !wasBusy && !edges && dashboardIdle);
-  if ((schedule.dirty || control.credit.due(hal.millis())) && !control.active() && !nav.run.active() &&
+  if ((schedule.dirty || (balanceDirty && (!balanceRetry || now-balanceFailedAt>=30000))) && !control.active() && !nav.run.active() &&
       !persist(control.flow.settings,control.calibration)) {
     schedule.dirty=false;
-    control.credit.retryLater(now);
+    balanceRetry=true;
+    balanceFailedAt=now;
   }
   if (!control.active() && !job.active() && !nav.run.active()) {
     const auto queued=pendingCount;

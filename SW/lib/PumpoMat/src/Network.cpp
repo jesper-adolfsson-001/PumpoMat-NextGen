@@ -86,13 +86,18 @@ void Network::status(char* buffer, unsigned size) const {
     "\"requestedLitres\":%u,\"deliveredMl\":%u,\"runLimit\":%u,"
     "\"pump\":%d,\"valve\":%d,\"pumpRearmed\":%d,\"valveRearmed\":%d,"
     "\"tankPercent\":%d,\"rainCreditMl\":%u,"
+    "\"nextDay\":%u,\"nextMinute\":%u,\"nextOutcome\":\"%s\",\"nextNominalLitres\":%u,"
+    "\"nextDebtMl\":%llu,\"nextRainMl\":%llu,\"nextLitres\":%u,\"nextCarryMl\":%llu,"
     "\"jobTimed\":%d,\"drainMsPerL\":%u,\"inletMl\":%llu,\"outletMl\":%llu,"
     "\"inletPulses\":%llu,\"outletPulses\":%llu}",
     ready,(long long)utc,offsetMinutes(),stockholm?"Europe/Stockholm":"UTC",
     ids,alertId(Alert(latestAlert)),
     field,low,high,!field,field && !low && !high,inletEnabled,outletEnabled,fillVolumeTrip,drainVolumeTrip,fillTimeout,drainTimeout,rainLimitTrip,inletOffFlow,outletOffFlow,rainTimeout,stillFull,draining,testing,inletWarning,outletTrip,
     calibrating,manualAllowed,manualBusy,manualStatus,weeklyEnabled,weeklyJob,requested,delivered,runLimit,pump,valve,pumpRearmed,valveRearmed,
-    tankPercent,rainCreditMl,jobTimed,drainMsPerL,(unsigned long long)inletMl,(unsigned long long)outletMl,
+    tankPercent,rainCreditMl,forecast.day,forecast.minute,forecast.status(),forecast.nominalLitres,
+    (unsigned long long)((forecast.debtUl+500)/1000),(unsigned long long)((forecast.savedUl+500)/1000),
+    forecast.requestLitres,(unsigned long long)((forecast.carryUl+500)/1000),
+    jobTimed,drainMsPerL,(unsigned long long)inletMl,(unsigned long long)outletMl,
     (unsigned long long)inlet,(unsigned long long)outlet);
 }
 

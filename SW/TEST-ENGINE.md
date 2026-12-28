@@ -82,7 +82,7 @@ uv run --locked python -m pytest -v tests/python/test_regression.py --sil-report
 | --- | --- |
 | Manual delivery | A small tank forces three refills without overlapping coils. A separate 75 L job crosses the 30,000-pulse counter boundary. |
 | Weekly delivery | A Monday dose consumes 7 L of rain credit, refills and persists across a reboot in both metered and timed modes. |
-| Heavy rain | A full event credits the lawn once. Rain outruns the pump, overflow occurs and the system recovers when rain ends. |
+| Heavy rain | Automatic discharge earns credit once when pumping stops. Rain outruns the pump, overflow occurs and the system recovers when rain ends. |
 | Calibration | All four inlet and outlet meter combinations go through the panel. Save persists volume, timing and meter settings. Cancelling during filling preserves the original settings. |
 | Faults and recovery | An 18 V supply trips the field interlock. A jammed valve reaches the timed limit. Double readings trip each volume guard. A blocked pump requires acknowledgement before a successful retry. |
 
@@ -135,20 +135,20 @@ A rejected request raises `CommandError` with command, code and time_us. Inspect
 
 ## Stats regression scenarios
 
-Select **test_stats.py** in Test Runner and click **Run selected** to run all 20 [Stats scenarios](tests/python/test_stats.py). Each case starts an isolated engine. The final TFT screen appears in the runner and the offline report. The **Recorded comparisons** section includes expected and observed values for each statistics check.
+Select **test_stats.py** for [history and panel checks](tests/python/test_stats.py) or **test_watering_season.py** for [seasonal scenarios](tests/python/test_watering_season.py). Click **Run selected**. The seasonal cases cover the three worked examples, a dry week, winter restart, a limited dose, missing time, failed storage, lost pulses and interrupted power. The native wifi_sil test checks offline accounting through reconnection. Each case starts an isolated engine. The final TFT screen appears in the runner and the offline report. The **Recorded comparisons** section includes expected and observed values for each statistics check.
 
 From **SW**, generate a separate report with the local Release engine.
 
 ```powershell
-uv run --locked python -m pytest -q tests/python/test_stats.py --engine build/Release/pumpomat_engine.exe --sil-report build/sil-reports/stats-7.1.html
+uv run --locked python -m pytest -q tests/python/test_stats.py tests/python/test_watering_season.py --engine build/Release/pumpomat_engine.exe --sil-report build/sil-reports/watering.html
 ```
 
 Use `sil.stats("week", saved_ml=7000, writes=2)` to read committed history and assert exact integer or boolean fields. Omit expectations to inspect the returned dictionary. Periods are `day` (default), `week`, `month` and `year`. Optional `on=datetime.date(...)` selects the containing period in the controller's local calendar. The default is today. Weeks start on Monday. The current period ends today. Missing time, future dates and periods crossing the retained boundary raise `CommandError`. The query never steps the simulation or writes history.
 
 | Fields | Meaning |
 | --- | --- |
-| `manual`, `scheduled`, `saved`, `collected`, `pump_out` | Append `_ml`, `_um` or `_estimated` for millilitres, micrometres or the estimate flag for each series. |
-| `watered_ml`, `active_days`, `saved_permille` | Total delivery, days with recorded events, and tenths of a percent saved. A value of −1 means no irrigation demand. |
+| `manual`, `scheduled`, `saved`, `collected`, `pump_out`, `demand`, `tap_fill` | Append `_ml`, `_um` or `_estimated` for millilitres, micrometres or the estimate flag for each series. |
+| `watered_ml`, `active_days`, `saved_permille` | Total delivery, days with recorded events, and tenths of a percent saved. Savings use saved divided by saved plus scheduled delivery. A value of −1 means the denominator is zero. |
 | `writes`, `bytes_written`, `slots` | Successful logical file replacements, cumulative encoded bytes written and occupied week slots for the entire virtual NVM image. Counters survive power cycles and follow named images. They do not measure physical flash wear. |
 
 ## Preconditions and restarts
@@ -184,14 +184,14 @@ Pass a partial [Settings dictionary](pumpomat_sil/preconditions.py) to reset. Om
 | Weekly watering | Use `weekly(days=["Mon", "Thu"], start=time(5, 30), mm=1.5, use_rain=True)` or specify whole litres. The target covers the week. Start is local controller time. Raw fields are weekly_enabled, weekly_days (Monday bit 0), weekly_minute (since midnight), weekly_depth, weekly_target (tenths of mm when depth is true, otherwise litres) and weekly_rain. |
 | Meters and tank | inlet and outlet are booleans. inlet_ppl and outlet_ppl are pulses per litre. usable_ml is the float span. fill_ms_per_l and drain_ms_per_l are milliseconds per litre. |
 | Protection | run_limit_l, no_flow_s, timeout_percent (110 to 200 in steps of 5), off_flow_l, rain_limit_minutes (121 means unlimited), rain_pump_l and rain_timeout_s. |
-| Rain | collect_area10 and water_area10 use tenths of a square metre. rain_efficiency is a percentage. rain_decay10 and rain_cap10 use tenths of a millimetre per day and tenths of a millimetre respectively. |
+| Rain | collect_area10 and water_area10 use tenths of a square metre. rain_retention_permille defaults to 850. rain_memory_days spans 1–14 local dates. rain_cap10 and minimum10 use tenths of a millimetre. |
 | Display | backlight_percent and screen_minutes (0 means never). |
 
 An enabled weekly plan with outlet metering disabled requires `approve_timed_weekly=True`, a usable tank span and a valid dose within the timed limit. Timed delivery cannot verify actual flow. Set `rain_mm` on reset for stored credit up to the configured cap. Use `rain_lpm` separately for ongoing physical collection.
 
 ### Storage and power
 
-- `sil.nvm()` reads committed settings, rain depth and timestamp, last weekly occurrence and saved alert IDs without forcing a write. The occurrence day counts local dates from 1970-01-01. A claimed date prevents automatic replay after a mid-job outage.
+- `sil.nvm()` reads committed settings, rain depth and timestamp, deferred debt in microlitres, last weekly occurrence and saved alert IDs without forcing a write. The occurrence day counts local dates from 1970-01-01. A claimed date prevents automatic replay after a mid-job outage.
 - `sil.nvm(save_as="wet")` copies both complete NVM records including calibration and alert history. `sil.reset(nvm="wet", clock=when, initial_l=120)` restores them into a fresh board. Supply the clock and physical conditions independently. A named image cannot be combined with settings or rain_mm. Up to 32 names of 1 to 64 characters are retained in this session only. Reusing a name replaces the image.
 - `sil.reset()` starts with blank storage, default tank and no clock. Named copies remain available until the session closes.
 - `sil.power_cycle(off_seconds=1)` disconnects USB and input voltage for one microsecond to one hour. It restores power and returns before firmware startup. Use `boot()` to finish the splash and first loop. Tank physics, rain, elapsed time and the simulated external clock continue through the outage. Unsaved edits and pending writes are lost.
@@ -260,6 +260,7 @@ Call `sil.inject(...)` immediately or add `at_us=state.time_us + 500_000` to sch
 | pump_relay, valve | Same three values. Closed pump contacts force the motor on. An open valve passes inlet water. Normal restores the position determined by the driver and mechanical delay. |
 | inlet_percent, outlet_percent | Integer pulse reporting from 0 through 200. Use 100 for normal. |
 | inlet_pulses, outlet_pulses | Add 1 to 4294967295 electrical edges subject to power, scaling and PCNT wrap. No water is added or removed. |
+| settings_write_failure | Use `sil.inject(settings_write_failure=True)` to reject settings and schedule claim writes. Chart and alert storage remain available. Restore with `sil.clear_faults()`. |
 | inlet_lpm, pump_lpm, leak_lpm, rain_lpm | Change available flow, tank leakage or ongoing rain. A zero pump rate simulates blockage. Use a restricted inlet rate and stuck-open valve for a slow valve leak. |
 | voltage_mv | Set 0 to 30000 mV immediately. Add either ramp_us for a linear ramp or dip_us for a temporary level. Durations are 1 to 3600000000 µs. A new voltage command supersedes an active ramp or dip. |
 | usb, field_connected, logic_enabled | Boolean controls for the independent USB supply, field link and MCU logic supply. The external simulation calendar continues across brownouts. |

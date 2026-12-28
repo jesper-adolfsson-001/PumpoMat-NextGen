@@ -168,7 +168,6 @@ uint64_t Controls::update(bool calibrating) {
   const bool reliable=field && (low || high) && !flow.inlet.missing && !flow.blocked && !stopFlowTrip;
   const auto rain=level.observe(hal.millis(),flow.settings.usableMl,reliable,!low,!high,wasFilling,
                                 flow.inlet.microlitres,flow.outlet.microlitres);
-  if (rain) credit.add(rain);
   const bool valid=reliable && flow.settings.inlet && flow.settings.outlet;
   flow.rain.observe(valid,!high,hal.millis(),flow.inlet.microlitres,flow.outlet.microlitres);
   if (!warning && flow.inlet.missing) hal.log("Warning: no inlet flow\n");

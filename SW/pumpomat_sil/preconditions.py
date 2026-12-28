@@ -68,8 +68,9 @@ class Settings(TypedDict, total=False):
     off_flow_l: int
     collect_area10: int
     water_area10: int
-    rain_efficiency: int
-    rain_decay10: int
+    rain_retention_permille: int
+    rain_memory_days: int
+    minimum10: int
     rain_cap10: int
     weekly_enabled: bool
     weekly_depth: bool
@@ -123,5 +124,6 @@ class Nvm:
     settings: Settings
     rain_mm: float
     rain_utc: int
+    debt_ul: int
     last: Occurrence
     alert_ids: tuple[str, ...]

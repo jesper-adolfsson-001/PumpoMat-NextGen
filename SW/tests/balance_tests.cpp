@@ -1,11 +1,11 @@
 #include "Runtime.h"
+#include "PumpOutRain.h"
+#include "DatedRainCredit.h"
 #include <cstdio>
 #include <cstdlib>
 
 using namespace sil;
 using pumpomat::TankLevel;
-using pumpomat::RainCredit;
-using pumpomat::RainRecord;
 #define CHECK(expr) do { if (!(expr)) { \
   std::fprintf(stderr,"Line %d failed: %s\n",__LINE__,#expr); std::exit(1); \
 } } while (false)
@@ -14,56 +14,133 @@ namespace {
 constexpr uint64_t litre=1000000;
 constexpr uint32_t day=86400000;
 
-void creditMath() {
-  RainCredit rain;
-  RainRecord stored;
-  const uint32_t start=UINT32_MAX-100;
-  rain.restore(stored,start);
-  rain.add(60*litre);
-  CHECK(rain.depthNm()==2000000 && rain.amount()==280*litre && rain.due(start));
-  rain.advance(start+day/2,0);
-  CHECK(rain.amount()==245*litre);
-  CHECK(rain.deduction(35*litre)==35*litre && rain.amount()==245*litre);
-  CHECK(rain.consume(35*litre)==35*litre && rain.depthNm()==1500000);
-  CHECK(rain.consume(300*litre)==210*litre && rain.amount()==0);
-  rain.add(700*litre);
-  CHECK(rain.amount()==1400*litre);
-  stored=rain.snapshot(rain.settings(),100);
-  rain.restore(stored,0);
-  rain.advance(3000,0);
-  rain.advance(5000,100+86400);
-  CHECK(rain.amount()==1330*litre);
-  rain.advance(5000,2000000); // Clock adjustment, no elapsed controller time.
-  CHECK(rain.amount()==1330*litre);
-  rain.advance(21*day,0);
-  CHECK(rain.amount()==0);
+void pumpOutRainMath() {
+  using pumpomat::PumpOutRain;
+  PumpOutRain rain;
+  CHECK(calculatePumpOutRain(300*litre,300,1400,false,rain));
+  CHECK(rain.volumeUl==300*litre && !rain.timed);
+  CHECK(rain.naturalNm==10000000 && rain.appliedNm==2142857);
+  CHECK(rain.effectiveNm()==12142857);
+  const auto first=rain;
+  CHECK(calculatePumpOutRain(300*litre,250,1400,false,rain));
+  CHECK(rain.naturalNm==12000000 && rain.appliedNm==first.appliedNm);
+  CHECK(rain.volumeUl==first.volumeUl && rain.effectiveNm()==14142857);
 
-  stored.policy.decay10=0;
-  stored.policy.efficiency=150;
-  stored.policy.collectArea10=125;
-  stored.policy.waterArea10=205;
-  stored.policy.cap10=30;
-  stored.creditNm=0;
-  rain.restore(stored,0);
-  rain.add(12500000);
-  rain.advance(day,0);
-  CHECK(rain.amount()==30750000 && rain.depthNm()==1500000);
-  auto next=rain.settings();
-  next.waterArea10=410;
-  next.collectArea10=250;
-  rain.saved(rain.snapshot(next,0),0);
-  CHECK(rain.depthNm()==1500000 && rain.amount()==61500000);
-  rain.add(25*litre);
-  CHECK(rain.amount()==123*litre);
-  next.cap10=0;
-  rain.saved(rain.snapshot(next,0),0);
-  rain.add(25*litre);
-  CHECK(!rain.amount());
-  stored.policy.collectArea10=0;
-  rain.restore(stored,0);
-  CHECK(rain.settings().collectArea10==300);
-  rain.restore(RainRecord::fromLitres(70*litre,0),0);
-  CHECK(rain.amount()==70*litre && rain.depthNm()==500000);
+  CHECK(calculatePumpOutRain(0,300,1400,false,rain));
+  CHECK(!rain.volumeUl && !rain.effectiveNm());
+  CHECK(calculatePumpOutRain(1250000,125,250,true,rain)); // 1.25 L, 12.5 and 25 m²
+  CHECK(rain.timed && rain.naturalNm==100000 && rain.appliedNm==50000);
+  CHECK(calculatePumpOutRain(1,20,21,false,rain));
+  CHECK(rain.naturalNm==1 && rain.appliedNm==0); // 0.5 nm rounds up.
+  CHECK(!calculatePumpOutRain(litre,0,1400,true,rain));
+  CHECK(!rain.volumeUl && !rain.effectiveNm() && !rain.timed);
+  CHECK(!calculatePumpOutRain(litre,300,0,false,rain));
+  CHECK(!calculatePumpOutRain(litre,10001,1400,false,rain));
+  CHECK(!calculatePumpOutRain(litre,300,10001,false,rain));
+  CHECK(!calculatePumpOutRain(UINT64_MAX,1,1,false,rain));
+  CHECK(calculatePumpOutRain(3000*litre,10,10,false,rain));
+  CHECK(rain.effectiveNm()==6000000000ULL); // No cap or 32-bit truncation.
+
+  // Three independent 100 L events round to within one nm per component
+  // of a single 300 L event. Never sum equivalent lawn litres as throughput.
+  uint64_t volume=0,natural=0,applied=0;
+  for (unsigned i=0;i<3;++i) {
+    CHECK(calculatePumpOutRain(100*litre,300,1400,false,rain));
+    volume+=rain.volumeUl;
+    natural+=rain.naturalNm;
+    applied+=rain.appliedNm;
+  }
+  CHECK(volume==first.volumeUl);
+  CHECK(natural+1==first.naturalNm && applied==first.appliedNm+1);
+}
+
+void datedCredit() {
+  using pumpomat::DatedRainCredit;
+  constexpr uint32_t today=20000,mm=1000000;
+  DatedRainCredit rain;
+  CHECK(rain.settings().memoryDays==7 && rain.settings().retentionPermille==850);
+  CHECK(rain.add(today,10*mm)==10*mm);
+  auto partial=rain;
+  CHECK(partial.consume(today,5*mm)==5*mm);
+  partial.advance(today+1);
+  CHECK(partial.depthNm()==4250000);
+  rain.advance(today+1);
+  CHECK(rain.depthNm()==8500000);
+  rain.advance(today+2);
+  CHECK(rain.depthNm()==7225000);
+  rain.advance(today+6);
+  CHECK(rain.depthNm()==3771496);
+  rain.advance(today+7);
+  CHECK(!rain.depthNm());
+
+  // The original event stays intact when the live cap rejects part of it.
+  pumpomat::PumpOutRain event;
+  CHECK(calculatePumpOutRain(300*litre,300,1400,false,event));
+  CHECK(rain.add(today+7,event.effectiveNm())==12142857);
+  CHECK(rain.add(today+7,event.effectiveNm())==12142857);
+  CHECK(rain.add(today+7,event.effectiveNm())==5714286);
+  CHECK(rain.add(today+7,mm)==0 && event.effectiveNm()==12142857);
+  CHECK(rain.depthNm()==30*mm);
+  CHECK(rain.consume(today+7,UINT64_MAX)==30*mm && !rain.depthNm());
+  rain.advance(today+8);
+  CHECK(!rain.depthNm());
+
+  DatedRainCredit buckets;
+  auto cfg=buckets.settings();
+  cfg.retentionPermille=1000;
+  cfg.memoryDays=14;
+  CHECK(buckets.configure(cfg));
+  CHECK(buckets.add(today,6*mm)==6*mm);
+  CHECK(buckets.add(today+1,4*mm)==4*mm);
+  CHECK(buckets.consume(today+8,5*mm)==5*mm);
+  buckets.advance(today+13);
+  CHECK(buckets.depthNm()==5*mm);
+  buckets.advance(today+14);
+  CHECK(buckets.depthNm()==4*mm); // Only the unspent 1 mm of day zero expired.
+  buckets.advance(today+15);
+  CHECK(!buckets.depthNm());
+
+  CHECK(buckets.add(today+16,6*mm)==6*mm);
+  CHECK(buckets.add(today+18,5*mm)==5*mm);
+  cfg.memoryDays=1;
+  CHECK(buckets.configure(cfg) && buckets.depthNm()==5*mm);
+  cfg.memoryDays=14;
+  CHECK(buckets.configure(cfg) && buckets.depthNm()==5*mm);
+  cfg.cap10=25;
+  CHECK(buckets.configure(cfg) && buckets.depthNm()==2500000);
+  cfg.cap10=300;
+  cfg.memoryDays=1;
+  CHECK(buckets.configure(cfg) && buckets.depthNm()==2500000);
+  buckets.advance(today+19);
+  CHECK(!buckets.depthNm());
+
+  cfg.memoryDays=7;
+  cfg.retentionPermille=0;
+  CHECK(buckets.configure(cfg));
+  CHECK(buckets.add(today+20,UINT64_MAX)==30*mm);
+  buckets.advance(today+21);
+  CHECK(!buckets.depthNm());
+  cfg.cap10=0;
+  CHECK(buckets.configure(cfg) && !buckets.add(today+21,mm));
+  cfg.cap10=300;
+  cfg.retentionPermille=500;
+  CHECK(buckets.configure(cfg));
+  CHECK(buckets.add(today+21,3)==3);
+  buckets.advance(today+22);
+  CHECK(buckets.depthNm()==2); // Half a nanometre rounds up.
+  cfg.memoryDays=0;
+  CHECK(!buckets.configure(cfg));
+  cfg.memoryDays=15;
+  CHECK(!buckets.configure(cfg));
+  cfg.memoryDays=7;
+  cfg.retentionPermille=1001;
+  CHECK(!buckets.configure(cfg));
+  cfg.retentionPermille=850;
+  cfg.cap10=pumpomat::RainPolicy::maxDepth10+1;
+  CHECK(!buckets.configure(cfg));
+  CHECK(buckets.depthNm()==2 && buckets.settings().retentionPermille==500);
+  buckets.clear();
+  CHECK(!buckets.depthNm());
 }
 
 void references() {
@@ -112,25 +189,26 @@ void integration() {
   r.advance(300000);
   CHECK(!saves);
   r.advance(300000);
-  CHECK(saves==1 && record.rain.creditNm==2000000);
+  CHECK(!saves && !record.rain.creditNm);
   r.advance(3000000);
-  CHECK(saves==1 && r.network().tankPercent==100);
+  CHECK(!saves && r.network().tankPercent==100);
   r.resetMcu();
   r.advance(5000000);
-  CHECK(saves==1 && r.network().rainCreditMl>=279994);
+  CHECK(!saves && !r.network().rainCreditMl);
   CHECK(r.network().post("/api/water/1",true)==202);
   r.advance(10000);
   r.pulse(Meter::Outlet,450);
   r.advance(1300000);
-  CHECK(r.network().rainCreditMl>=279994 && !r.network().manualBusy);
+  CHECK(!r.network().rainCreditMl && !r.network().manualBusy);
 }
 
 void clearRain() {
   Runtime r;
   MeterRecord record;
   record.word=pumpomat::MeterSettings{}.encode();
-  record.rain.policy.decay10=0;
+  record.rain.policy.retentionPermille=1000;
   record.rain.creditNm=2000000;
+  record.debtUl=140000000;
   record.tank.usableMl=240000;
   unsigned saves=0;
   r.configureMeters(record,[&](const MeterRecord& next) {
@@ -158,7 +236,8 @@ void clearRain() {
   CHECK(saves==1 && r.network().rainCreditMl==280000);
   click(Input::RearmKey); // Retry
   CHECK(saves==2 && !record.rain.creditNm && !r.network().rainCreditMl);
-  CHECK(record.rain.policy.cap10==100 && !record.rain.policy.decay10);
+  CHECK(record.debtUl==140000000);
+  CHECK(record.rain.policy.cap10==300 && record.rain.policy.retentionPermille==1000);
   CHECK(record.tank.usableMl==240000 && record.word==pumpomat::MeterSettings{}.encode());
   r.resetMcu();
   r.advance(5000000);
@@ -180,6 +259,7 @@ void physicalStorm() {
   tank.low=2;
   tank.hysteresis=0.5;
   tank.pump=60;
+  r.setClock(1736139600,true);
   r.startWater(tank);
   r.advance(5100000);
   CHECK(!saves && !r.network().draining);
@@ -189,13 +269,18 @@ void physicalStorm() {
   r.advance(16000000); // Return from the manual result screen and arm rain pump-out.
   r.setRain(120); // More than the pump can remove.
   r.advance(3000000);
-  CHECK(saves==1 && r.network().draining && r.network().rainCreditMl>=18660);
-  CHECK(record.rain.creditNm>=133300 && record.rain.creditNm<135000);
+  CHECK(!saves && r.network().draining && !r.network().rainCreditMl);
   r.advance(5000000);
-  CHECK(saves==1 && r.network().stillFull && r.water()->state().overflow>0);
+  CHECK(!saves && r.network().stillFull && r.water()->state().overflow>0);
   r.setRain(0);
   r.advance(5000000);
   CHECK(saves==1 && !r.network().draining);
+  CHECK(record.rain.creditNm>0 && record.credits[0]==record.rain.creditNm);
+  const auto depth=record.rain.creditNm;
+  r.resetMcu();
+  r.setClock(1736139600+86400,true);
+  r.advance(5000000);
+  CHECK(record.credits[1]==(depth*850+500)/1000 && !record.credits[0]);
 }
 
 void timing() {
@@ -217,11 +302,12 @@ void timing() {
   CHECK(r.network().tankPercent==50);
   r.setInput(Input::HighOk,false);
   r.advance(600000);
-  CHECK(r.network().rainCreditMl>=23332 && r.network().rainCreditMl<=23334);
+  CHECK(!r.network().rainCreditMl);
 }
 }
 int main() {
-  creditMath();
+  pumpOutRainMath();
+  datedCredit();
   references();
   integration();
   clearRain();

@@ -103,6 +103,7 @@ void changeLab(Runtime& r,QJsonObject a,bool clear) {
   if ((ramp && dip) || ((ramp || dip) && mv<0))
     throw RequestError{"invalid_argument","Use voltage_mv with either ramp_us or dip_us"};
   const int field=flag(a,"field_connected"), usb=flag(a,"usb"), logic=flag(a,"logic_enabled");
+  const int writeFailure=flag(a,"settings_write_failure");
   const int frozen=flag(a,"frozen"), left=flag(a,"left"), middle=flag(a,"middle"), right=flag(a,"right");
   const auto inEdges=uint32_t(take(a,"inlet_pulses",1,UINT32_MAX,0,true));
   const auto outEdges=uint32_t(take(a,"outlet_pulses",1,UINT32_MAX,0,true));
@@ -111,6 +112,7 @@ void changeLab(Runtime& r,QJsonObject a,bool clear) {
     const auto& tank=*sim.water();
     const auto& cfg=tank.config();
     if (clear) {
+      sim.failSettingsWrites=false;
       sim.setFaults({});
       sim.setRates(cfg.inlet,cfg.pump,cfg.leak);
       sim.setVoltage(Supply{}.inputMv);
@@ -128,6 +130,7 @@ void changeLab(Runtime& r,QJsonObject a,bool clear) {
     if (usb==0) sim.setUsb(false);
     if (logic>=0) sim.setLogic(logic!=0);
     if (field>=0) sim.setInput(Input::FieldOk,field!=0);
+    if (writeFailure>=0) sim.failSettingsWrites=writeFailure!=0;
     if (frozen>=0) sim.freeze(frozen!=0);
     if (left>=0) sim.setInput(Input::ValveKey,!left);
     if (middle>=0) sim.setInput(Input::RearmKey,!middle);
@@ -157,7 +160,7 @@ QJsonObject hardwareState(const Runtime& r) {
   auto pressed=[&](Input key) { return b.logicOk() && !r.input(key); };
   return {{"pump",circuit(b.circuit(Channel::Pump))},{"valve",circuit(b.circuit(Channel::Valve))},
           {"fieldOk",b.fieldOk()},{"millivolts",s.inputMv},{"fieldConnected",s.fieldConnected},
-          {"logicOk",b.logicOk()},{"logicEnabled",s.logicEnabled},{"frozen",r.frozen()},
+          {"settingsWriteFailure",r.failSettingsWrites},{"logicOk",b.logicOk()},{"logicEnabled",s.logicEnabled},{"frozen",r.frozen()},
           {"usb",s.usb},{"converter",s.converter},{"railMv",s.railMv()},
           {"floatsPowered",s.floats},{"metersPowered",s.meters},
           {"left",pressed(Input::ValveKey)},{"middle",pressed(Input::RearmKey)},{"right",pressed(Input::PumpKey)},

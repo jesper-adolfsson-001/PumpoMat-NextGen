@@ -98,6 +98,51 @@ void Dashboard::scheduleLine(char* line,int y,uint16_t color) {
   }
 }
 
+void Dashboard::nextWatering(const Controls& c,const Schedule& schedule,bool draft,unsigned pressed) {
+  const auto& cfg=c.flow.settings;
+  const auto dose=schedule.preview(cfg,c.balance);
+  using Reason=ScheduledDose::Outcome;
+  keys("Back","",draft ? "" : "Home",pressed);
+  if (!dose.day || dose.outcome==Reason::Invalid) {
+    text(6,34,!cfg.weekly.enabled ? "Weekly watering is off" :
+         schedule.minute<0 ? "Waiting for local time" : "Check weekly settings",white);
+    text(6,55,draft ? "Save edits to update" : !cfg.weekly.enabled ?
+         "Setup > Weekly watering" : "No forecast available",muted);
+    return;
+  }
+  char line[32];
+  snprintf(line,sizeof(line),"%s %02u:%02u",Schedule::name(dose.day),dose.minute/60,dose.minute%60);
+  text(5,22,line,aqua);
+  text(70,22,draft ? "Saved plan" : cfg.timedWeekly() ? "Timed" : "Metered",muted);
+  // Show both units from the same unrounded quantity. Small positive values
+  // must remain distinguishable from a zero deduction or zero delivery.
+  auto amount=[&](int end,int y,uint64_t value,uint16_t color,uint16_t bg) {
+    const auto hundredths=(value+5000)/10000;
+    if (value && !hundredths) strcpy(line,"<0.01");
+    else if (hundredths%100) snprintf(line,sizeof(line),"%u.%02u",unsigned(hundredths/100),unsigned(hundredths%100));
+    else snprintf(line,sizeof(line),"%u",unsigned(hundredths/100));
+    text(end-6*int(strlen(line)),y,line,color,bg);
+  };
+  auto row=[&](int y,const char* label,uint64_t ul,uint16_t color,uint16_t bg=0) {
+    if (bg) d.fillRect(2,y-2,156,13,bg);
+    text(5,y,label,color,bg);
+    amount(102,y,ul,color,bg);
+    amount(155,y,cfg.rain.depthNm(ul),color,bg);
+  };
+  text(96,35,"L",muted);
+  text(143,35,"mm",muted);
+  d.drawFastHLine(4,44,152,0x29c8);
+  row(48,"Target",uint64_t(dose.nominalLitres)*1000000,white);
+  row(60,"+ Debt",dose.debtUl,amber);
+  row(72,cfg.weekly.rain ? "- Rain" : "Rain off",dose.savedUl,lime);
+  const auto reason=dose.outcome;
+  const char* label=reason==Reason::Deferred ? "Deferred" : reason==Reason::Covered ? "Covered" :
+                    reason==Reason::Limited ? "Limited" : "Deliver";
+  row(86,label,uint64_t(dose.requestLitres)*1000000,
+      reason==Reason::Deferred || reason==Reason::Limited ? amber : aqua,navy);
+  row(101,"Carry",dose.carryUl,dose.carryUl ? amber : muted);
+}
+
 void Dashboard::home(const Controls& c,const Watering& job,bool testing,unsigned pressed,const Schedule& schedule,uint32_t now,bool full) {
   const int minute=schedule.minute;
   char line[40];
@@ -177,11 +222,6 @@ void Dashboard::home(const Controls& c,const Watering& job,bool testing,unsigned
     text(94,y,line,moving ? white : muted);
   }
 
-  const unsigned litres=unsigned((c.credit.amount()+500000)/1000000);
-  const unsigned mm=unsigned((c.credit.depthNm()+500000)/1000000);
-  char volume[12],depthText[12];
-  const int digits=snprintf(volume,sizeof(volume),"%u",litres)
-                  +snprintf(depthText,sizeof(depthText),"%u",mm);
   // Small cloud and raindrops aligned with the flow icons.
   d.fillCircle(73,66,2,white);
   d.fillCircle(77,64,3,white);
@@ -189,22 +229,9 @@ void Dashboard::home(const Controls& c,const Watering& job,bool testing,unsigned
   d.fillRect(73,65,9,4,white);
   for (int drop=73;drop<=81;drop+=4) d.drawLine(drop,70,drop-1,72,aqua);
 
-  // Compact the spaces for larger balances. Even the default cap of
-  // 1400 L / 10 mm fits on one line at the normal text size.
-  if (digits<=7) {
-    const int gap=digits<=4 ? 6 : (72-6*(4+digits))/4;
-    int cursor=87;
-    const char* parts[]={volume,"L","/",depthText,"mm"};
-    for (const char* part : parts) {
-      text(cursor,64,part,lime);
-      cursor+=6*int(strlen(part))+gap;
-    }
-  } else {
-    snprintf(line,sizeof(line),"%u L /",litres);
-    text(87,59,line,lime);
-    snprintf(line,sizeof(line),"%u mm",mm);
-    text(87,69,line,lime);
-  }
+  const unsigned depth10=unsigned((c.balance.credit.depthNm()+50000)/100000);
+  snprintf(line,sizeof(line),"%u.%u mm",depth10/10,depth10%10);
+  text(94,64,line,lime);
   const bool rows=full || c.draining() || job.active() || c.flow.settings.weekly.enabled;
   if (rows) {
     d.fillRect(0,78,160,34,0);
@@ -229,10 +256,10 @@ void Dashboard::home(const Controls& c,const Watering& job,bool testing,unsigned
                !schedule.last.day && !c.flow.settings.weekly.enabled) {
       text(5,83,"Offline  Setup > Wi-Fi",aqua);
     } else {
-      schedule.describe(line,sizeof(line),false,c.flow.settings,c.credit.amount());
+      schedule.describe(line,sizeof(line),false,c.flow.settings,c.balance);
       scheduleLine(line,83,muted);
     }
-    schedule.describe(line,sizeof(line),true,c.flow.settings,c.credit.amount());
+    schedule.describe(line,sizeof(line),true,c.flow.settings,c.balance);
     scheduleLine(line,99,white);
   }
   if (!full) d.present(0,26,160,rows ? 86 : 51);

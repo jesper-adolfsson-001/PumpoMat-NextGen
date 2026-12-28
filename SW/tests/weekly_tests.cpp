@@ -1,4 +1,5 @@
 #include "Runtime.h"
+#include "ScheduledDose.h"
 #include <cstdio>
 #include <cstdlib>
 #include <cmath>
@@ -23,6 +24,96 @@ void click(Runtime& r,Input key) {
   r.advance(25000);
   r.setInput(key,true);
   r.advance(25000);
+}
+
+void scheduledDecisions() {
+  using namespace pumpomat;
+  using Reason=ScheduledDose::Outcome;
+  constexpr uint32_t mon=monday/day,wed=mon+2,fri=mon+4,mm=1000000;
+  constexpr uint64_t litre=1000000;
+  MeterSettings cfg;
+  cfg.weekly.enabled=1;
+  WateringBalance dry;
+  unsigned total=0;
+  for (auto date:{mon,wed,fri}) {
+    const auto dose=planDose(cfg,date,dry);
+    CHECK(dose.outcome==Reason::Deliver && dose.nominalLitres==700);
+    CHECK(!dose.spentNm && !dose.after.credit.depthNm() && !dose.after.debtUl);
+    total+=dose.requestLitres;
+    dry=dose.after;
+  }
+  CHECK(total==2100);
+  CHECK(planDose(cfg,mon+1,dry).outcome==Reason::NotScheduled);
+  CHECK(planDose(cfg,0,dry).outcome==Reason::Invalid);
+
+  // A. Repeated previews spend nothing. Only apply the accepted result.
+  WateringBalance a;
+  a.credit.add(mon,2*mm);
+  const auto preview=planDose(cfg,mon,a);
+  auto dose=planDose(cfg,mon,a);
+  CHECK(a.credit.depthNm()==2*mm && !a.debtUl);
+  CHECK(preview.requestLitres==dose.requestLitres && dose.requestLitres==420);
+  CHECK(dose.savedUl==280*litre && dose.spentNm==2*mm && !dose.after.credit.depthNm());
+  CHECK(planDose(cfg,wed,dose.after).requestLitres==700);
+
+  // B. Deferred water is neither delivered nor saved until accounted for.
+  WateringBalance b;
+  b.credit.add(mon,4*mm);
+  dose=planDose(cfg,mon,b);
+  CHECK(dose.outcome==Reason::Deferred && !dose.requestLitres);
+  CHECK(dose.savedUl==560*litre && dose.after.debtUl==140*litre);
+  b=dose.after;
+  b.credit.add(wed,2*mm);
+  dose=planDose(cfg,wed,b);
+  CHECK(dose.requestLitres==560 && !dose.after.debtUl && dose.debtInUl==140*litre);
+  CHECK(dose.savedUl==280*litre && !dose.after.credit.depthNm());
+  b.credit.add(wed,4*mm);
+  dose=planDose(cfg,wed,b);
+  CHECK(dose.outcome==Reason::Covered && !dose.requestLitres && !dose.after.debtUl);
+  CHECK(dose.savedUl==840*litre && !dose.after.credit.depthNm());
+  cfg.weekly.rain=0;
+  dose=planDose(cfg,wed,b);
+  CHECK(dose.requestLitres==840 && !dose.savedUl && dose.after.credit.depthNm()==6*mm);
+  cfg.weekly.rain=1;
+
+  // C. Only unused credit ages between occurrences.
+  WateringBalance c;
+  c.credit.add(mon,12*mm);
+  dose=planDose(cfg,mon,c);
+  CHECK(dose.outcome==Reason::Covered && dose.after.credit.depthNm()==7*mm);
+  dose=planDose(cfg,wed,dose.after);
+  CHECK(dose.outcome==Reason::Covered && dose.after.credit.depthNm()==57500);
+  dose=planDose(cfg,fri,dose.after);
+  CHECK(dose.spentNm==41544 && dose.requestLitres==694);
+  CHECK(!dose.after.debtUl && !dose.after.credit.depthNm());
+
+  cfg.weekly.depth=0;
+  cfg.weekly.days=1;
+  for (unsigned litres:{279u,280u,281u}) {
+    cfg.weekly.target=litres;
+    dose=planDose(cfg,mon,dry);
+    CHECK(dose.requestLitres==(litres<280 ? 0 : litres));
+    CHECK(dose.after.debtUl==(litres<280 ? litres*litre : 0));
+    CHECK(planDose(cfg,mon,dry,0).requestLitres==litres);
+    CHECK(planDose(cfg,mon,dry,40).outcome==Reason::Deferred);
+  }
+  cfg.weekly.target=560;
+  CHECK(planDose(cfg,mon,dry,40).requestLitres==560);
+  CHECK(planDose(cfg,mon,dry,19).outcome==Reason::Invalid);
+  CHECK(planDose(cfg,mon,dry,42).outcome==Reason::Invalid);
+  WateringBalance excess;
+  excess.debtUl=140*litre;
+  cfg.weekly.target=1000;
+  dose=planDose(cfg,mon,excess);
+  CHECK(dose.outcome==Reason::Limited && dose.requestLitres==1000 && dose.after.debtUl==140*litre);
+  CHECK(planDose(cfg,mon+7,dose.after).after.debtUl==140*litre);
+  cfg.outlet=false;
+  cfg.timing.drain=2000;
+  cfg.usableMl=240000;
+  CHECK(planDose(cfg,mon,excess).outcome==Reason::Invalid); // Nominal exceeds 30 minutes.
+  cfg.weekly.target=850;
+  dose=planDose(cfg,mon,excess);
+  CHECK(dose.outcome==Reason::Limited && dose.requestLitres==900 && dose.after.debtUl==90*litre);
 }
 
 void arithmetic() {
@@ -75,6 +166,7 @@ void timedApproval() {
   MeterRecord rec;
   rec.usableMl=240000;
   rec.timing={1000,1000};
+  rec.rain.policy.minimum10=0;
   rec.weekly.enabled=1;
   rec.weekly.depth=0;
   rec.weekly.target=30;
@@ -119,6 +211,7 @@ void weeklyProtection() {
     pumpomat::MeterSettings cfg;
     cfg.outlet=scenario==MeterSilent;
     rec.word=cfg.encode();
+    rec.rain.policy.minimum10=0;
     rec.weekly.enabled=1;
     rec.timedWeeklyApproved=scenario!=NoApproval;
     rec.usableMl=scenario==NoVolume ? 0 : scenario==TimedTimeout ? 1000 : 240000;
@@ -164,6 +257,7 @@ void editor() {
 void configuration() {
   Runtime r;
   MeterRecord rec;
+  rec.rain.policy.minimum10=0;
   rec.weekly.enabled=1;
   rec.weekly.days=1; // Invalid on disk, even with enough credit to reduce it.
   rec.rain.creditNm=10000000;
@@ -188,6 +282,7 @@ void configuration() {
 void lowerLimit() {
   Runtime r;
   MeterRecord rec;
+  rec.rain.policy.minimum10=0;
   rec.weekly.enabled=1;
   rec.runLimit=700;
   unsigned writes=0;
@@ -204,6 +299,63 @@ void lowerLimit() {
   CHECK(!writes && r.network().runLimit==700 && r.network().weeklyEnabled);
 }
 
+void restartAndEdit() {
+  for (unsigned legacy:{0u,200u}) {
+    MeterRecord rec;
+    rec.rain.policy.retentionPermille=legacy; // Same slot as the retired percentage.
+    rec.rain.policy.waterArea10=1000;
+    rec.rain.creditNm=5000000;
+    rec.weekly.enabled=1;
+    rec.weekly.target=30;
+    rec.last.day=monday/day;
+    rec.last.outcome=Occurrence::Done;
+    rec.stats.sequence=2;
+    rec.tank.usableMl=240000;
+    rec.restartWatering();
+    CHECK(!rec.rain.creditNm && !rec.stats.sequence && !rec.debtUl);
+    CHECK(rec.rain.policy.retentionPermille==850 && rec.rain.policy.waterArea10==1000);
+    CHECK(rec.tank.usableMl==240000 && rec.weekly.enabled);
+    Runtime r;
+    bool allow=true;
+    r.configureMeters(rec,[&](const MeterRecord& data){ if (!allow) return false; rec=data; return true; });
+    r.advance(4200000);
+    clockAt(r,monday);
+    CHECK(!r.network().manualBusy && !rec.debtUl);
+    clockAt(r,monday+2*day);
+    CHECK(rec.last.outcome==Occurrence::Deferred && rec.debtUl==100000000);
+    r.resetMcu();
+    r.advance(4200000);
+    clockAt(r,monday+2*day+120);
+    const auto next=Input::RearmKey,edit=Input::PumpKey,back=Input::ValveKey;
+    click(r,next);
+    click(r,next);
+    click(r,edit);
+    click(r,edit); // Disable in the draft, then cancel both editors.
+    click(r,back);
+    click(r,back);
+    CHECK(rec.weekly.enabled && rec.debtUl==100000000);
+    click(r,next);
+    for (unsigned i=0;i<pumpomat::SetupRow::Inlet;++i) click(r,next);
+    click(r,edit);
+    for (unsigned i=pumpomat::SetupRow::Inlet;i<pumpomat::SetupRow::Save;++i) click(r,next);
+    click(r,edit);
+    CHECK(!r.network().inletEnabled && rec.debtUl==100000000);
+    click(r,next);
+    click(r,next);
+    click(r,edit);
+    const unsigned row=legacy ? pumpomat::WeekRow::Rain : pumpomat::WeekRow::Enable;
+    for (unsigned i=0;i<row;++i) click(r,next);
+    click(r,edit);
+    for (unsigned i=row;i<pumpomat::WeekRow::Save;++i) click(r,next);
+    allow=false;
+    click(r,edit);
+    CHECK(rec.weekly.enabled && rec.weekly.rain && rec.debtUl==100000000);
+    allow=true;
+    click(r,edit);
+    CHECK(!rec.debtUl && (legacy ? !rec.weekly.rain : !rec.weekly.enabled));
+  }
+}
+
 void scheduleDepth() {
   Schedule s;
   s.today=20094;
@@ -211,7 +363,10 @@ void scheduleDepth() {
   pumpomat::MeterSettings cfg;
   cfg.weekly.enabled=1;
   char line[48];
-  s.describe(line,sizeof(line),true,cfg,6000000);
+  pumpomat::WateringBalance forecast;
+  forecast.credit.add(s.today,cfg.rain.depthNm(6000000));
+  cfg.rain.minimum10=0;
+  s.describe(line,sizeof(line),true,cfg,forecast);
   CHECK(std::strstr(line,"Nxt Mon 05:00 694 L / 4.96 mm"));
   s.last.day=s.today;
   s.last.minute=300;
@@ -219,16 +374,17 @@ void scheduleDepth() {
   s.last.deliveredMl=694004;
   s.last.area10=1400;
   cfg.rain.waterArea10=700;
-  s.describe(line,sizeof(line),false,cfg,0);
+  s.describe(line,sizeof(line),false,cfg,{});
   CHECK(std::strstr(line,"Lst Mon 05:00 694 L / 4.96 mm"));
 }
 
 void calendar() {
   Runtime r;
   MeterRecord rec;
+  rec.rain.policy.minimum10=0;
   rec.weekly.enabled=1;
   rec.weekly.target=30; // 420 L weekly, 140 per day
-  rec.rain.policy.decay10=0;
+  rec.rain.policy.retentionPermille=1000;
   rec.rain.creditNm=1500000;
   r.configureMeters(rec,[&](const MeterRecord& data){rec=data;return true;});
   r.advance(4200000);
@@ -263,6 +419,7 @@ void calendar() {
 void clockAlerts() {
   Runtime r;
   MeterRecord rec;
+  rec.rain.policy.minimum10=0;
   rec.weekly.enabled=1;
   r.configureMeters(rec);
   r.advance(125000000);
@@ -282,9 +439,10 @@ void clockAlerts() {
 void blocked() {
   Runtime r;
   MeterRecord rec;
+  rec.rain.policy.minimum10=0;
   rec.weekly.enabled=1;
   rec.rain.creditNm=1000000;
-  rec.rain.policy.decay10=0;
+  rec.rain.policy.retentionPermille=1000;
   r.configureMeters(rec,[](const MeterRecord&){return false;});
   r.advance(4200000);
   clockAt(r,monday);
@@ -308,6 +466,7 @@ void blocked() {
 void largeDose(unsigned litres,bool timed=false) {
   Runtime r;
   MeterRecord rec;
+  rec.rain.policy.minimum10=0;
   rec.weekly.enabled=1;
   rec.weekly.rain=0;
   rec.usableMl=240000;
@@ -324,7 +483,7 @@ void largeDose(unsigned litres,bool timed=false) {
     rec.weekly.target=litres*3;
   }
   rec.rain.creditNm=1000000;
-  rec.rain.policy.decay10=0;
+  rec.rain.policy.retentionPermille=1000;
   r.configureMeters(rec,[&](const MeterRecord& data){rec=data;return true;});
   WaterConfig tank;
   tank.initial=31;
@@ -354,6 +513,7 @@ void largeDose(unsigned litres,bool timed=false) {
 void scheduledTimeout(bool volume) {
   Runtime r;
   MeterRecord rec;
+  rec.rain.policy.minimum10=0;
   rec.weekly.enabled=1;
   rec.usableMl=1000;
   r.configureMeters(rec,[&](const MeterRecord& saved){rec=saved;return true;});
@@ -372,11 +532,12 @@ void scheduledTimeout(bool volume) {
 void futureHistory() {
   Runtime r;
   MeterRecord rec;
+  rec.rain.policy.minimum10=0;
   rec.weekly.enabled=1;
   rec.last.day=20815; // Monday 28 December 2026
   rec.last.outcome=Occurrence::Done;
   rec.rain.creditNm=1000000;
-  rec.rain.policy.decay10=0;
+  rec.rain.policy.retentionPermille=1000;
   Schedule s;
   s.today=20809; // Tuesday 22 December
   s.minute=300;
@@ -408,6 +569,7 @@ void futureHistory() {
 void dst() {
   Runtime r;
   MeterRecord rec;
+  rec.rain.policy.minimum10=0;
   rec.weekly.enabled=1;
   rec.weekly.days=64;
   rec.weekly.target=50; // 5 mm on one day fits the 1,000 L limit.
@@ -430,6 +592,7 @@ void dst() {
 }
 }
 int main() {
+  scheduledDecisions();
   arithmetic();
   timedSettings();
   timedApproval();
@@ -437,6 +600,7 @@ int main() {
   editor();
   configuration();
   lowerLimit();
+  restartAndEdit();
   scheduleDepth();
   calendar();
   clockAlerts();
