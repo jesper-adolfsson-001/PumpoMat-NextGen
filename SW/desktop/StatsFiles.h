@@ -7,6 +7,17 @@
 class StatsFiles final : public pumpomat::StatsStorage {
  public:
   explicit StatsFiles(const QString& settingsDir) : dir(QDir(settingsDir).filePath("stats")) {}
+  bool clearHistory() override {
+    const QFileInfo folder(dir.absolutePath());
+    if (folder.isSymLink()) return false;
+    if (!folder.exists()) return true;
+    if (!folder.isDir() || !folder.isReadable()) return false;
+    for (unsigned slot=0;slot<slotCount;++slot) {
+      QFile file(path(slot));
+      if (file.exists() && !file.remove()) return false;
+    }
+    return true;
+  }
   bool readWeek(unsigned slot,uint8_t* bytes,unsigned& size) override {
     QFile file(path(slot));
     if (!file.exists()) { size=0; return true; }

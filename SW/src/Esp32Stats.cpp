@@ -46,6 +46,16 @@ class FlashStats final : public pumpomat::StatsStorage {
   }
 
  public:
+  bool clearHistory() override {
+    if (!mount(false)) return blank;
+    char path[32];
+    for (unsigned slot=0;slot<slotCount;++slot) {
+      snprintf(path,sizeof(path),filename,slot);
+      if (unlink(path)!=0 && errno!=ENOENT) return false;
+    }
+    return unlink(temp)==0 || errno==ENOENT;
+  }
+
   bool readWeek(unsigned slot,uint8_t* bytes,unsigned& size) override {
     size=0;
     if (!mount(false)) return blank;

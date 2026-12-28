@@ -92,11 +92,15 @@ void Controls::set(Channel& c, bool on) {
   }
 }
 
-bool RainTrigger::poll(bool eligible, bool full, uint32_t now) {
-  if (!eligible) {
-    armed=timing=false;
+bool RainTrigger::poll(bool eligible, bool full, unsigned pressed, uint32_t now) {
+  // Wait for the original Save key to be released before timing the full
+  // signal. Any interruption consumes this opportunity without a later retry.
+  if (enableKey && !timing && eligible && full && pressed==enableKey) return false;
+  if (!eligible || pressed || (enableKey && !full)) {
+    *this=RainTrigger{};
     return false;
   }
+  if (enableKey) armed=true;
   // First qualify below-full, then full. A held float cannot retrigger.
   if (full!=armed) {
     timing=false;
@@ -108,11 +112,12 @@ bool RainTrigger::poll(bool eligible, bool full, uint32_t now) {
   }
   if (now-since<500) return false;
   timing=false;
+  enableKey=0;
   armed=!armed;
   return full;
 }
 
-void Controls::checkRain(bool idle) {
+void Controls::checkRain(bool idle, unsigned pressed) {
   const auto now=hal.millis();
   const auto& cfg=flow.settings;
   if (valve.command || previousInlet!=flow.inlet.pulses) {
@@ -123,7 +128,7 @@ void Controls::checkRain(bool idle) {
   if (settling && now-lastFill>=2000) settling=false;
   const bool eligible=idle && !active() && !settling && field && low &&
                       cfg.rainSetting() && !tripped();
-  if (!trigger.poll(eligible,!high,now)) return;
+  if (!trigger.poll(eligible,!high,pressed,now)) return;
   pulse(pump);
   if (!pump.rearmed || hal.read(Input::HighOk)) {
     stop();

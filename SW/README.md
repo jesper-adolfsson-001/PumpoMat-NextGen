@@ -15,7 +15,7 @@
 
 The [Wi-Fi setup plan](WIFI-PLAN.md) covers mobile onboarding and simulator testing. The current [network interface](NETWORK.md) remains available during development.
 
-[Statistics](STATS-PLAN.md) now records manual and scheduled delivery, spent rain credits, rain pump-out and estimated collection in a sparse 104-week history. Open **Stats.** on Home for delivered water and savings. Use **Options** to browse eight weeks or six months at a time, change litres to mm, or compare with the previous year. Select **YTD** for annual totals and the percentage saved, then **Rain** and **Pump-out** for estimated collection and automatic discharge. In **Setup**, [Wi-Fi](NETWORK.md#wi-fi-on-the-controller) sits between calibration and hardware **Test**.
+[Statistics](STATS-PLAN.md) now records manual and scheduled delivery, spent rain credits, rain pump-out and estimated collection in a sparse 104-week history. Open **Stats.** on Home for delivered water and savings. Use **Options** to browse eight weeks or six months at a time, change litres to mm, or compare with the previous year. Select **YTD** for annual totals and the percentage saved, then **Rain** and **Pump-out** for estimated collection and automatic discharge. Use **Setup → Clear Statistics** to erase history while keeping rain credit and settings. Factory Reset preserves Stats. In **Setup**, [Wi-Fi](NETWORK.md#wi-fi-on-the-controller) sits between calibration and hardware **Test**.
 
 ## Where the targets differ
 

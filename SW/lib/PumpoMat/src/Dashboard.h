@@ -7,7 +7,7 @@
 #include <array>
 
 namespace pumpomat {
-enum class Page { Home, Test, Meters, Volume, Alerts, Calibration, Dose, Review, Job, Wizard, RainEdit, ClearRain, Weekly, Days, WeekValue, ConfirmTimed, FactoryReset, Stats, TestHome, Wifi };
+enum class Page { Home, Test, Meters, Volume, Alerts, Calibration, Dose, Review, Job, Wizard, RainEdit, ClearRain, Weekly, Days, WeekValue, ConfirmTimed, FactoryReset, Stats, TestHome, Wifi, ClearStats, StatsCleared };
 namespace SetupRow {
 enum : unsigned {
   Alerts, Weekly, ClearRain, Wizard, Wifi, Test,
@@ -18,7 +18,7 @@ enum : unsigned {
   Inlet, Outlet, InletPpl, OutletPpl, Fill, Drain,
   Factor, MaxFill, MaxDrain,
   OffFlow,
-  Save, FactoryReset, Count
+  Save, ClearStats, FactoryReset, Count
 };
 inline bool timing(unsigned row) { return row==Fill || row==Drain; }
 inline bool groupStart(unsigned row) {

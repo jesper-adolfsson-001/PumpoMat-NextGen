@@ -137,6 +137,29 @@ bool Application::persist(const MeterSettings& settings,const CalibrationResult&
   return ok;
 }
 
+void Application::clearStatistics() {
+  auto* storage=hal.statsStorage();
+  nav.saveFailed=true;
+  if (!storage || control.active() || job.active() || nav.run.active()) return;
+  // Commit the replay guard before removing the weeks that contain receipts.
+  // Keep the last occurrence and sequence so today's dose cannot start again.
+  if (claim.sequence && claim.finishedDay!=StatsClaim::clearedDay) {
+    const auto previous=claim.finishedDay;
+    claim.finishedDay=StatsClaim::clearedDay;
+    if (!persist(control.flow.settings,control.calibration)) {
+      claim.finishedDay=previous;
+      return;
+    }
+  }
+  if (!storage->clearHistory()) return;
+  pendingCount=0;
+  control.statsWarning=false;
+  dashboard.stats.latest();
+  dashboard.stats.dirty=true;
+  nav.saveFailed=false;
+  nav.page=Page::StatsCleared;
+}
+
 void Application::factoryReset() {
   // Commit one complete record before changing live settings. Keep the
   // separate diagnostic history, live interlocks and hardware counters.
@@ -188,6 +211,8 @@ void Application::save(const MeterSettings& settings,const CalibrationResult& ca
     auto& flow=control.flow;
     if (flow.settings.inletPpl!=settings.inletPpl || flow.settings.outletPpl!=settings.outletPpl)
       flow.rain=RainBalance{};
+    if (!flow.settings.rainSetting() && settings.rainSetting() && !control.high)
+      control.rainEnabled(keys.pressed);
     flow.settings=settings;
     nav=Navigation{};
   } else {
@@ -342,11 +367,19 @@ void Application::navigate(unsigned edges,unsigned step) {
     if (nav.editWeek(edges,step)) save(nav.draft,control.calibration);
     return;
   }
-  if (nav.page==Page::ClearRain || nav.page==Page::FactoryReset) {
+  if (nav.page==Page::StatsCleared) {
+    if (left) nav.page=Page::Meters;
+    return;
+  }
+  if (nav.page==Page::ClearStats || nav.page==Page::ClearRain || nav.page==Page::FactoryReset) {
     if (left) {
       nav.saveFailed=false;
       nav.page=Page::Meters;
     } else if (middle && keys.pressed==2) {
+      if (nav.page==Page::ClearStats) {
+        clearStatistics();
+        return;
+      }
       if (nav.page==Page::FactoryReset) {
         factoryReset();
         return;
@@ -412,6 +445,10 @@ void Application::navigate(unsigned edges,unsigned step) {
           break;
         case SetupRow::Save:
           save(draft,control.calibration);
+          break;
+        case SetupRow::ClearStats:
+          nav.saveFailed=false;
+          nav.page=Page::ClearStats;
           break;
         case SetupRow::FactoryReset:
           nav.saveFailed=false;
@@ -484,7 +521,7 @@ void Application::queueEvent(Event event) {
 // A claim survives a power cut during watering, but no delivery is inferred.
 void Application::accountSchedule() {
   const auto& last=schedule.last;
-  if (!claim.sequence || !last.day || last.outcome==Occurrence::Missed ||
+  if (!claim.sequence || claim.finishedDay==StatsClaim::clearedDay || !last.day || last.outcome==Occurrence::Missed ||
       last.outcome==Occurrence::Failed || last.outcome==Occurrence::None) return;
   queueEvent({last.day,last.deducted*1000u,last.area10,claim.sequence,Stat::Saved,false});
   if (last.outcome!=Occurrence::Claimed && last.outcome!=Occurrence::Rain)
@@ -810,8 +847,9 @@ void Application::loop() {
     repeatAt=now+75;
   }
   const bool dashboardIdle=nav.page==Page::Home || nav.page==Page::Stats;
-  const bool idle=!job.active() && (dashboardIdle || nav.page==Page::Alerts) &&
-                  !keys.pressed && !wasDraining && remote==Command::None;
+  const bool idleContext=!job.active() && (dashboardIdle || nav.page==Page::Alerts) &&
+                         !wasDraining && remote==Command::None;
+  const bool idle=idleContext && !keys.pressed;
   if (wasDraining && !control.draining()) {
     const auto ul=control.flow.outlet.microlitres-drainStartUl;
     account(Stat::PumpOut,uint32_t((ul+500)/1000),!control.flow.settings.outlet);
@@ -837,7 +875,7 @@ void Application::loop() {
     control.alerts.checkpoint(hal,hal.millis());
     control.alerts.observe(Alert::Save,control.storageError(),hal.millis());
   }
-  control.checkRain(idle && !job.active());
+  control.checkRain(idleContext && !job.active(),keys.pressed);
   if (control.draining()) {
     if (!wasDraining) drainStartUl=control.flow.outlet.microlitres;
     nav=Navigation{};

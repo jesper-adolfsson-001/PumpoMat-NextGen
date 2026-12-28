@@ -125,6 +125,8 @@ struct ProtectionSettings {
 
 // Persist with the schedule claim. Zero identifies pre-statistics records.
 struct StatsClaim {
+  // Preserve the schedule's duplicate-start guard without replaying cleared totals.
+  static constexpr uint32_t clearedDay=UINT32_MAX;
   uint32_t sequence=0, finishedDay=0, timed=0;
 };
 

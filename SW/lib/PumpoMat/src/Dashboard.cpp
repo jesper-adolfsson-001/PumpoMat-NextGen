@@ -232,7 +232,7 @@ void Dashboard::render(const Navigation& nav,const Controls& c,const Watering& j
   const int minute=schedule.minute;
   const auto& f=c.flow;
   const bool calibrating=nav.page==Page::Wizard;
-  const bool setup=nav.page==Page::Wifi || nav.weeklyPage() || calibrating || nav.page==Page::FactoryReset || nav.page==Page::ClearRain || nav.page==Page::RainEdit || nav.page==Page::Meters || nav.page==Page::Volume || nav.page==Page::Calibration;
+  const bool setup=nav.page==Page::Wifi || nav.weeklyPage() || calibrating || nav.page==Page::ClearStats || nav.page==Page::StatsCleared || nav.page==Page::FactoryReset || nav.page==Page::ClearRain || nav.page==Page::RainEdit || nav.page==Page::Meters || nav.page==Page::Volume || nav.page==Page::Calibration;
   const bool manual=nav.page==Page::Dose || nav.page==Page::Review || nav.page==Page::Job;
   const bool log=nav.page==Page::Alerts || nav.page==Page::Stats;
   const auto& cfg=setup ? nav.draft : f.settings;
@@ -283,7 +283,7 @@ void Dashboard::render(const Navigation& nav,const Controls& c,const Watering& j
     d.fillScreen(0);
     d.fillRect(0,0,160,18,nav.page==Page::Test ? teal : navy);
     const char* titles[]={"Sprinkl","HARDWARE TEST","SETUP","RAIN PUMP-OUT","ALERT HISTORY",
-      "CALIBRATION","WATER NOW","REVIEW","MANUAL JOB","FLOW / TIMING","RAIN CREDIT","CLEAR RAIN","WEEKLY WATER","WATERING DAYS","WEEKLY WATER","TIMED WEEKLY","FACTORY RESET","STATS.","","WI-FI"};
+      "CALIBRATION","WATER NOW","REVIEW","MANUAL JOB","FLOW / TIMING","RAIN CREDIT","CLEAR RAIN","WEEKLY WATER","WATERING DAYS","WEEKLY WATER","TIMED WEEKLY","FACTORY RESET","STATS.","","WI-FI","CLEAR STATS","CLEAR STATS"};
     const uint16_t bg=nav.page==Page::Test ? teal : navy;
     const char* title=nav.page==Page::Stats ? (stats.mode==StatsView::Options ? "CHART OPTIONS" : stats.screen==StatsView::Year ? "YEAR TO DATE" :
                       stats.screen==StatsView::Rain ? "RAIN COLLECTED" :
@@ -411,12 +411,25 @@ void Dashboard::render(const Navigation& nav,const Controls& c,const Watering& j
         if (clear) text(6,96,"Clear this warning",amber);
       }
       keys("Back",ack ? "Ack" : clear ? "Clear" : count>1 ? "Previous" : "",count>1 ? "Next" : "",pressed);
+    } else if (nav.page==Page::ClearStats) {
+      text(6,24,"Erase all statistics?",white);
+      text(6,40,"Watering, savings and",amber);
+      text(6,52,"rain history will be",amber);
+      text(6,64,"deleted permanently.",amber);
+      text(6,81,"Rain credit stays.",muted);
+      text(6,96,nav.saveFailed ? "Clear failed. Try again." : "Cannot be undone",red);
+      keys("Cancel",nav.saveFailed ? "Retry" : "Clear","",pressed);
+    } else if (nav.page==Page::StatsCleared) {
+      text(6,34,"Statistics cleared",cyan);
+      text(6,56,"Settings and rain",white);
+      text(6,69,"credit are unchanged.",white);
+      keys("Back","","",pressed);
     } else if (nav.page==Page::FactoryReset) {
       text(6,23,"Restore defaults?",white);
       text(6,37,"Clears schedule, rain,",amber);
-      text(6,49,"calibration and",amber);
-      text(6,61,"watering history.",amber);
-      text(6,77,"Keeps alerts and trips",muted);
+      text(6,49,"calibration, Wi-Fi and",amber);
+      text(6,61,"last watering record.",amber);
+      text(6,77,"Keeps Stats and alerts",muted);
       text(6,95,nav.saveFailed ? "Save failed. Try again." : "Cannot be undone",red);
       keys("Cancel","Reset","",pressed);
     } else if (nav.page==Page::ClearRain) {
@@ -465,7 +478,7 @@ void Dashboard::render(const Navigation& nav,const Controls& c,const Watering& j
         "Inlet meter","Outlet meter","Inlet pulses/L","Outlet pulses/L","Fill s/L","Drain s/L",
         "Timeout factor","Max fill time","Max drain time",
         "Off flow alert",
-        "Save settings","Factory Reset"};
+        "Save settings","Clear Statistics","Factory Reset"};
       static_assert(sizeof(options)/sizeof(options[0])==SetupRow::Count,"Missing setup label");
       constexpr unsigned visibleRows=7;
       // Leave the next option visible until the selection reaches the final item.
@@ -476,7 +489,7 @@ void Dashboard::render(const Navigation& nav,const Controls& c,const Watering& j
         int y=20+13*(i-first);
         d.fillRect(2,y,156,13,shade);
         if (i>first && SetupRow::groupStart(i)) d.drawFastHLine(4,y,152,0x29c8);
-        text(6,y+3,options[i],i==SetupRow::FactoryReset ? amber : white,shade);
+        text(6,y+3,options[i],(i==SetupRow::ClearStats || i==SetupRow::FactoryReset) ? amber : white,shade);
         const auto value=[&](const char* str,uint16_t color) {
           text(155-6*int(strlen(str)),y+3,str,color,shade);
         };
@@ -541,7 +554,7 @@ void Dashboard::render(const Navigation& nav,const Controls& c,const Watering& j
           value(line,cyan);
         }
       }
-      keys(cfg!=f.settings ? "Cancel" : "Home","Next",nav.row==SetupRow::Save ? "Save" : (nav.row<=SetupRow::Test || nav.row==SetupRow::FactoryReset) ? "Open" :
+      keys(cfg!=f.settings ? "Cancel" : "Home","Next",nav.row==SetupRow::Save ? "Save" : (nav.row<=SetupRow::Test || nav.row==SetupRow::ClearStats || nav.row==SetupRow::FactoryReset) ? "Open" :
            (nav.row==SetupRow::MaxFill || nav.row==SetupRow::MaxDrain) ? "" :
            nav.row==SetupRow::Timeout ? (cfg.screen.minutes==10 ? "Never" : "+1 min") :
            nav.row==SetupRow::Delay ? "+1 s" : (nav.row==SetupRow::Inlet || nav.row==SetupRow::Outlet) ? "Change" : "Edit",pressed);

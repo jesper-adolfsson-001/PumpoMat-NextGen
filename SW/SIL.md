@@ -97,6 +97,8 @@ With the pump running, choose **Freeze MCU** in **Hardware**. Under **Inputs**, 
 
 **Advance** runs 1 minute, 10 minutes or 1 hour of simulated time and pauses at the end. Firmware, clock, float contacts, flow, rainfall and watering all progress together. Press Pause to stop early. The header shows the controller weekday and local time followed by elapsed simulation time. Speed changes never adjust the Windows system clock.
 
+To test automatic pump-out at ×1 speed, start with pump-out OFF and the tank already full. With healthy power and both floats wet, set **Setup → Rain pump-out** to 1 L and save. The pump should start after you release Save and the full signal remains stable for 500 ms. With manual floats, press **STOP** while still full. The pump should stay off until you simulate at least 500 ms below full followed by 500 ms full. The [SIL regression](tests/sil_tests.cpp) also checks timed mode, interrupted starts and booting full.
+
 To test a scheduled start, enable the tank and weekly program, return to Home and select **Advance → Clock only: 30 s before next watering**. This shortcut pauses just before the next eligible start (or stays put if already closer). It jumps the calendar without replaying the intervening hours of water movement or rain credit decay. Select Run or **Advance → Simulate 1 min** to cross the start time. The shortcut requires an enabled schedule and is unavailable during watering, testing, calibration or rain pump-out.
 
 When you move the calendar backwards, the controller still protects every date through the last recorded watering. Both **Nxt** and the clock shortcut look beyond that date, even if it is weeks ahead.

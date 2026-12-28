@@ -250,6 +250,80 @@ void settingsRange() {
   CHECK(!r.output(Output::Pump));
 }
 
+void enableRainWhileFull() {
+  // Exercise the real Setup editor, save path and relay commands in both modes.
+  using namespace pumpomat::SetupRow;
+  const auto next=Input::RearmKey,change=Input::PumpKey;
+  enum Scenario { Metered, Timed, FailedSave, InletFlow, LowLost, FieldLost, FullLost, Reopen, Boot };
+  for (auto scenario:{Metered,Timed,FailedSave,InletFlow,LowLost,FieldLost,FullLost,Reopen,Boot}) {
+    Runtime r;
+    pumpomat::MeterSettings cfg;
+    cfg.outlet=scenario!=Timed;
+    if (scenario==Boot || scenario==Reopen) cfg.rainLitres=1;
+    MeterRecord record{cfg.encode(),{}};
+    record.usableMl=240000;
+    r.configureMeters(record,[&](const MeterRecord&){return scenario!=FailedSave;});
+    r.setInput(Input::LowOk,true);
+    r.setInput(Input::HighOk,false); // Full before entering Setup.
+    r.advance(5000000);
+    auto stopped=[&]{
+      CHECK(!r.output(Output::Pump) && !r.output(Output::Valve) && !r.network().draining);
+      CHECK(!r.network().outletTrip && !r.network().rainTimeout);
+    };
+    stopped();
+    if (scenario==Boot) continue;
+    auto tap=[&](Input key){
+      r.setInput(key,false); r.advance(25000);
+      r.setInput(key,true); r.advance(25000);
+    };
+    for (unsigned i=0;i<=Rain;++i) tap(next);
+    tap(change); tap(change); // Open and increase by one litre or second.
+    for (unsigned i=0;i<=Save-Rain;++i) tap(next);
+    if (scenario==InletFlow) r.pulse(Meter::Inlet,1);
+    r.setInput(change,false);
+    r.advance(800000); // Never start with Save held.
+    stopped();
+    r.setInput(change,true);
+    r.advance(420000);
+    stopped();
+    cfg.decode(r.savedMeters().word);
+    CHECK(cfg.rainSetting()==(scenario==FailedSave ? 0u : scenario==Reopen ? 2u : 1u));
+    if (scenario==LowLost) r.setInput(Input::LowOk,false);
+    if (scenario==FieldLost) r.setInput(Input::FieldOk,false);
+    if (scenario==FullLost) r.setInput(Input::HighOk,true);
+    r.advance(200000);
+    if (scenario!=Metered && scenario!=Timed) {
+      stopped();
+      r.setInput(Input::LowOk,true);
+      r.setInput(Input::FieldOk,true);
+      r.setInput(Input::HighOk,false);
+      if (scenario==FailedSave) tap(Input::ValveKey);
+      r.advance(3000000);
+      stopped();
+      continue;
+    }
+    CHECK(r.network().draining && r.output(Output::Pump) && !r.output(Output::Valve));
+    if (scenario==Timed) {
+      r.setInput(Input::HighOk,true);
+      r.advance(50000);
+      stopped();
+    } else {
+      tap(next); // STOP with full still asserted.
+      r.advance(2000000);
+      stopped();
+      r.setInput(Input::HighOk,true);
+      r.advance(600000);
+      r.setInput(Input::HighOk,false);
+      r.advance(600000);
+      CHECK(r.network().draining && r.output(Output::Pump));
+      r.pulse(Meter::Outlet,450);
+      r.setInput(Input::HighOk,true);
+      r.advance(50000);
+      stopped();
+    }
+  }
+}
+
 void rainMeasurement() {
   pumpomat::RainBalance rain;
   rain.observe(true,true,1000,0,0);
@@ -375,6 +449,7 @@ int main() {
   screenTimeout();
   blinkCodes();
   settingsRange();
+  enableRainWhileFull();
   rainMeasurement();
   deterministicExecution();
   duringDelay();

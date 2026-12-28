@@ -37,6 +37,8 @@ struct StatsStorage {
   // Missing slot: true with size zero. An existing empty file is an error.
   virtual bool readWeek(unsigned slot,uint8_t* bytes,unsigned& size)=0;
   virtual bool replaceWeek(unsigned slot,const uint8_t* bytes,unsigned size)=0;
+  // Remove only statistics slots. Retrying after a partial failure is safe.
+  virtual bool clearHistory() { return false; }
   virtual ~StatsStorage() = default;
 };
 

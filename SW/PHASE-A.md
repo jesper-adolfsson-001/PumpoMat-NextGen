@@ -95,7 +95,11 @@ Seven rows are visible. Thin lines separate the groups without adding extra key 
 | 19–24 | Inlet meter, Outlet meter, Inlet pulses/L, Outlet pulses/L, Fill s/L, Drain s/L |
 | 25–27 | Timeout factor, Max fill time and Max drain time (both times read-only) |
 | 28 | Off flow alert |
-| 29–30 | Save settings, Factory Reset |
+| 29–31 | Save settings, Clear Statistics, Factory Reset |
+
+### Clear Statistics
+
+Select **Setup → Clear Statistics → Open**. Press **Cancel** to return without changes, or press the centre **Clear** button to permanently erase the full 104-week history, including YTD totals. Press **Back** after confirmation. Current rain credit, settings, Wi-Fi and the last scheduled watering record remain in place. If clearing fails or power is interrupted, some weeks may remain. Repeat the clear to finish.
 
 ### Factory Reset
 
@@ -122,9 +126,11 @@ Setup shows **TIMED** for an enabled timed schedule. The Home screen marks the l
 
 **Setup → Rain pump limit** caps each continuous rain pump-out at 30 minutes by default. Adjust from 1 to 120 minutes, then select **Forever** to disable this cap. The clock starts with the pump command even if the tank never drops below full. Reaching the cap stops the pump and latches **Rain pump time limit**. Inspect the cause and acknowledge under Alerts. The separate full-float timeout in seconds still applies with the outlet meter off. The first applicable limit wins. This setting does not change weekly or manual watering limits.
 
-From Home, Stats. or Alerts, the controller requires a stable below-full reading for 500 ms followed by a stable full reading for 500 ms with healthy field power and low float. It excludes valve operation and the two seconds following a valve command or enabled inlet meter pulses. The high float cannot identify the water source or confirm an empty tank. Test and settings screens suppress automatic starts. No automatic start occurs on boot with the tank already full.
+**Enabling pump-out with a full tank can start the pump.** When you save a change from OFF to a positive volume or timeout with both floats indicating water, the controller waits for you to release the save button. If the tank stays full and all start conditions remain satisfied for 500 ms after release, it starts one cycle. A failed save, a change between positive values or a reboot cannot trigger this exception. Losing eligibility cancels the request. This start does not itself earn rain credit.
 
-A qualifying transition starts one pump-only cycle. Press the centre key or use **STOP** in the browser to cancel. Low float and supply loss still stop the pump. No top-up or automatic retry is requested. Another cycle requires a fresh stable below-full to full transition. Heavy rain can still overflow the tank if inflow exceeds pump capacity.
+For normal operation from Home, Stats. or Alerts, the controller requires a stable below-full reading for 500 ms followed by a stable full reading for 500 ms with healthy field power and low float. It excludes valve operation and the two seconds following a valve command or enabled inlet meter pulses. The high float cannot identify the water source or confirm an empty tank. Test and settings screens suppress automatic starts. No automatic start occurs on boot with the tank already full.
+
+Either trigger starts one pump-only cycle. Press the centre key or use **STOP** in the browser to cancel. Low float and supply loss still stop the pump. No top-up or automatic retry is requested. Another cycle requires a fresh stable below-full to full transition. Heavy rain can still overflow the tank if inflow exceeds pump capacity.
 
 ## Unexpected flow
 

@@ -61,6 +61,7 @@ class Application {
   void playIntro();
   enum class Reset { None, Rain, Factory };
   bool persist(const MeterSettings& settings,const CalibrationResult& calibration,Reset reset=Reset::None);
+  void clearStatistics();
   void factoryReset();
   void save(const MeterSettings& settings,const CalibrationResult& calibration);
   void wifiInput(bool left,bool middle,bool right);

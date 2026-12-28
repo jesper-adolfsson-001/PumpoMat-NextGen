@@ -22,6 +22,7 @@ using pumpomat::Output;
 struct StatsMemory final : pumpomat::StatsStorage {
   std::map<unsigned,std::vector<uint8_t>> weeks;
   uint64_t writes=0,bytesWritten=0; // Successful replacements in this virtual NVM image.
+  bool clearHistory() override { weeks.clear(); return true; }
   bool readWeek(unsigned slot,uint8_t* bytes,unsigned& size) override;
   bool replaceWeek(unsigned slot,const uint8_t* bytes,unsigned size) override;
 };

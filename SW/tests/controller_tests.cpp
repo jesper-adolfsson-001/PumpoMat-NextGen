@@ -304,10 +304,11 @@ void settingsRows() {
   text.clear();
   f.click(Input::PumpKey); // TestBoard rejects saves.
   CHECK(text.find("Max fill timeNot setMax drain timeNot setOff flow alert5 L")!=std::string::npos);
-  CHECK(text.find("Save settingsFAILEDFactory Reset")!=std::string::npos);
+  CHECK(text.find("Save settingsFAILEDClear Statistics")!=std::string::npos);
   text.clear();
   f.click(Input::RearmKey);
-  CHECK(text.find("Factory Reset")!=std::string::npos);
+  CHECK(text.find("Clear StatisticsFactory Reset")!=std::string::npos);
+  f.click(Input::RearmKey);
   text.clear();
   f.click(Input::RearmKey); // Wrap to Alerts.
   CHECK(text.find("AlertsWeekly watering")!=std::string::npos);

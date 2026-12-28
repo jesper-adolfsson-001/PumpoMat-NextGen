@@ -37,11 +37,14 @@ struct Channel {
       : level(sensor),key(button),drive(output),arm(pulse) {}
 };
 
-// A full signal must follow a stable below-full interval with no valve activity.
+// Normally require a stable below-full interval. An explicit enable while
+// full can qualify once without that interval, never on boot or after Stop.
 class RainTrigger {
  public:
-  bool poll(bool eligible, bool full, uint32_t now);
+  void onEnable(unsigned key) { enableKey=key; }
+  bool poll(bool eligible, bool full, unsigned pressed, uint32_t now);
  private:
+  unsigned enableKey=0;
   bool armed=false, timing=false;
   uint32_t since=0;
 };
@@ -77,7 +80,8 @@ class Controls {
     return elapsed<flow.settings.rainTimeout ? flow.settings.rainTimeout-elapsed : 0;
   }
   uint64_t drainedPulses() const { return flow.outlet.pulses-startPulses; }
-  void checkRain(bool idle);
+  void rainEnabled(unsigned key) { trigger.onEnable(key); }
+  void checkRain(bool idle, unsigned pressed);
   bool active() const { return pump.command || valve.command; }
   uint64_t update(bool calibrating=false); // Confirmed rain in microlitres.
   void stop();
