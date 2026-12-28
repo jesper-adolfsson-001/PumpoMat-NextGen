@@ -143,8 +143,10 @@ struct MeterRecord {
   unsigned timedWeeklyApproved=0;
   ProtectionSettings protection;
   StatsClaim stats;
+  static constexpr unsigned defaultDose=10;
+  unsigned manualLitres=defaultDose;
 };
-static_assert(sizeof(MeterRecord)==176,"Unexpected meter storage layout");
+static_assert(sizeof(MeterRecord)==184,"Unexpected meter storage layout");
 
 struct MeterSettings {
   ProtectionSettings protection;
@@ -242,7 +244,9 @@ struct Display {
   ~Display() = default;
 };
 
+struct WifiUi;
 struct Hal {
+  virtual WifiUi* wifiUi() { return nullptr; }
   // Start with command and re-arm outputs low, then initialize inputs,
   // logging, counters and TFT. Backlight stays off until configured.
   virtual void begin() = 0;

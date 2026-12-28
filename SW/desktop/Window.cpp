@@ -206,7 +206,7 @@ Window::Window(const QString& settingsDir, bool enableNetwork) {
   if (enableNetwork) {
     auto open = button("Network...","network");
     tools->addWidget(open);
-    host = new NetworkHost(sim,this);
+    host = new NetworkHost(sim,this,8080,settingsDir);
     connect(open,&QPushButton::clicked,host,[this]{
       host->show();
       host->raise();
@@ -424,6 +424,7 @@ Window::Window(const QString& settingsDir, bool enableNetwork) {
   initial.weekly.days=stored.value("weekly/days",initial.weekly.days).toUInt();
   initial.weekly.minute=stored.value("weekly/minute",initial.weekly.minute).toUInt();
   initial.weekly.rain=stored.value("weekly/rain",initial.weekly.rain).toUInt();
+  initial.manualLitres=stored.value("watering/manualLitres",initial.manualLitres).toUInt();
   initial.runLimit=stored.value("watering/runLimit",stored.value("weekly/limit",initial.runLimit)).toUInt();
   initial.screen.brightness=stored.value("screen/brightness",initial.screen.brightness).toUInt();
   initial.screen.minutes=stored.value("screen/timeoutMinutes",initial.screen.minutes).toUInt();
@@ -466,6 +467,7 @@ Window::Window(const QString& settingsDir, bool enableNetwork) {
     settings.setValue("weekly/minute",record.weekly.minute);
     settings.setValue("weekly/rain",record.weekly.rain);
     settings.setValue("watering/runLimit",record.runLimit);
+    settings.setValue("watering/manualLitres",record.manualLitres);
     settings.setValue("screen/brightness",record.screen.brightness);
     settings.setValue("screen/timeoutMinutes",record.screen.minutes);
     settings.setValue("last/sequence",record.stats.sequence);
@@ -675,6 +677,8 @@ bool Window::eventFilter(QObject* watched, QEvent* event) {
 }
 
 void Window::refresh() {
+  // Commit panel actions before a subsequent close or MCU reset can drop the request.
+  if (host && sim.wifiUi.pending!=pumpomat::WifiAction::None) host->updateClock();
   bool on = power->isChecked();
   refreshPower();
   refreshWater();

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(PumpoMat LANGUAGES CXX)
+project(PumpoMat LANGUAGES C CXX)
 
 find_program(PIO NAMES pio platformio HINTS "$ENV{USERPROFILE}/.platformio/penv/Scripts" REQUIRED)
 add_custom_target(esp32_check
@@ -10,6 +10,9 @@ add_custom_target(esp32_check
 add_library(pumpomat STATIC
   lib/PumpoMat/src/Stats.cpp
   lib/PumpoMat/src/Network.cpp
+  lib/PumpoMat/src/WifiManager.cpp
+  lib/PumpoMat/src/WifiDisplay.cpp
+  lib/PumpoMat/src/qr/qrcodegen.c
   lib/PumpoMat/src/Watering.cpp
   lib/PumpoMat/src/Weekly.cpp
   lib/PumpoMat/src/WeeklyPanel.cpp
@@ -33,15 +36,23 @@ add_executable(controller_tests tests/controller_tests.cpp)
 target_link_libraries(controller_tests PRIVATE pumpomat)
 add_test(NAME controller COMMAND controller_tests)
 
-add_library(sil_runtime STATIC targets/sil/Runtime.cpp simulation/hardware/Board.cpp simulation/physics/Water.cpp)
+add_executable(wifi_tests tests/wifi_tests.cpp)
+target_link_libraries(wifi_tests PRIVATE pumpomat)
+add_test(NAME wifi_manager COMMAND wifi_tests)
+
+add_library(sil_runtime STATIC targets/sil/Runtime.cpp simulation/hardware/Board.cpp simulation/hardware/VirtualWifi.cpp simulation/physics/Water.cpp)
 target_include_directories(sil_runtime PUBLIC targets/sil simulation/hardware simulation/physics)
 target_compile_features(sil_runtime PUBLIC cxx_std_17)
 target_link_libraries(sil_runtime PUBLIC pumpomat)
 
+add_executable(virtual_wifi_tests tests/virtual_wifi_tests.cpp)
+target_link_libraries(virtual_wifi_tests PRIVATE sil_runtime)
+add_test(NAME virtual_wifi COMMAND virtual_wifi_tests)
+
 add_executable(pumpomat_sil targets/sil/main.cpp)
 target_link_libraries(pumpomat_sil PRIVATE sil_runtime)
-add_test(NAME sil_cli COMMAND pumpomat_sil --us 4450000 --at 4030000 rearm-key 0 --at 4055000 rearm-key 1 --at 4080000 rearm-key 0 --at 4105000 rearm-key 1 --at 4130000 rearm-key 0 --at 4155000 rearm-key 1 --at 4180000 rearm-key 0 --at 4205000 rearm-key 1 --at 4230000 rearm-key 0 --at 4255000 rearm-key 1 --at 4280000 pump-key 0 --at 4305000 pump-key 1 --at 4350000 rearm-key 0)
-set_tests_properties(sil_cli PROPERTIES PASS_REGULAR_EXPRESSION "4370000.pump-rearm.1")
+add_test(NAME sil_cli COMMAND pumpomat_sil --us 4450000 --at 4030000 rearm-key 0 --at 4055000 rearm-key 1 --at 4080000 rearm-key 0 --at 4105000 rearm-key 1 --at 4130000 rearm-key 0 --at 4155000 rearm-key 1 --at 4180000 rearm-key 0 --at 4205000 rearm-key 1 --at 4230000 rearm-key 0 --at 4255000 rearm-key 1 --at 4280000 rearm-key 0 --at 4305000 rearm-key 1 --at 4330000 pump-key 0 --at 4355000 pump-key 1 --at 4390000 rearm-key 0)
+set_tests_properties(sil_cli PROPERTIES PASS_REGULAR_EXPRESSION "4410000.pump-rearm.1")
 add_executable(sil_tests tests/sil_tests.cpp)
 target_link_libraries(sil_tests PRIVATE sil_runtime)
 add_test(NAME sil_runtime COMMAND sil_tests)

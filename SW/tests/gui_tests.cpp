@@ -29,6 +29,24 @@ using namespace sil;
   std::exit(1); \
 } } while (false)
 
+// Sample a complete cycle, including transitions between normal Home refreshes.
+static void checkLamp(Runtime& r,Panel& lcd,Qt::GlobalColor color,int flashes) {
+  bool previous=r.output(Output::Led);
+  const auto ring=lcd.pixels.pixelColor(138,9);
+  int rises=0;
+  for (int i=0;i<80;++i) {
+    r.advance(25000);
+    const bool on=r.output(Output::Led);
+    const auto pixel=lcd.pixels.pixelColor(146,9);
+    CHECK((pixel==QColor(color))==on);
+    CHECK(pixel!=QColor(Qt::black));
+    CHECK(lcd.pixels.pixelColor(138,9)==ring);
+    if (on && !previous) ++rises;
+    previous=on;
+  }
+  CHECK(rises==flashes);
+}
+
 int main(int argc, char** argv) {
   QApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
   QApplication app(argc, argv);
@@ -144,10 +162,22 @@ int main(int argc, char** argv) {
     tap(right);
     CHECK(lcd.pixels.save("stats-monthly-pump.png"));
     tap(mid); tap(right);
-    r.setInput(left,false);
-    r.advance(9500000); // Held Older crosses multiple windows and stops at retention.
-    r.setInput(left,true);
-    r.advance(25000);
+    auto holdBrowse=[&](Input key){
+      r.setInput(key,false);
+      r.advance(9500000);
+      r.setInput(key,true);
+      r.advance(25000);
+    };
+    holdBrowse(left);
+    CHECK(lcd.labels[2]=="Newer");
+    tap(right);
+    CHECK(lcd.labels[2].isEmpty()); // One tap undoes even a long hold.
+    tap(left); tap(left);
+    holdBrowse(right);
+    CHECK(lcd.labels[2]=="Newer");
+    tap(right);
+    CHECK(lcd.labels[2].isEmpty());
+    for (int i=0;i<60 && !lcd.labels[0].isEmpty();++i) tap(left);
     CHECK(lcd.labels[0].isEmpty() && lcd.labels[2]=="Newer");
     CHECK(lcd.pixels.save("stats-outside.png"));
     tap(right);
@@ -290,8 +320,64 @@ int main(int argc, char** argv) {
     CHECK(r.network().draining && lcd.labels[1]=="STOP");
     r.pulse(Meter::Outlet,450);
     r.advance(200000);
-    CHECK(r.network().stillFull && lcd.pixels.pixelColor(141,17)==QColor(Qt::yellow));
+    CHECK(r.network().stillFull);
+    for (int i=0;i<80 && !r.output(Output::Led);++i) r.advance(25000);
+    CHECK(lcd.pixels.pixelColor(146,9)==QColor(Qt::yellow));
     CHECK(lcd.pixels.save("sprinkl-warning.png"));
+    r.wifiUi.available=true;
+    r.wifiUi.state=pumpomat::WifiState::Online;
+    for (int arcs=1;arcs<=3;++arcs) {
+      r.wifiUi.signal=-100+15*arcs;
+      ++r.wifiUi.revision;
+      r.advance(25000);
+      CHECK((lcd.pixels.pixelColor(146,9)==QColor(Qt::yellow))==r.output(Output::Led));
+      CHECK(lcd.pixels.pixelColor(138,9).blue()==255);
+      CHECK((lcd.pixels.pixelColor(146,2).blue()==255)==(arcs>=2));
+      CHECK((lcd.pixels.pixelColor(154,9).blue()==255)==(arcs==3));
+      CHECK(lcd.pixels.save(QString("wifi-warning-%1.png").arg(arcs)));
+    }
+    r.wifiUi.state=pumpomat::WifiState::Off;
+    ++r.wifiUi.revision;
+    r.advance(25000);
+    checkLamp(r,lcd,Qt::yellow,2);
+    CHECK(lcd.pixels.pixelColor(138,9).blue()!=255);
+  }
+
+  {
+    Panel lcd;
+    Runtime r(&lcd);
+    r.wifiUi.available=true;
+    r.wifiUi.state=pumpomat::WifiState::Online;
+    r.wifiUi.signal=-50;
+    r.advance(4100000);
+    auto tap=[&](Input key){
+      r.setInput(key,false); r.advance(25000);
+      r.setInput(key,true); r.advance(25000);
+    };
+    checkLamp(r,lcd,Qt::green,1);
+    CHECK(lcd.pixels.save("lamp-normal.png"));
+    tap(Input::PumpKey); // Stats
+    CHECK(lcd.pixels.save("wifi-stats.png"));
+    const auto cyan=lcd.pixels.pixelColor(138,9);
+    CHECK(cyan.blue()==255 && lcd.pixels.pixelColor(154,9)==cyan);
+    const auto center=lcd.pixels.pixelColor(146,9);
+    r.advance(1000000);
+    CHECK(lcd.pixels.pixelColor(146,9)!=center);
+    CHECK(lcd.pixels.pixelColor(154,9)==cyan && lcd.pixels.save("wifi-stats-blink.png"));
+    r.wifiUi.signal=-80;
+    ++r.wifiUi.revision;
+    r.advance(25000);
+    CHECK(lcd.pixels.pixelColor(138,9)==cyan && lcd.pixels.pixelColor(154,9)!=cyan);
+    tap(Input::RearmKey); // Chart options
+    CHECK(lcd.pixels.pixelColor(138,9)==cyan && lcd.pixels.save("wifi-options.png"));
+    r.wifiUi.state=pumpomat::WifiState::Off;
+    ++r.wifiUi.revision;
+    r.advance(25000);
+    CHECK(lcd.pixels.pixelColor(138,9)==lcd.pixels.pixelColor(136,9));
+    r.setInput(Input::FieldOk,false);
+    r.advance(25000);
+    CHECK(lcd.pixels.save("lamp-error-menu.png"));
+    checkLamp(r,lcd,Qt::red,3);
   }
 
   {
@@ -585,6 +671,7 @@ int main(int argc, char** argv) {
     stored.tank={240000,400000,300000};
     stored.lastCalibration.outletPpl=123;
     stored.protection.offLitres=7;
+    stored.manualLitres=42;
     stored.rain.creditNm=1000000;
     stored.rain.policy.decay10=0;
     unsigned attempts=0;
@@ -621,6 +708,7 @@ int main(int argc, char** argv) {
     CHECK(r.network().rainCreditMl==140000 && lcd.labels[1]=="Reset");
     tap(middle);
     const pumpomat::MeterSettings defaults;
+    CHECK(stored.manualLitres==10);
     CHECK(attempts==2 && stored.word==defaults.encode() && !(stored.screen!=defaults.screen));
     CHECK(!(stored.weekly!=defaults.weekly) && !stored.timedWeeklyApproved && !stored.last.day);
     CHECK(!stored.tank.available() && !stored.usableMl && !stored.lastCalibration.outletPpl);
@@ -690,7 +778,7 @@ int main(int argc, char** argv) {
   CHECK(sim.board().logicOk() && !sim.board().fieldOk() && sim.loops()>50);
   CHECK(w.findChild<QLabel*>("rail1")->text()=="5.00 V");
   QApplication::processEvents();
-  CHECK(w.frame().pixelColor(141,17)==QColor(Qt::red));
+  CHECK(w.frame().pixelColor(146,9)==QColor(Qt::red));
   CHECK(w.frame().save("sprinkl-error.png"));
   CHECK(w.grab().save("power.png"));
   click("preset24");
@@ -789,7 +877,9 @@ int main(int argc, char** argv) {
   CHECK(get("key2")->text().startsWith("Start"));
   CHECK(w.grab().save("calibration.png"));
   pressKey("key0");
-  pressKey("key1"); // Test immediately follows calibration.
+  pressKey("key1"); // Wi-Fi
+  CHECK(get("key2")->text().startsWith("Open"));
+  pressKey("key1"); // Test
   CHECK(get("key2")->text().startsWith("Open"));
   pressKey("key2");
   CHECK(get("key1")->text().startsWith("Rearm"));
@@ -1213,6 +1303,9 @@ int main(int argc, char** argv) {
       CHECK(controller.frame().save("timing-warning.png"));
       CHECK(!controller.runtime().output(Output::Pump));
       CHECK(button("key2")->text().startsWith("Start"));
+      tap("key1"); tap("key2"); tap("key1"); // Edit, add a litre and review.
+      ini.sync();
+      CHECK(ini.value("watering/manualLitres").toUInt()==11);
     } else {
       tap("key2");
       stepController(13000);
@@ -1235,6 +1328,7 @@ int main(int argc, char** argv) {
   timed.findChild<QPushButton*>("play")->click();
   timed.findChild<QPushButton*>("loop")->click();
   QSettings persisted(settings.filePath("firmware.ini"),QSettings::IniFormat);
+  CHECK(timed.runtime().savedMeters().manualLitres==11);
   CHECK(!timed.runtime().network().outletEnabled && timed.runtime().network().inletEnabled);
   const auto savedDepth=persisted.value("rain/creditNm").toULongLong();
   CHECK(savedDepth>=107100 && savedDepth<=107143);

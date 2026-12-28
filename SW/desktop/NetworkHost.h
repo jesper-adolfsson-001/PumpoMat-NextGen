@@ -6,6 +6,7 @@
 #include <QTcpServer>
 #include <QUdpSocket>
 
+class WifiPanel;
 class QCheckBox;
 class QLabel;
 class QLineEdit;
@@ -15,7 +16,7 @@ class QDateTimeEdit;
 
 class NetworkHost final : public QDialog {
  public:
-  explicit NetworkHost(sil::Runtime& sim, QWidget* parent = nullptr, quint16 port = 8080);
+  explicit NetworkHost(sil::Runtime& sim, QWidget* parent = nullptr, quint16 port = 8080,const QString& settingsDir = {});
   quint16 port() const { return server.serverPort(); }
   QString key() const { return deviceKey; }
   void syncTime(QString name, quint16 port = 123);
@@ -26,6 +27,7 @@ class NetworkHost final : public QDialog {
   void exchange();
  private:
   sil::Runtime& sim;
+  WifiPanel* virtualWifi;
   QTcpServer server;
   QUdpSocket ntp;
   QNetworkAccessManager client;
@@ -37,7 +39,7 @@ class NetworkHost final : public QDialog {
   QByteArray nonce;
   QElapsedTimer elapsed;
   qint64 anchor=0;
-  bool virtualTime=true, sending=false;
+  bool virtualTime=true, sending=false,ntpSynced=false;
   quint64 generation=0;
   bool online() const;
   bool wan() const;

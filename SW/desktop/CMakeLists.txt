@@ -1,7 +1,10 @@
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
-add_library(controller_ui STATIC Window.cpp TestRunner.cpp Faults.cpp Power.cpp Tank.cpp NetworkHost.cpp)
-target_link_libraries(controller_ui PUBLIC sil_panel Qt6::Widgets Qt6::Network)
+add_library(controller_ui STATIC Window.cpp TestRunner.cpp Faults.cpp Power.cpp Tank.cpp NetworkHost.cpp WifiPanel.cpp WifiPortal.cpp PhoneSetup.cpp WifiFiles.cpp)
+target_link_libraries(controller_ui PUBLIC sil_panel Qt6::Widgets Qt6::Network PRIVATE crypt32)
 target_compile_definitions(controller_ui PRIVATE _CRT_SECURE_NO_WARNINGS)
+if(MSVC)
+  target_compile_options(controller_ui PRIVATE /utf-8)
+endif()
 
 # Keep both executables runnable directly from the Visual Studio output folder.
 add_custom_command(TARGET controller_ui POST_BUILD
@@ -23,6 +26,21 @@ add_executable(gui_tests ../tests/gui_tests.cpp)
 target_link_libraries(gui_tests PRIVATE controller_ui Qt6::Test)
 add_test(NAME virtual_controller COMMAND gui_tests -platform offscreen)
 set_tests_properties(virtual_controller PROPERTIES TIMEOUT 30)
+
+add_executable(wifi_file_tests ../tests/wifi_file_tests.cpp)
+target_link_libraries(wifi_file_tests PRIVATE controller_ui Qt6::Test)
+add_test(NAME wifi_recovery COMMAND wifi_file_tests -platform offscreen)
+set_tests_properties(wifi_recovery PROPERTIES TIMEOUT 30)
+
+add_executable(portal_tests ../tests/portal_tests.cpp)
+target_link_libraries(portal_tests PRIVATE controller_ui Qt6::Test)
+add_test(NAME wifi_portal COMMAND portal_tests)
+set_tests_properties(wifi_portal PROPERTIES TIMEOUT 30)
+
+add_executable(wifi_sil_tests ../tests/wifi_sil_tests.cpp)
+target_link_libraries(wifi_sil_tests PRIVATE controller_ui sil_engine Qt6::Test)
+add_test(NAME wifi_sil COMMAND wifi_sil_tests -platform offscreen)
+set_tests_properties(wifi_sil PROPERTIES TIMEOUT 30)
 
 add_executable(network_tests ../tests/network_tests.cpp)
 target_link_libraries(network_tests PRIVATE controller_ui Qt6::Test)

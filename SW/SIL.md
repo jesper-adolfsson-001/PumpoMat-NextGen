@@ -82,7 +82,7 @@ Run `.\build.ps1 -Gui` to check the ESP32 build, build and test the Windows targ
 The window opens to fit your desktop. At 1,256 logical pixels wide you can watch the controller, Inputs, Hardware and Water simulation together. Power shares a tab with Inputs until the window reaches 1,720 pixels, when all five panels appear side by side. Narrower windows group all four simulator panels into tabs beside the controller. Resizing preserves the simulation.
 
 1. Leave the floats closed and field supply healthy. Wait for the Sprinkl animation to finish and both channels to show REARM.
-2. Press **R** for Setup, then **R** four times and **P** to open Test. In Test, press and release **R** for Rearm, then **V** for Valve or **P** for Pump. Press **R** during operation for Home while the test continues. From Home press **P** to return to Test or **R** to stop both outputs and exit Test. See the [Phase A guide](PHASE-A.md) for flow monitoring and compact soft keys. The three buttons also accept mouse input. Hold keys simultaneously to test interlocks. Allow at least 20 ms of virtual time for each press and release.
+2. Press **R** for Setup, then **R** five times and **P** to open Test. In Test, press and release **R** for Rearm, then **V** for Valve or **P** for Pump. Press **R** during operation for Home while the test continues. From Home press **P** to return to Test or **R** to stop both outputs and exit Test. See the [Phase A guide](PHASE-A.md) for flow monitoring and compact soft keys. The three buttons also accept mouse input. Hold keys simultaneously to test interlocks. Allow at least 20 ms of virtual time for each press and release.
 
    From normal Home, press **P** to open Stats. Press **P** again to cycle through year-to-date savings, rain collection, automatic pump-out and watering. On a chart, **R** opens Options. Use **R** to move down and **P** to change a setting. Choose **Browse history** with **P**, use **V** and **P** for older and newer periods, then **R** to finish browsing. From the chart, **V** returns Home.
 3. Open the low float to block the pump or the high float to block the valve. Toggle Field link to disconnect the field branch while the DC/DC converter stays connected. Use Power to vary the common input voltage. Restore the input, wait 50 ms and re-arm. Command indicators show firmware outputs. The Hardware panel shows the independent latches, drivers, coils and actuators.
@@ -148,7 +148,8 @@ This run issues re-arm, starts the pump, injects 15 outlet pulses and opens the 
   --at 4130000 rearm-key 0 --at 4155000 rearm-key 1 `
   --at 4180000 rearm-key 0 --at 4205000 rearm-key 1 `
   --at 4230000 rearm-key 0 --at 4255000 rearm-key 1 `
-  --at 4280000 pump-key 0 --at 4305000 pump-key 1 --at 4350000 rearm-key 0 --at 4400000 rearm-key 1 `
+  --at 4280000 rearm-key 0 --at 4305000 rearm-key 1 `
+  --at 4330000 pump-key 0 --at 4355000 pump-key 1 --at 4390000 rearm-key 0 --at 4420000 rearm-key 1 `
   --at 4450000 pump-key 0 --at 4500000 pump-key 1 `
   --at 4550000 flow-out 15 --at 4550500 low-ok 0
 ```

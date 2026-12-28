@@ -2,7 +2,7 @@
 #include "Esp32Hal.h"
 
 bool beginNetwork();
-void pollNetwork(pumpomat::Network& live);
+void pollNetwork(pumpomat::Network& live,pumpomat::WifiUi& ui);
 
 namespace {
 pumpomat::Network network;
@@ -17,6 +17,6 @@ void setup() {
   if (enabled) application.attachNetwork(network);
 }
 void loop() {
-  if (enabled) pollNetwork(network);
+  if (enabled) pollNetwork(network,board.wifi);
   application.loop();
 }

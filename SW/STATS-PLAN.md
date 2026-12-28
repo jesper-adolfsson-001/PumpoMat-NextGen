@@ -20,7 +20,7 @@ Pump-out can include water already in the tank. The balance estimate can miss pa
 
 ## Screens and comparisons
 
-Replace **Test** on Home with **Stats.** Move **Test** into **Setup** immediately after **Calib. FlowMet./Timing**. Retain the three physical keys with on-screen action labels.
+Replace **Test** on Home with **Stats.** Move **Test** into **Setup** after **Calib. FlowMet./Timing** and **Wi-Fi**. Retain the three physical keys with on-screen action labels.
 
 * **Watering + savings** stacks delivered manual and scheduled watering in blue with the credit spent in green. A fully credited dose contributes only green. Use a distinct outline for the comparison period.
 * **Rain collection** switches between estimated collection and automatic pump-out. Keep the two sources clearly labelled.
@@ -45,7 +45,7 @@ Retain the current Monday–Sunday week and 103 preceding calendar weeks. Compar
 
 * The controller records a job once when it stops, using its final delivered mL and the local completion date. A confirmed rain fill records the tank balance before credit conversion. Automatic drainage uses the outlet volume accumulated from pump start through the stop sample, including early stops. Hardware Test, calibration and refill commands do not count as watering.
 * Savings belong to the day of the scheduled claim. A fully covered dose counts immediately. For a partially covered dose, the controller waits until the job ends to write history. Failed claims and refunded starts contribute nothing. A reboot after a successful claim retains the deduction and never resumes the job.
-* ESP32 settings **meters15** and Windows **firmware.ini** persist a sequence, completion day and timing flag alongside the existing occurrence and credit. Older records migrate with sequence zero and do not generate historical events. Savings and delivery have consecutive receipt numbers. The latest receipt is stored atomically with the totals in each affected week. Replaying the latest saved occurrence after a restart skips receipts already included.
+* ESP32 settings **meters16** (since **meters15**) and Windows **firmware.ini** persist a sequence, completion day and timing flag alongside the existing occurrence and credit. Older records migrate with sequence zero and do not generate historical events. Savings and delivery have consecutive receipt numbers. The latest receipt is stored atomically with the totals in each affected week. Replaying the latest saved occurrence after a restart skips receipts already included.
 * Flash writes wait for inactive outputs, jobs and calibration. Up to eight events wait in RAM. Storage I/O errors raise the save alert and retry after 30 seconds. A full queue drops the newest event and logs the loss. An abrupt power cut can lose uncommitted manual, rain and in-progress delivery measurements. Recovery is limited to the last saved occurrence and committed weeks. There are no per-pulse checkpoints.
 * Factory reset and resetting the simulator schedule preserve committed weeks and the receipt counter. A deliberately repeated schedule counts as a new claim. Clock corrections leave earlier entries in place. Undated events are skipped, and an older date cannot overwrite a newer week sharing the same slot.
 
@@ -66,7 +66,7 @@ Retain the current Monday–Sunday week and 103 preceding calendar weeks. Compar
 ### Stats 6 history controls
 
 * From a chart choose **Options**. **Next** moves down. **Change** cycles Period (weekly or monthly), Units (litres or mm), and Compare (current, previous or both). **Done** returns to the chart. These choices last for the controller session and do not write settings. Changing period opens the latest window.
-* **Browse history** uses the left and right keys for older and newer values. Hold either to repeat. **Done** returns to chart controls. Crossing an edge loads another window. **Jump to latest** restores the newest selection.
+* **Browse history** uses the left and right keys for older and newer values. Each press selects one bar, even if held. **Done** returns to chart controls. Crossing an edge loads another window. **Jump to latest** restores the newest selection.
 * Each window shows eight ISO weeks or six calendar months. Previous means exactly 52 weeks earlier or the same month one calendar year earlier. In Both mode each outlined earlier bar is on the left and the solid main bar on the right. Browse selects each separately and the labels follow the selected series, including its actual ISO year and week.
 * A short amber line and **Partial** flag a period clipped to today or the 104-week retention boundary. An amber cross marks an unavailable comparison outside the retained range. A dash means no recorded activity. A partial current period can appear alongside a full earlier one.
 * Values use the stored mL or micrometres, including historical changes in watering and collection areas. Rain shows both units with the chart unit first. YTD always uses the current calendar year and computes the percentage from litres.

@@ -14,6 +14,8 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLineEdit>
+#include <QLabel>
+#include <QTabWidget>
 #include <QNetworkDatagram>
 #include <QNetworkReply>
 #include <QSpinBox>
@@ -56,6 +58,22 @@ int main(int argc, char** argv) {
     auto dialog=window.findChild<QDialog*>();
     CHECK(dialog && dialog->isVisible());
     CHECK(dialog->grab().save("network.png"));
+    auto tabs=dialog->findChild<QTabWidget*>();
+    tabs->setCurrentIndex(1);
+    dialog->findChild<QCheckBox*>("virtualWifi")->click();
+    CHECK(dialog->grab().save("virtual-wifi.png"));
+    QTimer::singleShot(0,[] {
+      auto phone=qobject_cast<QDialog*>(QApplication::activeModalWidget());
+      CHECK(phone && phone->objectName()=="phoneDialog");
+      CHECK(phone->findChild<QLabel*>("phoneQr")->isHidden());
+      CHECK(phone->findChild<QPushButton*>("allowPhone")->isVisible());
+      CHECK(phone->findChild<QPushButton*>("enableTftQr")->isVisible());
+      phone->reject();
+    });
+    dialog->findChild<QPushButton*>("phoneSetup")->click();
+    CHECK(!window.runtime().wifiUi.setup());
+    dialog->findChild<QCheckBox*>("virtualWifi")->click();
+    tabs->setCurrentIndex(0);
     auto clockHost=dynamic_cast<NetworkHost*>(dialog);
     CHECK(clockHost && dialog->findChild<QCheckBox*>("Follow simulation speed")->isChecked());
     dialog->hide();
@@ -103,6 +121,78 @@ int main(int argc, char** argv) {
     CHECK(window.frame().save("clock-watering.png"));
     CHECK(!rt.canResetClockAndHistory());
     CHECK(rt.nextWateringUtc()==monday+2*86400);
+  }
+  {
+    Panel lcd;
+    sil::Runtime r(&lcd);
+    NetworkHost net(r,nullptr,0);
+    r.advance(4100000);
+    const auto left=sil::Input::ValveKey,mid=sil::Input::RearmKey,right=sil::Input::PumpKey;
+    auto refresh=[&]{ net.updateClock(); r.advance(25000); };
+    auto tap=[&](sil::Input key){
+      r.setInput(key,false); r.advance(25000);
+      r.setInput(key,true); refresh();
+    };
+    for (unsigned i=0;i<=pumpomat::SetupRow::Wifi;++i) tap(mid);
+    CHECK(lcd.labels[2]=="Open" && lcd.pixels.save("wifi-row.png"));
+    tap(right);
+    CHECK(lcd.labels[0]=="Back" && lcd.labels[2].isEmpty());
+    net.findChild<QCheckBox*>("virtualWifi")->click();
+    net.findChild<QSpinBox*>("Association")->setValue(0);
+    net.findChild<QSpinBox*>("DHCP")->setValue(0);
+    refresh();
+    CHECK(lcd.labels[2]=="Connect");
+    tap(right);
+    CHECK(r.wifiUi.setup() && r.wifiUi.seconds>590 && lcd.labels[1]=="Info");
+    CHECK(lcd.pixels.save("wifi-code.png"));
+    // A fixed test URL exercises the densest phone code without exposing a live key.
+    auto& ui=r.wifiUi;
+    ui.phoneMode=true;
+    qstrncpy(ui.setupUrl,"http://192.168.100.200:54321/#0123456789abcdef0123456789abcdef",sizeof(ui.setupUrl));
+    ++ui.revision;
+    r.advance(25000);
+    CHECK(lcd.pixels.save("wifi-phone-tft.png"));
+    CHECK(lcd.pixels.pixelColor(1,19)==QColor(Qt::white));
+    CHECK(lcd.pixels.pixelColor(9,27)==QColor(Qt::black));
+    ui.setupUrl[0]=0;
+    ++ui.revision;
+    r.advance(25000);
+    CHECK(lcd.labels[1].isEmpty() && lcd.pixels.pixelColor(1,19)==QColor(Qt::black));
+    refresh();
+    auto secret=QString(r.wifiUi.password);
+    CHECK(secret.size()==8);
+    tap(mid);
+    CHECK(lcd.labels[1]=="QR" && lcd.pixels.save("wifi-help.png"));
+    tap(mid); tap(right);
+    CHECK(secret!=r.wifiUi.password && lcd.pixels.save("wifi-renewed.png"));
+    tap(left);
+    CHECK(!r.wifiUi.setup() && !r.wifiUi.password[0] && lcd.labels[2]=="Connect");
+    tap(right);
+    net.findChild<QLineEdit*>("trialPassword")->setText("garden-demo");
+    net.findChild<QPushButton*>("wifiConnect")->click();
+    refresh();
+    CHECK(r.wifiUi.online() && !r.wifiUi.password[0] && lcd.labels[2]=="Change");
+    CHECK(lcd.pixels.save("wifi-online.png"));
+    tap(left); tap(left);
+    CHECK(lcd.labels[1]=="Setup" && lcd.pixels.save("wifi-home.png"));
+    for (unsigned i=0;i<=pumpomat::SetupRow::Wifi;++i) tap(mid);
+    tap(right); tap(mid);
+    CHECK(lcd.labels[2]=="Select" && lcd.pixels.save("wifi-menu.png"));
+    tap(right); refresh();
+    CHECK(r.wifiUi.online());
+    tap(mid); tap(mid); tap(mid); tap(right);
+    CHECK(lcd.labels[2]=="Turn on" && r.wifiUi.saved);
+    tap(right); refresh();
+    CHECK(r.wifiUi.online());
+    tap(mid); tap(mid); tap(right);
+    CHECK(lcd.labels[1]=="Forget" && lcd.pixels.save("wifi-forget.png"));
+    tap(left);
+    CHECK(r.wifiUi.online());
+    tap(right); tap(mid);
+    CHECK(!r.wifiUi.saved && lcd.labels[2]=="Connect");
+    tap(left); tap(left);
+    CHECK(lcd.labels[1]=="Setup" && lcd.pixels.save("wifi-offline.png"));
+    CHECK(!r.output(sil::Output::Valve) && !r.output(sil::Output::Pump));
   }
   sil::Runtime sim;
   NetworkHost host(sim,nullptr,0);
@@ -175,7 +265,41 @@ int main(int argc, char** argv) {
   fail->setChecked(true);
   request("/api/status",503);
   fail->setChecked(false);
-  auto latency=host.findChild<QSpinBox*>();
+  auto virtualWifi=host.findChild<QCheckBox*>("virtualWifi");
+  host.findChild<QTabWidget*>()->setCurrentIndex(1);
+  host.updateClock();
+  virtualWifi->click();
+  request("/api/status",503);
+  host.findChild<QSpinBox*>("Association")->setValue(0);
+  host.findChild<QSpinBox*>("DHCP")->setValue(0);
+  auto connectWifi=host.findChild<QPushButton*>("wifiConnect");
+  auto password=host.findChild<QLineEdit*>("trialPassword");
+  auto state=host.findChild<QLabel*>("wifiStatus");
+  password->setText("short");
+  connectWifi->click();
+  auto validation=host.findChild<QLabel*>("wifiValidation");
+  CHECK(!validation->isHidden());
+  password->setText("wrong-password");
+  CHECK(validation->isHidden());
+  connectWifi->click();
+  host.updateClock();
+  CHECK(state->text().contains("Incorrect password") && password->text().isEmpty());
+  password->setText("garden-demo");
+  connectWifi->click();
+  host.updateClock();
+  CHECK(state->text().contains("Connected to Sprinkl Home"));
+  request("/api/status",200);
+  auto power=host.findChild<QPushButton*>("routerPower");
+  power->click();
+  request("/api/status",503);
+  power->click();
+  CHECK(QTest::qWaitFor([&]{return state->text().startsWith("Connected");},2500));
+  request("/api/status",200);
+  host.findChild<QPushButton*>("wifiForget")->click();
+  request("/api/status",503);
+  virtualWifi->click();
+  host.findChild<QTabWidget*>()->setCurrentIndex(0);
+  auto latency=host.findChild<QSpinBox*>("latency");
   latency->setValue(100);
   QElapsedTimer delay;
   delay.start();

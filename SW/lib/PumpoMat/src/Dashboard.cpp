@@ -215,12 +215,24 @@ void Dashboard::wizard(const Navigation& nav,const Controls& c,unsigned pressed)
   }
 }
 
+// Use the physical LED phase on every page. Dim the same colour between flashes.
+void Dashboard::statusLamp(Severity severity,bool led,bool full) {
+  if (!full && lit==led) return;
+  lit=led;
+  const uint16_t color=severity==Severity::Error ? (led ? 0xf800 : 0x5000) :
+                       severity==Severity::Warning ? (led ? 0xffe0 : 0x5280) :
+                       (led ? green : 0x0280);
+  d.fillCircle(146,9,5,color);
+  if (full) wifiRing(9);
+  else d.present(141,4,11,11);
+}
+
 void Dashboard::render(const Navigation& nav,const Controls& c,const Watering& job,unsigned pressed,bool led,
                        uint32_t now,const Schedule& schedule) {
   const int minute=schedule.minute;
   const auto& f=c.flow;
   const bool calibrating=nav.page==Page::Wizard;
-  const bool setup=nav.weeklyPage() || calibrating || nav.page==Page::FactoryReset || nav.page==Page::ClearRain || nav.page==Page::RainEdit || nav.page==Page::Meters || nav.page==Page::Volume || nav.page==Page::Calibration;
+  const bool setup=nav.page==Page::Wifi || nav.weeklyPage() || calibrating || nav.page==Page::FactoryReset || nav.page==Page::ClearRain || nav.page==Page::RainEdit || nav.page==Page::Meters || nav.page==Page::Volume || nav.page==Page::Calibration;
   const bool manual=nav.page==Page::Dose || nav.page==Page::Review || nav.page==Page::Job;
   const bool log=nav.page==Page::Alerts || nav.page==Page::Stats;
   const auto& cfg=setup ? nav.draft : f.settings;
@@ -236,15 +248,19 @@ void Dashboard::render(const Navigation& nav,const Controls& c,const Watering& j
     int(cfg.rain.decay10),int(cfg.rain.cap10),int(c.severity()),
     (nav.page==Page::ClearRain || nav.page==Page::Meters) ? int(c.credit.amount()/100000) : 0,
     int(nav.weekRow),int(nav.day),int(w.enabled),int(w.depth),int(w.target),int(w.days),int(w.minute),
-    int(cfg.screen.brightness),int(cfg.screen.minutes),int(w.rain),int(cfg.runLimit),int(schedule.today),int(schedule.last.outcome)}};
+    int(cfg.screen.brightness),int(cfg.screen.minutes),int(w.rain),int(cfg.runLimit),int(schedule.today),int(schedule.last.outcome),
+    int(nav.wifiScreen),int(nav.wifiRow),wifiStrength(),wifi && (nav.page==Page::Wifi || nav.page==Page::Home || nav.page==Page::Meters) ? int(wifi->revision) : 0}};
   if (nav.page==Page::Home || nav.page==Page::TestHome) {
     const bool redraw=!initialized || previous!=view;
-    if (!redraw && now-lastHome<150) return;
-    if (!initialized) lastRefresh=now;
-    previous=view;
-    lastHome=now;
-    initialized=true;
-    home(c,job,nav.testing(),pressed,schedule,now,redraw);
+    if (redraw || now-lastHome>=150) {
+      if (!initialized) lastRefresh=now;
+      previous=view;
+      lastHome=now;
+      initialized=true;
+      home(c,job,nav.testing(),pressed,schedule,now,redraw);
+    }
+    statusLamp(c.severity(),led,redraw);
+    if (redraw) d.present(0,0,160,128);
     return;
   }
   const bool progress=nav.page==Page::Job && job.active() && now-lastRefresh>=200;
@@ -267,7 +283,7 @@ void Dashboard::render(const Navigation& nav,const Controls& c,const Watering& j
     d.fillScreen(0);
     d.fillRect(0,0,160,18,nav.page==Page::Test ? teal : navy);
     const char* titles[]={"Sprinkl","HARDWARE TEST","SETUP","RAIN PUMP-OUT","ALERT HISTORY",
-      "CALIBRATION","WATER NOW","REVIEW","MANUAL JOB","FLOW / TIMING","RAIN CREDIT","CLEAR RAIN","WEEKLY WATER","WATERING DAYS","WEEKLY WATER","TIMED WEEKLY","FACTORY RESET","STATS."};
+      "CALIBRATION","WATER NOW","REVIEW","MANUAL JOB","FLOW / TIMING","RAIN CREDIT","CLEAR RAIN","WEEKLY WATER","WATERING DAYS","WEEKLY WATER","TIMED WEEKLY","FACTORY RESET","STATS.","","WI-FI"};
     const uint16_t bg=nav.page==Page::Test ? teal : navy;
     const char* title=nav.page==Page::Stats ? (stats.mode==StatsView::Options ? "CHART OPTIONS" : stats.screen==StatsView::Year ? "YEAR TO DATE" :
                       stats.screen==StatsView::Rain ? "RAIN COLLECTED" :
@@ -284,7 +300,9 @@ void Dashboard::render(const Navigation& nav,const Controls& c,const Watering& j
     if (minute>=0) snprintf(line,sizeof(line),"%02d:%02d",minute/60,minute%60);
     else strcpy(line,"--:--");
     text(102,5,line,muted,bg);
-    if (nav.page==Page::Stats) {
+    if (nav.page==Page::Wifi) {
+      wifiPanel(nav,pressed);
+    } else if (nav.page==Page::Stats) {
       statsPanel(stats,pressed,minute>=0);
     } else if (nav.weeklyPage()) weeklyPanel(nav,pressed);
     else if (calibrating) wizard(nav,c,pressed);
@@ -439,7 +457,7 @@ void Dashboard::render(const Navigation& nav,const Controls& c,const Watering& j
       keys(cfg.outlet ? "-1 L":"-1 s","Done",cfg.outlet ? "+1 L":"+1 s",pressed);
     } else if (nav.page==Page::Meters) {
       const char* options[]={
-        "Alerts","Weekly watering","Clear rain meter","Calib. FlowMet./Timing","Test",
+        "Alerts","Weekly watering","Clear rain meter","Calib. FlowMet./Timing","Wi-Fi","Test",
         "Backlight","Screen timeout",
         "Rain efficiency","Rain decay","Rain cap",
         "Collect area","Water area",
@@ -462,6 +480,8 @@ void Dashboard::render(const Navigation& nav,const Controls& c,const Watering& j
         const auto value=[&](const char* str,uint16_t color) {
           text(155-6*int(strlen(str)),y+3,str,color,shade);
         };
+        if (i==SetupRow::Wifi && wifi && wifi->available)
+          value(wifi->online() ? "ONLINE" : wifi->setup() ? "SETUP" : wifi->state==WifiState::Off ? "OFF" : "OFFLINE",wifi->online() ? cyan : amber);
         if (i==SetupRow::Weekly) value(cfg.timedWeekly() ? "TIMED" : w.enabled ? "ON" : "OFF",cfg.timedWeekly() ? amber : cyan);
         if (i==SetupRow::ClearRain) {
           snprintf(line,sizeof(line),"%u L",unsigned((c.credit.amount()+500000)/1000000));
@@ -571,11 +591,7 @@ void Dashboard::render(const Navigation& nav,const Controls& c,const Watering& j
     }
     if (!full) d.present(0,76,160,24);
   }
-  if (full || lit!=led) {
-    lit=led;
-    d.fillCircle(146,9,5,lit ? green : 0x4208);
-    if (!full) d.present(141,4,11,11);
-  }
+  statusLamp(c.severity(),led,full);
   if (full) d.present(0,0,160,128);
   initialized=true;
 }

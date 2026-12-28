@@ -108,13 +108,6 @@ void Dashboard::home(const Controls& c,const Watering& job,bool testing,unsigned
     if (minute>=0) snprintf(line,sizeof(line),"%s %02d:%02d",Schedule::name(schedule.today),minute/60,minute%60);
     else snprintf(line,sizeof(line),"--- --:--");
     text(81,6,line,white,navy);
-    const auto severity=c.severity();
-    if (severity==Severity::Normal) d.fillCircle(146,10,5,0x07e0);
-    else {
-      d.fillTriangle(146,1,137,18,155,18,severity==Severity::Error ? 0xf800 : 0xffe0);
-      d.fillRect(145,7,3,6,0);
-      d.fillRect(145,14,3,2,0);
-    }
     if (c.draining()) keys("","STOP","",pressed);
     else if (testing) keys("","STOP","Test",pressed);
     else if (job.active()) keys("Water","STOP","",pressed);
@@ -232,6 +225,9 @@ void Dashboard::home(const Controls& c,const Watering& job,bool testing,unsigned
                job.state==Watering::State::Stopping ? "Checking" :
                job.timed ? "Timed" : job.scheduled ? "Weekly" : "Water",job.deliveredMl/1000,job.deliveredMl/100%10,job.target);
       text(5,83,line,aqua);
+    } else if (wifi && wifi->available && wifi->state==WifiState::Unconfigured &&
+               !schedule.last.day && !c.flow.settings.weekly.enabled) {
+      text(5,83,"Offline  Setup > Wi-Fi",aqua);
     } else {
       schedule.describe(line,sizeof(line),false,c.flow.settings,c.credit.amount());
       scheduleLine(line,83,muted);
@@ -239,7 +235,6 @@ void Dashboard::home(const Controls& c,const Watering& job,bool testing,unsigned
     schedule.describe(line,sizeof(line),true,c.flow.settings,c.credit.amount());
     scheduleLine(line,99,white);
   }
-  if (full) d.present(0,0,160,128);
-  else d.present(0,26,160,rows ? 86 : 51);
+  if (!full) d.present(0,26,160,rows ? 86 : 51);
 }
 }

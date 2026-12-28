@@ -1,15 +1,16 @@
 #pragma once
 #include "Stats.h"
+#include "WifiUi.h"
 #include "CalibrationRun.h"
 #include "Watering.h"
 #include "Weekly.h"
 #include <array>
 
 namespace pumpomat {
-enum class Page { Home, Test, Meters, Volume, Alerts, Calibration, Dose, Review, Job, Wizard, RainEdit, ClearRain, Weekly, Days, WeekValue, ConfirmTimed, FactoryReset, Stats, TestHome };
+enum class Page { Home, Test, Meters, Volume, Alerts, Calibration, Dose, Review, Job, Wizard, RainEdit, ClearRain, Weekly, Days, WeekValue, ConfirmTimed, FactoryReset, Stats, TestHome, Wifi };
 namespace SetupRow {
 enum : unsigned {
-  Alerts, Weekly, ClearRain, Wizard, Test,
+  Alerts, Weekly, ClearRain, Wizard, Wifi, Test,
   Brightness, Timeout,
   Efficiency, Decay, Cap,
   CollectArea, WaterArea,
@@ -31,9 +32,11 @@ enum : unsigned { Enable, Units, Target, Days, Time, Rain, Save, Count };
 struct Navigation {
   Page page=Page::Home, confirmFrom=Page::Meters;
   bool testing() const { return page==Page::Test || page==Page::TestHome; }
+  WifiScreen wifiScreen=WifiScreen::Status;
+  unsigned wifiRow=0;
   MeterSettings draft;
   CalibrationRun run;
-  unsigned row=0, dose=10, weekRow=0, day=0;
+  unsigned row=0, dose=MeterRecord::defaultDose, weekRow=0, day=0;
   bool weeklyPage() const { return page==Page::Weekly || page==Page::Days || page==Page::WeekValue || page==Page::ConfirmTimed; }
   bool editWeek(unsigned edges,unsigned step);
   bool saveFailed=false;
@@ -43,20 +46,25 @@ class Dashboard {
  public:
   explicit Dashboard(Display& display) : d(display) {}
   StatsView stats;
+  WifiUi* wifi=nullptr;
   void invalidate() { initialized=false; }
   void render(const Navigation&,const Controls&,const Watering&,unsigned pressed,bool led,
               uint32_t now,const Schedule&);
  private:
   Display& d;
   // Compare small display fields, without padding bytes or redraws for every pulse.
-  using View = std::array<int,59>;
+  using View = std::array<int,63>;
   View previous{};
   uint32_t lastRefresh=0,lastHome=0;
   bool initialized=false;
   uint64_t in=0,out=0, inMl=0,outMl=0;
   bool lit=false;
+  void statusLamp(Severity severity,bool led,bool full);
   void scheduleLine(char* line,int y,uint16_t color);
   void home(const Controls&,const Watering&,bool testing,unsigned pressed,const Schedule&,uint32_t now,bool full);
+  int wifiStrength() const;
+  void wifiRing(int y);
+  void wifiPanel(const Navigation&,unsigned pressed);
   void statsPanel(const StatsView&,unsigned pressed,bool clockValid);
   void weeklyPanel(const Navigation&,unsigned pressed);
   void delivery(const Watering&,const MeterSettings&);

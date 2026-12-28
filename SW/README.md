@@ -13,7 +13,9 @@
 3. **Measurement.** [Flow.cpp](lib/PumpoMat/src/Flow.cpp) accounts for metered or timed flow. All supply water crosses the inlet meter. Only part of the pump discharge passes through the outlet meter, so its calibrated pulses per litre must represent total discharge. See [calibration](PHASE-B.md#adaptive-calibration).
 4. **Feedback.** [Dashboard.cpp](lib/PumpoMat/src/Dashboard.cpp) draws the controller screens through the shared display interface. The physical TFT and [Qt panel](desktop/Panel.cpp) use the same RGB565 drawing operations.
 
-[Statistics](STATS-PLAN.md) now records manual and scheduled delivery, spent rain credits, rain pump-out and estimated collection in a sparse 104-week history. Open **Stats.** on Home for delivered water and savings. Use **Options** to browse eight weeks or six months at a time, change litres to mm, or compare with the previous year. Select **YTD** for annual totals and the percentage saved, then **Rain** and **Pump-out** for estimated collection and automatic discharge. Hardware **Test** follows calibration in **Setup**.
+The [Wi-Fi setup plan](WIFI-PLAN.md) covers mobile onboarding and simulator testing. The current [network interface](NETWORK.md) remains available during development.
+
+[Statistics](STATS-PLAN.md) now records manual and scheduled delivery, spent rain credits, rain pump-out and estimated collection in a sparse 104-week history. Open **Stats.** on Home for delivered water and savings. Use **Options** to browse eight weeks or six months at a time, change litres to mm, or compare with the previous year. Select **YTD** for annual totals and the percentage saved, then **Rain** and **Pump-out** for estimated collection and automatic discharge. In **Setup**, [Wi-Fi](NETWORK.md#wi-fi-on-the-controller) sits between calibration and hardware **Test**.
 
 ## Where the targets differ
 
@@ -24,7 +26,7 @@
 | Execution | Arduino [setup and loop](src/main.cpp) | [Runtime](targets/sil/Runtime.cpp) advances a virtual microsecond clock through firmware calls and delays |
 | Inputs and outputs | [Esp32Hal](src/Esp32Hal.cpp) reads GPIO and PCNT counters and writes the command and re-arm pins | [Board](simulation/hardware/Board.cpp) models supply rails, input filters, permissions, coil power and actuator delays |
 | Water | Float contacts and flow pulses from the installation | [Water](simulation/physics/Water.cpp) integrates flow, rain, leakage and overflow and generates contact changes and pulses |
-| Network | [ESP32 adapter](src/EspNetwork.cpp) with optional local configuration | [Qt host](desktop/NetworkHost.cpp) serves the dashboard on loopback |
+| Network | [ESP32 adapter](src/EspNetwork.cpp) with optional local configuration | [Qt host](desktop/NetworkHost.cpp) serves the dashboard on loopback and offers [temporary phone setup](NETWORK.md#test-on-phone) |
 | Test access | Physical inputs and observable outputs | [Engine](simulation/engine/Session.cpp) accepts JSON Lines over standard streams from the [Python client](pumpomat_sil/) |
 
 The [default tank](config/tank-300L.json) starts at 150 L out of 300 L. The model sets the low and high thresholds at 30 and 270 L, with a 30 L/min inlet and a 50 L/min pump. Changing the simulated pulses per litre changes the sensor model. Changing the controller’s calibration changes how it interprets those pulses. Keeping them separate makes calibration errors testable.

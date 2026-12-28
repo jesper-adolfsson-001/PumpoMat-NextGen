@@ -42,7 +42,8 @@ From SW after a Debug build, run
   --at 4130000 rearm-key 0 --at 4155000 rearm-key 1 `
   --at 4180000 rearm-key 0 --at 4205000 rearm-key 1 `
   --at 4230000 rearm-key 0 --at 4255000 rearm-key 1 `
-  --at 4280000 pump-key 0 --at 4305000 pump-key 1 --at 4350000 rearm-key 0 --at 4400000 rearm-key 1 `
+  --at 4280000 rearm-key 0 --at 4305000 rearm-key 1 `
+  --at 4330000 pump-key 0 --at 4355000 pump-key 1 --at 4390000 rearm-key 0 --at 4420000 rearm-key 1 `
   --at 4450000 pump-key 0 --at 4500000 pump-key 1 `
   --at 4550000 freeze 1 --at 4650000 low-ok 0 --at 4750000 low-ok 1
 ```
@@ -81,7 +82,8 @@ A running pump experiences 19 V for half a second, then the input recovers. Firm
   --at 4130000 rearm-key 0 --at 4155000 rearm-key 1 `
   --at 4180000 rearm-key 0 --at 4205000 rearm-key 1 `
   --at 4230000 rearm-key 0 --at 4255000 rearm-key 1 `
-  --at 4280000 pump-key 0 --at 4305000 pump-key 1 --at 4350000 rearm-key 0 --at 4400000 rearm-key 1 `
+  --at 4280000 rearm-key 0 --at 4305000 rearm-key 1 `
+  --at 4330000 pump-key 0 --at 4355000 pump-key 1 --at 4390000 rearm-key 0 --at 4420000 rearm-key 1 `
   --at 4450000 pump-key 0 --at 4500000 pump-key 1 --dip 4650000 19000 500000
 ```
 

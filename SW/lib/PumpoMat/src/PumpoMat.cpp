@@ -18,6 +18,7 @@ void Application::playIntro() {
 
 void Application::setup() {
   hal.begin();
+  dashboard.wifi=hal.wifiUi();
   control.alerts.restore(hal);
   const auto stored=hal.meterSettings();
   auto& screen=control.flow.settings.screen;
@@ -40,6 +41,9 @@ void Application::setup() {
   cfg.protection.validate();
   cfg.timeoutFactor=TimeoutFactor::validated(stored.timeoutFactor);
   cfg.runLimit=stored.runLimit && stored.runLimit<=maxRunLitres ? stored.runLimit : 1;
+  manualLitres=stored.manualLitres && stored.manualLitres<=maxRunLitres ?
+               stored.manualLitres : MeterRecord::defaultDose;
+  if (manualLitres>cfg.runLimit) manualLitres=cfg.runLimit;
   cfg.weekly=stored.weekly;
   // A legacy or incomplete record must never silently enable unattended timing.
   if (cfg.timedWeekly() && (stored.timedWeeklyApproved!=1 || !stored.timing.valid() || cfg.weeklyError())) {
@@ -109,7 +113,10 @@ bool Application::persist(const MeterSettings& settings,const CalibrationResult&
   record.weekly=settings.weekly;
   record.timedWeeklyApproved=settings.timedWeekly();
   record.runLimit=settings.runLimit;
-  if (reset!=Reset::Factory) record.last=schedule.last;
+  if (reset!=Reset::Factory) {
+    record.last=schedule.last;
+    record.manualLitres=manualLitres>settings.runLimit ? settings.runLimit : manualLitres;
+  }
   record.usableMl=settings.usableMl;
   record.protection=settings.protection;
   record.timeoutFactor=settings.timeoutFactor;
@@ -123,6 +130,7 @@ bool Application::persist(const MeterSettings& settings,const CalibrationResult&
   control.storageWarning=!ok;
   control.alerts.observe(Alert::Save,control.storageError(),now);
   if (ok) {
+    manualLitres=record.manualLitres;
     control.credit.saved(record.rain,now);
     schedule.dirty=false;
   }
@@ -138,6 +146,7 @@ void Application::factoryReset() {
     return;
   }
   control.stop();
+  if (dashboard.wifi) dashboard.wifi->pending=WifiAction::Reset;
   control.flow.settings=defaults;
   control.flow.rain=RainBalance{};
   control.level=TankLevel{};
@@ -188,6 +197,11 @@ void Application::save(const MeterSettings& settings,const CalibrationResult& ca
 
 void Application::navigate(unsigned edges,unsigned step) {
   const bool left=edges&1, middle=edges&2, right=edges&4;
+  if (nav.page==Page::Wifi) {
+    wifiInput(left,middle,right);
+    dashboard.invalidate();
+    return;
+  }
   if (nav.page==Page::Stats) {
     if (dashboard.stats.input(left,middle,right)) nav=Navigation{};
     dashboard.invalidate();
@@ -304,8 +318,15 @@ void Application::navigate(unsigned edges,unsigned step) {
                          nav.row==SetupRow::Brightness ? 100u :
                          nav.row==SetupRow::Limit ? maxRunLitres :
                          SetupRow::timing(nav.row) ? FlowTiming::maximum : MeterSettings::maxPpl;
-    if (middle) nav.page=dose ? Page::Review : Page::Meters;
-    else if (left) value=value>step ? value-step : 1;
+    if (middle) {
+      // Save the selection once on Review, never on accelerating key repeats.
+      if (dose && nav.dose!=manualLitres) {
+        const unsigned previous=manualLitres;
+        manualLitres=nav.dose;
+        if (!persist(control.flow.settings,control.calibration)) manualLitres=previous;
+      }
+      nav.page=dose ? Page::Review : Page::Meters;
+    } else if (left) value=value>step ? value-step : 1;
     else if (right) value=value+step>limit ? limit : value+step;
     return;
   }
@@ -405,6 +426,12 @@ void Application::navigate(unsigned edges,unsigned step) {
           nav.weekRow=0;
           nav.page=Page::Weekly;
           break;
+        case SetupRow::Wifi:
+          nav.page=Page::Wifi;
+          nav.wifiScreen=dashboard.wifi && dashboard.wifi->setup() ? WifiScreen::Code : WifiScreen::Status;
+          if (nav.wifiScreen==WifiScreen::Code && dashboard.wifi->phoneMode && !dashboard.wifi->setupUrl[0])
+            dashboard.wifi->pending=WifiAction::Setup;
+          break;
         case SetupRow::Test:
           enterTest();
           break;
@@ -419,7 +446,7 @@ void Application::navigate(unsigned edges,unsigned step) {
   }
   if (nav.page!=Page::Home) return;
   if (left) {
-    if (nav.dose>control.flow.settings.runLimit) nav.dose=control.flow.settings.runLimit;
+    nav.dose=manualLitres;
     nav.page=Page::Dose;
   } else if (middle) {
     nav.page=Page::Meters;
@@ -694,6 +721,10 @@ void Application::loop() {
   const auto revision=control.alerts.revision();
   const auto previousDay=eventDay();
   const bool viewingStats=nav.page==Page::Stats;
+  auto* wifi=dashboard.wifi;
+  if (nav.page==Page::Wifi && wifi && wifi->pending==WifiAction::None && !wifi->setup() &&
+      (nav.wifiScreen==WifiScreen::Code || nav.wifiScreen==WifiScreen::Help))
+    nav.wifiScreen=WifiScreen::Status;
   updateAlertClock();
   const bool calibrating=nav.page==Page::Wizard && nav.run.active();
   const auto rain=control.update(calibrating);
@@ -715,6 +746,7 @@ void Application::loop() {
     }
   } else {
     waking=false;
+    if (nav.page==Page::Wifi && wifi && wifi->setup()) lastKey=now;
     if (minutes && now-lastKey>=minutes*60000u) asleep=true;
   }
   // Consume the entire wake gesture, including chords and held-key repeats.
@@ -764,12 +796,6 @@ void Application::loop() {
     remoteTest=true;
   }
   if (nav.page==Page::Job && !job.active() && now-job.finishedAt>=15000) nav=Navigation{};
-  if (!waking && nav.page==Page::Stats && dashboard.stats.mode==StatsView::Browse &&
-      (keys.pressed==1 || keys.pressed==4) && int32_t(now-repeatAt)>=0 &&
-      dashboard.stats.canMove(keys.pressed==1)) {
-    navigate(keys.pressed);
-    repeatAt=now+(now-heldSince<2000 ? 240 : 120);
-  }
   if (!waking && (nav.page==Page::WeekValue || nav.page==Page::RainEdit || nav.page==Page::Volume || nav.page==Page::Dose || nav.page==Page::Calibration) &&
       (keys.pressed==1 || keys.pressed==4) &&
       int32_t(now-repeatAt)>=0) {

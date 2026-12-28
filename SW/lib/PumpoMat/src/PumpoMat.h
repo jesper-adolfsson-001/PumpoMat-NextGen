@@ -23,6 +23,7 @@ class Application {
   Dashboard dashboard;
   Network* network;
   Navigation nav;
+  unsigned manualLitres=MeterRecord::defaultDose;
   Keys keys;
   StatusLight light;
   uint32_t lastAction=0, repeatAt=0, heldSince=0;
@@ -62,6 +63,7 @@ class Application {
   bool persist(const MeterSettings& settings,const CalibrationResult& calibration,Reset reset=Reset::None);
   void factoryReset();
   void save(const MeterSettings& settings,const CalibrationResult& calibration);
+  void wifiInput(bool left,bool middle,bool right);
   void navigate(unsigned edges,unsigned step=1);
   void startWatering(unsigned litres);
   void enterTest();

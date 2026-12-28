@@ -57,6 +57,42 @@ void physicalDose(int litres, int calibration) {
   CHECK(r.network().inlet==0 && r.network().outlet>=uint64_t(litres)*calibration);
 }
 
+void rememberedDose() {
+  Runtime r;
+  pumpomat::MeterRecord saved;
+  unsigned writes=0;
+  r.configureMeters(saved,[&](const pumpomat::MeterRecord& next){
+    saved=next;
+    ++writes;
+    return true;
+  });
+  r.advance(4100000);
+  const auto water=Input::ValveKey,review=Input::RearmKey,plus=Input::PumpKey;
+  click(r,water);
+  click(r,plus);
+  click(r,plus);
+  CHECK(!writes);
+  click(r,review);
+  CHECK(writes==1 && saved.manualLitres==12);
+  r.resetMcu();
+  r.advance(4100000);
+  CHECK(!r.network().manualBusy && !r.output(Output::Pump));
+  click(r,water);
+  click(r,review);
+  CHECK(writes==1);
+  click(r,plus); // Start only on explicit confirmation.
+  CHECK(r.network().requested==12 && r.output(Output::Pump));
+
+  Runtime limited;
+  saved.runLimit=5;
+  limited.configureMeters(saved);
+  limited.advance(4100000);
+  click(limited,water);
+  click(limited,review);
+  click(limited,plus);
+  CHECK(limited.network().requested==5 && limited.output(Output::Pump));
+}
+
 void localJob() {
   Runtime r;
   r.advance(4100000);
@@ -68,6 +104,7 @@ void localJob() {
   click(r,Input::ValveKey); // Cancel
   CHECK(!r.output(Output::Pump));
   click(r,Input::ValveKey);
+  click(r,Input::PumpKey); // Remembered 9 L back to 10 L.
   click(r,Input::RearmKey);
   r.setInput(Input::PumpKey,false); // Hold Start through key repeat.
   r.advance(1200000);
@@ -421,6 +458,7 @@ int main() {
   physicalDose(1,450);
   physicalDose(10,450);
   physicalDose(80,620);
+  rememberedDose();
   localJob();
   refillDose(31,10,false,false);
   refillDose(0,10,false,false);

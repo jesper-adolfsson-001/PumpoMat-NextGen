@@ -154,6 +154,7 @@ struct Runtime::State final : Hal, HeadlessDisplay {
     return true;
   }
   MeterRecord meterSettings() override { return owner.storedMeters; }
+  WifiUi* wifiUi() override { return &owner.wifiUi; }
   StatsStorage* statsStorage() override { return &owner.statsStorage(); }
   bool saveMeterSettings(const MeterRecord& record) override {
     if (owner.saveMeters && !owner.saveMeters(record)) return false;
@@ -295,6 +296,7 @@ void Runtime::resetMcu() {
   ++boots;
   const auto zone=s.network.stockholm;
   s.network = Network{};
+  wifiUi=WifiUi{};
   if (externalClock) {
     s.network.stockholm=zone;
     s.syncClock();

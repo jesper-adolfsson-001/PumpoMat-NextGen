@@ -1,4 +1,6 @@
 #include "NetworkHost.h"
+#include "WifiPanel.h"
+#include <QTabWidget>
 #include <QCheckBox>
 #include <QClipboard>
 #include <QApplication>
@@ -19,13 +21,18 @@
 #include <QUuid>
 #include <QtEndian>
 
-NetworkHost::NetworkHost(sil::Runtime& runtime, QWidget* parent, quint16 requested)
+NetworkHost::NetworkHost(sil::Runtime& runtime, QWidget* parent, quint16 requested,const QString& settingsDir)
     : QDialog(parent), sim(runtime) {
   setWindowTitle("PumpoMat  /  Network and time");
   setProperty("settings",true);
   setStyleSheet("QLineEdit,QDateTimeEdit {background:white;color:#203544;padding:4px;}"
                 "QCheckBox {color:#203544;}");
-  auto form = new QFormLayout(this);
+  auto layout=new QVBoxLayout(this);
+  auto tabs=new QTabWidget;
+  layout->addWidget(tabs);
+  auto services=new QWidget;
+  tabs->addTab(services,"Network and time");
+  auto form = new QFormLayout(services);
   auto row = [&]{
     auto layout = new QHBoxLayout;
     form->addRow(layout);
@@ -71,6 +78,7 @@ NetworkHost::NetworkHost(sil::Runtime& runtime, QWidget* parent, quint16 request
   fail = toggle(faults,"Fail requests",false);
   faults->addWidget(new QLabel("Added latency"));
   latency = new QSpinBox;
+  latency->setObjectName("latency");
   latency->setRange(0,5000);
   latency->setSuffix(" ms");
   faults->addWidget(latency);
@@ -114,6 +122,8 @@ NetworkHost::NetworkHost(sil::Runtime& runtime, QWidget* parent, quint16 request
   connect(send,&QPushButton::clicked,this,&NetworkHost::exchange);
   form->addRow(cloudText = new QLabel("Inactive. Endpoint and token stay in memory."));
   cloudText->setWordWrap(true);
+  virtualWifi=new WifiPanel(settingsDir);
+  tabs->addTab(virtualWifi,"Virtual Wi-Fi");
   setMinimumWidth(570);
   connect(&server,&QTcpServer::newConnection,this,[this]{
     while (server.hasPendingConnections()) acceptClient(server.nextPendingConnection());
@@ -137,6 +147,7 @@ NetworkHost::NetworkHost(sil::Runtime& runtime, QWidget* parent, quint16 request
       if (seconds<0) seconds+=4294967296LL; // NTP era rollover in 2036.
       if (!wan() || !ntpUp->isChecked()) continue;
       setClock(seconds,accelerate->isChecked());
+      ntpSynced=true;
       syncText->setText("Synchronized from NTP");
       nonce.clear();
       ntp.abort();
@@ -153,11 +164,12 @@ NetworkHost::NetworkHost(sil::Runtime& runtime, QWidget* parent, quint16 request
 }
 
 bool NetworkHost::online() const {
-  return wifi->isChecked() && sim.board().logicOk() && !sim.frozen() && !fail->isChecked();
+  return wifi->isChecked() && virtualWifi->online() && sim.board().logicOk() && !sim.frozen() && !fail->isChecked();
 }
 bool NetworkHost::wan() const { return online() && internet->isChecked(); }
 
 void NetworkHost::setClock(qint64 seconds, bool simulated) {
+  ntpSynced=false;
   anchor=seconds;
   virtualTime=simulated;
   elapsed.start();
@@ -181,10 +193,12 @@ void NetworkHost::followSimulation() {
 }
 
 void NetworkHost::updateClock() {
+  virtualWifi->updateRadio(sim.bootId(),sim.board().logicOk() && !sim.frozen() && wifi->isChecked());
   auto& n = sim.network();
   if (generation!=sim.bootId()) {
     // A power cycle can reset virtual time to zero. Never subtract across boots.
     generation=sim.bootId();
+    ntpSynced=false;
     nonce.clear();
     ntp.abort();
     anchor=QDateTime::currentSecsSinceEpoch();
@@ -192,6 +206,15 @@ void NetworkHost::updateClock() {
     elapsed.start();
     syncText->setText("Clock reset to Windows time");
   }
+  // A new station session must earn its own sync indication. The controller
+  // clock continues running through an outage, independently of that badge.
+  if (!virtualWifi->online() || !wifi->isChecked()) ntpSynced=false;
+  if (!nonce.isEmpty() && (!wan() || !ntpUp->isChecked())) {
+    nonce.clear();
+    ntp.abort();
+    syncText->setText("Time server unavailable. Previous clock retained.");
+  }
+  virtualWifi->syncDisplay(sim.wifiUi,internet->isChecked(),ntpSynced);
   if (!virtualTime) n.utc=anchor+elapsed.elapsed()/1000;
   timeText->setText(QDateTime::fromSecsSinceEpoch(n.utc+60*n.offsetMinutes(),Qt::UTC)
     .toString("ddd yyyy-MM-dd  HH:mm:ss")+(n.stockholm ? "   Europe/Stockholm" : "   UTC"));
