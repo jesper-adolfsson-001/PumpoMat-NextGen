@@ -1,6 +1,7 @@
 #include "Runtime.h"
 #include "PumpOutRain.h"
 #include "DatedRainCredit.h"
+#include "ScheduledDose.h"
 #include <cstdio>
 #include <cstdlib>
 
@@ -13,6 +14,31 @@ using pumpomat::TankLevel;
 namespace {
 constexpr uint64_t litre=1000000;
 constexpr uint32_t day=86400000;
+
+void forecastDebtAndAgeing() {
+  using namespace pumpomat;
+  MeterSettings cfg;
+  cfg.weekly.enabled=1;
+  constexpr unsigned mon=19723;
+  WateringBalance balance;
+  balance.credit.add(mon,2000000);
+  auto dose=planDose(cfg,mon,balance,20,3000);
+  CHECK(dose.after.debtUl==420*litre && dose.savedUl==280*litre);
+  CHECK(!dose.after.credit.depthNm());
+  // A real discharge earns 3 mm over the two equal 140 m2 areas.
+  PumpOutRain rain;
+  CHECK(calculatePumpOutRain(210*litre,1400,1400,false,rain));
+  dose.after.credit.add(mon,rain.effectiveNm());
+  CHECK(dose.after.debtUl==420*litre);
+  const auto wed=planDose(cfg,mon+2,dose.after,20,0);
+  CHECK(wed.spentNm==2167500 && wed.savedUl==303450000);
+  CHECK(wed.requestLitres==817 && !wed.after.debtUl);
+  // Enough credit for the entire demand leaves surplus, never forecast debt.
+  balance.credit.add(mon,5000000);
+  const auto covered=planDose(cfg,mon,balance,20,5000);
+  CHECK(covered.outcome==ScheduledDose::Outcome::Covered && !covered.forecastUl);
+  CHECK(!covered.after.debtUl && covered.after.credit.depthNm()==2000000);
+}
 
 void pumpOutRainMath() {
   using pumpomat::PumpOutRain;
@@ -306,6 +332,7 @@ void timing() {
 }
 }
 int main() {
+  forecastDebtAndAgeing();
   pumpOutRainMath();
   datedCredit();
   references();

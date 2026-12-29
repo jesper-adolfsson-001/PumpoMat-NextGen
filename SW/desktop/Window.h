@@ -27,6 +27,8 @@ class Window final : public QWidget {
   const sil::Runtime& runtime() const { return sim; }
   const QImage& frame() const { return panel.pixels; }
  private:
+  QDialog* forecastDialog=nullptr;
+  void openForecast();
   QHBoxLayout* workspace;
   QTabWidget* tabs;
   QWidget* panes[4];

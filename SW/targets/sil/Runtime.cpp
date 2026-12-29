@@ -126,6 +126,11 @@ struct Runtime::State final : Hal, HeadlessDisplay {
       s.app->setup();
       for (;;) {
         s.syncClock();
+        auto& source=s.owner.forecast;
+        const auto prior=source.ui;
+        source.tick(*s.app,s.network,source.connected(),s.time);
+        if (prior.state!=source.ui.state || prior.updated!=source.ui.updated)
+          s.app->forecastStatusChanged();
         s.app->loop();
         ++s.completed;
         s.wait(0);
@@ -155,10 +160,12 @@ struct Runtime::State final : Hal, HeadlessDisplay {
   }
   MeterRecord meterSettings() override { return owner.storedMeters; }
   WifiUi* wifiUi() override { return &owner.wifiUi; }
+  ForecastUi* forecastUi() override { return &owner.forecast.ui; }
   StatsStorage* statsStorage() override { return &owner.statsStorage(); }
   bool saveMeterSettings(const MeterRecord& record) override {
     if (owner.failSettingsWrites || (owner.saveMeters && !owner.saveMeters(record))) return false;
     owner.storedMeters=record;
+    owner.forecast.settingsChanged();
     return true;
   }
   void begin() override { record("system", "boot"); }
@@ -245,6 +252,11 @@ int64_t Runtime::nextWateringUtc() const {
   return 0;
 }
 
+void Runtime::setRainForecast(const ForecastPolicy& policy,const RainForecast& snapshot) {
+  if (!state->app || state->running) throw std::logic_error("Forecast requires an idle controller loop");
+  state->app->setRainForecast(policy,snapshot);
+}
+
 bool Runtime::canResetClockAndHistory() const {
   const auto& n=network();
   return !state->running && state->app && !state->failure && !frozen() && n.ready &&
@@ -272,6 +284,7 @@ void Runtime::flushAlerts() {
 void Runtime::reset() {
   if (state && state->running) throw std::logic_error("Cannot reset during advance");
   ++boots;
+  forecast.reboot();
   state = std::make_unique<State>(*this);
 }
 
@@ -296,6 +309,7 @@ void Runtime::resetMcu() {
   ++boots;
   const auto zone=s.network.stockholm;
   s.network = Network{};
+  forecast.reboot();
   wifiUi=WifiUi{};
   if (externalClock) {
     s.network.stockholm=zone;

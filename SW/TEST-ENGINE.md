@@ -137,10 +137,13 @@ A rejected request raises `CommandError` with command, code and time_us. Inspect
 
 Select **test_stats.py** for [history and panel checks](tests/python/test_stats.py) or **test_watering_season.py** for [seasonal scenarios](tests/python/test_watering_season.py). Click **Run selected**. The seasonal cases cover the three worked examples, a dry week, winter restart, a limited dose, missing time, failed storage, lost pulses and interrupted power. The native wifi_sil test checks offline accounting through reconnection. Each case starts an isolated engine. The final TFT screen appears in the runner and the offline report. The **Recorded comparisons** section includes expected and observed values for each statistics check.
 
+Select **test_forecast_season.py** for [Open-Meteo seasonal checks](tests/python/test_forecast_season.py). These compare 26 scheduled starts with forecasts enabled, disabled and absent. They also verify the effect of storm timing, repeated false alarms, credit ageing, clock corrections, winter storage and a power cut. The tests supply hourly forecasts and operate the simulated high float independently.
+
 From **SW**, generate a separate report with the local Release engine.
 
 ```powershell
 uv run --locked python -m pytest -q tests/python/test_stats.py tests/python/test_watering_season.py --engine build/Release/pumpomat_engine.exe --sil-report build/sil-reports/watering.html
+uv run --locked python -m pytest -q tests/python/test_forecast_season.py --engine build/Release/pumpomat_engine.exe --sil-report build/sil-reports/forecast-season.html
 ```
 
 Use `sil.stats("week", saved_ml=7000, writes=2)` to read committed history and assert exact integer or boolean fields. Omit expectations to inspect the returned dictionary. Periods are `day` (default), `week`, `month` and `year`. Optional `on=datetime.date(...)` selects the containing period in the controller's local calendar. The default is today. Weeks start on Monday. The current period ends today. Missing time, future dates and periods crossing the retained boundary raise `CommandError`. The query never steps the simulation or writes history.
@@ -329,7 +332,7 @@ Call `sil.save_evidence("build/example")` to write a PNG, CSV trace and JSON con
 
 ## Run a two-litre watering scenario
 
-In PowerShell from the SW folder, build with Qt 6.5 or later installed as described in [SIL.md](SIL.md). The engine requires Qt Core. The existing pumpomat_sil CLI can still build without Qt.
+In PowerShell from the SW folder, build with Qt 6.5 or later installed as described in [SIL.md](SIL.md). The engine requires Qt Core. Desktop builds also link Qt Network for the loopback weather fixture. Run `build/Release/network_tests.exe --live-weather` separately for an optional public HTTPS check using an isolated Berlin example profile. CI never invokes this option. The existing pumpomat_sil CLI can still build without Qt.
 
 ```powershell
 .\build.ps1 -Release -Test
@@ -369,6 +372,8 @@ Only `cmd` is required. The optional `version` defaults to 1. The engine echoes 
 | status | Read the current snapshot without advancing time. |
 | step | Finish one firmware loop, including startup if necessary. |
 | advance | Run for us microseconds, an integer from 1 to 3600000000. This can include startup. |
+| forecast_fixture | Desktop builds only. Attach the HTTP adapter to a test service at 127.0.0.1. Pass port (1–65535) and optional timeoutMs (50–10000). Advance in small steps to process replies. Reset detaches the service. |
+| forecast | Replay optional hours as rows of [offset from next full UTC hour, rain mm, showers mm, probability %]. Use increasing integer offsets 0–500, each depth 0–999 and integer probability 0–100. An empty array means dry. Omit hours to keep the timeline. Optional online, fail, latencyMs (0–600000) and refresh (default true). |
 | rain | Set collected rain in lpm from 0 to 100000. |
 | press | After boot, send a left, middle or right key via the key argument. Hold for 30 ms and release for 30 ms. |
 | water | Request an integer dose in litres from 1 to 3000 through the local firmware route. The configured run limit, meter requirements and interlocks still apply. |
@@ -386,6 +391,7 @@ Every reply includes version, ok and timeUs (elapsed simulated microseconds). On
 - **loops** counts completed firmware iterations.
 - **firmware** uses the dashboard status format, including integer flags (0 or 1), requestedLitres, deliveredMl and activeAlerts.
 - **hardware** exposes pump and valve command, armed, coil and engaged booleans, fieldOk, millivolts and raw inletCounter and outletCounter values.
+- **weather** reports state, reason, connected, busy, requests, successes, failures, updatedUtc, nextRefreshUtc, rainUm (−1 when unavailable) and nextForecastMl (deferred by forecast). Enable with `forecast_enabled=True` in reset settings. Optional `forecast_hours` and `forecast_pop` follow Setup limits. [Python examples](tests/python/test_weather.py) use synthetic coordinates and a deterministic clock.
 - **water** reports physical volumeL, suppliedL, pumpedL, collectedL, overflowL, inletLpm, outletLpm, rainLpm, dry, lowClosed and highClosed.
 
 Failures include error.code and error.message. A malformed or oversized line produces invalid_json or too_large and the next line remains usable. Other codes include unsupported_version, invalid_request, unknown_command, unknown_nvm, invalid_argument, not_ready, rejected and runtime_error. Restart the session after an unexpected runtime_error. The embedded C++ session also returns closed after quit.

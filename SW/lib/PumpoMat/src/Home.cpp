@@ -113,7 +113,9 @@ void Dashboard::nextWatering(const Controls& c,const Schedule& schedule,bool dra
   char line[32];
   snprintf(line,sizeof(line),"%s %02u:%02u",Schedule::name(dose.day),dose.minute/60,dose.minute%60);
   text(5,22,line,aqua);
-  text(70,22,draft ? "Saved plan" : cfg.timedWeekly() ? "Timed" : "Metered",muted);
+  const bool weather=cfg.weather.enabled;
+  if (weather) text(62,22,draft ? "Saved" : cfg.timedWeekly() ? "Timed" : "Meter",muted);
+  else text(70,22,draft ? "Saved plan" : cfg.timedWeekly() ? "Timed" : "Metered",muted);
   // Show both units from the same unrounded quantity. Small positive values
   // must remain distinguishable from a zero deduction or zero delivery.
   auto amount=[&](int end,int y,uint64_t value,uint16_t color,uint16_t bg) {
@@ -124,11 +126,48 @@ void Dashboard::nextWatering(const Controls& c,const Schedule& schedule,bool dra
     text(end-6*int(strlen(line)),y,line,color,bg);
   };
   auto row=[&](int y,const char* label,uint64_t ul,uint16_t color,uint16_t bg=0) {
-    if (bg) d.fillRect(2,y-2,156,13,bg);
+    if (bg) d.fillRect(2,y-2,156,weather ? 10 : 13,bg);
     text(5,y,label,color,bg);
     amount(102,y,ul,color,bg);
     amount(155,y,cfg.rain.depthNm(ul),color,bg);
   };
+  if (weather) {
+    // Seven rows fit above the status line. Keep forecast deferral separate
+    // from the extra carry caused by minimum delivery or the run limit.
+    text(96,22,"L",muted);
+    text(143,22,"mm",muted);
+    const auto reason=dose.outcome;
+    const auto extra=dose.carryUl-dose.forecastUl;
+    const bool limited=reason==Reason::Limited;
+    const bool deferred=reason==Reason::Deferred;
+    const char* label=limited ? "Limited" : reason==Reason::Covered ? "Covered" :
+                      deferred ? "Deferred" : "Deliver";
+    row(32,"Target",uint64_t(dose.nominalLitres)*1000000,white);
+    row(42,"+ Debt",dose.debtUl,amber);
+    row(52,cfg.weekly.rain ? "- Credit" : "Rain off",dose.savedUl,lime);
+    if (schedule.nextRain.ready() && cfg.weekly.rain) row(62,"- Fcst",dose.forecastUl,aqua);
+    else {
+      text(5,62,"- Fcst",muted);
+      text(90,62,"--",muted);
+      text(143,62,"--",muted);
+    }
+    row(72,label,uint64_t(dose.requestLitres)*1000000,limited || deferred ? amber : white,navy);
+    row(82,"Carry",dose.carryUl,dose.carryUl ? amber : muted);
+    if (extra) row(92,limited ? "  Limit" : "  Min",extra,amber);
+    else if (dose.forecastUl && dose.debtUl>dose.savedUl) text(5,92,"Old debt protected",amber);
+    const auto status=schedule.nextRain.status;
+    const char* state=!cfg.weekly.rain ? "Rain off" :
+        status==ForecastResult::Status::Incomplete ? "No coverage" :
+        status==ForecastResult::Status::Stale ? "Stale" :
+        status==ForecastResult::Status::InvalidClock ? "No start" :
+        provider ? provider->state : "Unavailable";
+    if (provider && provider->updated) {
+      const auto m=unsigned(provider->updated/60%1440);
+      snprintf(line,sizeof(line),"%s %02u:%02u UTC",state,m/60,m%60);
+    } else snprintf(line,sizeof(line),"%s",state);
+    text(5,102,line,schedule.nextRain.ready() ? muted : amber);
+    return;
+  }
   text(96,35,"L",muted);
   text(143,35,"mm",muted);
   d.drawFastHLine(4,44,152,0x29c8);
@@ -229,8 +268,29 @@ void Dashboard::home(const Controls& c,const Watering& job,bool testing,unsigned
   d.fillRect(73,65,9,4,white);
   for (int drop=73;drop<=81;drop+=4) d.drawLine(drop,70,drop-1,72,aqua);
 
-  formatRain(line,sizeof(line),c);
-  text(94,64,line,lime);
+  if (!c.flow.settings.weather.enabled) {
+    formatRain(line,sizeof(line),c);
+    text(94,64,line,lime);
+  } else {
+    const auto credit=rainTenths(c);
+    const auto& rain=schedule.homeRain;
+    const auto tenths=(rain.rainUm+50)/100;
+    char predicted[8];
+    if (!rain.ready()) strcpy(predicted,"--");
+    else if (tenths>9999) strcpy(predicted,">999");
+    else if (rain.rainUm && !tenths) strcpy(predicted,"<0.1");
+    else snprintf(predicted,sizeof(predicted),"%u.%u",unsigned(tenths/10),unsigned(tenths%10));
+    snprintf(line,sizeof(line),"%u.%u",credit/10,credit%10);
+    const int left=int(strlen(line)),right=int(strlen(predicted));
+    // Use the cloud's space only when both amounts are unusually wide.
+    const int width=6*(left+right+4);
+    const int x=width>72 ? 158-width : 86;
+    if (x<85) d.fillRect(68,60,92,15,0);
+    text(x,64,line,lime);
+    text(x+6*left,64,"/",muted);
+    text(x+6*(left+1),64,predicted,rain.ready() ? aqua : amber);
+    text(x+6*(left+right+2),64,"mm",white);
+  }
   const bool rows=full || c.draining() || job.active() || c.flow.settings.weekly.enabled;
   if (rows) {
     d.fillRect(0,78,160,34,0);

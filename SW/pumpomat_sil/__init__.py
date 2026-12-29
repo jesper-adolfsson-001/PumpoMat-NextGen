@@ -348,6 +348,15 @@ class Session:
         """Restore normal hardware and tank rates. Keep rain and future events."""
         return self._snapshot("clear_faults", **({} if at_us is None else {"atUs": at_us}))
 
+    def forecast_fixture(self, port: int, timeout_ms: int = 2000) -> Snapshot:
+        """Connect the desktop weather client only to a synthetic localhost service."""
+        return self._snapshot("forecast_fixture", port=port, timeoutMs=timeout_ms)
+
+    def forecast(self, hours=None, *, online=None, fail=None, latency_ms=None, refresh=True) -> Snapshot:
+        """Replay (hour offset from next UTC hour, rain mm, showers mm, PoP %) rows."""
+        args = dict(hours=hours, online=online, fail=fail, latencyMs=latency_ms, refresh=refresh)
+        return self._snapshot("forecast", **{k: v for k, v in args.items() if v is not None})
+
     def rain(self, lpm: float) -> Snapshot:
         return self._snapshot("rain", lpm=lpm)
 

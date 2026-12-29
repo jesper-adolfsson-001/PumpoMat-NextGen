@@ -20,6 +20,7 @@ void Application::playIntro() {
 void Application::setup() {
   hal.begin();
   dashboard.wifi=hal.wifiUi();
+  dashboard.provider=hal.forecastUi();
   control.alerts.restore(hal);
   const auto stored=hal.meterSettings();
   auto& screen=control.flow.settings.screen;
@@ -45,6 +46,9 @@ void Application::setup() {
   control.flow.settings.timing=stored.timing;
   control.flow.settings.timing.resolve(stored.tank);
   auto& cfg=control.flow.settings;
+  if (stored.weather.valid()) cfg.weather=stored.weather;
+  else control.storageWarning=true;
+  weatherPolicy=cfg.weather.policy();
   cfg.protection=stored.protection;
   cfg.protection.validate();
   cfg.timeoutFactor=TimeoutFactor::validated(stored.timeoutFactor);
@@ -122,6 +126,7 @@ bool Application::persist(const MeterSettings& settings,const CalibrationResult&
   record.word=settings.encode();
   record.screen=settings.screen;
   record.weekly=settings.weekly;
+  record.weather=settings.weather;
   record.timedWeeklyApproved=settings.timedWeekly();
   record.runLimit=settings.runLimit;
   if (reset!=Reset::Factory) {
@@ -151,6 +156,11 @@ bool Application::persist(const MeterSettings& settings,const CalibrationResult&
   control.storageWarning=!ok;
   control.alerts.observe(Alert::Save,control.storageError(),now);
   if (ok) {
+    if (reset==Reset::Factory || settings.weather!=control.flow.settings.weather) {
+      ++weatherGeneration;
+      weather=RainForecast{};
+      weatherPolicy=settings.weather.policy();
+    }
     manualLitres=record.manualLitres;
     if (reset!=Reset::Factory && control.balance.debtUl && !next.debtUl) {
       StatsDelta closing;
@@ -210,6 +220,12 @@ void Application::factoryReset() {
 }
 
 void Application::save(const MeterSettings& settings,const CalibrationResult& calibration) {
+  if (!settings.weather.valid()) {
+    nav.page=Page::Weather;
+    nav.row=SetupRow::Weather;
+    nav.weather.row=WeatherRow::Location;
+    return;
+  }
   if ((!settings.inlet || settings.timedWeekly()) && !settings.usableMl) {
     nav.row=SetupRow::Usable;
     nav.page=Page::Calibration;
@@ -259,6 +275,32 @@ void Application::navigate(unsigned edges,unsigned step) {
   }
   if (nav.page==Page::Wifi) {
     wifiInput(left,middle,right);
+    dashboard.invalidate();
+    return;
+  }
+  if (nav.page==Page::Weather) {
+    auto& editor=nav.weather;
+    auto& w=nav.draft.weather;
+    if (editor.editing) editor.edit(w,left,middle,right);
+    else if (left) { nav.page=Page::Meters; nav.saveFailed=false; }
+    else if (middle) editor.row=(editor.row+1)%(dashboard.provider ? WeatherRow::Count : WeatherRow::Refresh);
+    else if (right) {
+      nav.saveFailed=false;
+      switch (editor.row) {
+        case WeatherRow::Enable: w.enabled=!w.enabled; break;
+        case WeatherRow::Location: editor.open(w); break;
+        case WeatherRow::Hours: w.hours=w.hours==96 ? 6 : w.hours+6; break;
+        case WeatherRow::Pop: w.minimumPop=w.minimumPop==100 ? 0 : w.minimumPop+5; break;
+        case WeatherRow::Forget:
+          w.latitude=w.longitude=WeatherSettings::unset;
+          w.enabled=0;
+          break;
+        case WeatherRow::Save: save(nav.draft,control.calibration); break;
+        case WeatherRow::Refresh:
+          if (dashboard.provider) dashboard.provider->refresh=true;
+          break;
+      }
+    }
     dashboard.invalidate();
     return;
   }
@@ -504,6 +546,11 @@ void Application::navigate(unsigned edges,unsigned step) {
           nav.weekRow=0;
           nav.page=Page::Weekly;
           break;
+        case SetupRow::Weather:
+          nav.page=Page::Weather;
+          nav.weather=WeatherEditor{};
+          nav.saveFailed=false;
+          break;
         case SetupRow::Wifi:
           nav.page=Page::Wifi;
           nav.wifiScreen=dashboard.wifi && dashboard.wifi->setup() ? WifiScreen::Code : WifiScreen::Status;
@@ -667,6 +714,8 @@ void Application::updateCalendar() {
   const auto now=hal.millis();
   const auto utc=network->utc;
   if (lastUtc!=utc || lastZone!=network->stockholm) {
+    // A cached forecast can expire between minute boundaries.
+    if (weatherPolicy.enabled) forecastDirty=true;
     lastUtc=utc;
     lastZone=network->stockholm;
     clockChanged=now;
@@ -708,6 +757,12 @@ void Application::updateAlertClock() {
   control.alerts.observe(Alert::Clock,weekly.enabled && clockLost,now);
 }
 
+ForecastResult Application::rainForStart(unsigned day,unsigned minute) const {
+  if (!weatherPolicy.enabled) return {ForecastResult::Status::Disabled,0};
+  if (!network || !day || schedule.minute<0) return {ForecastResult::Status::InvalidClock,0};
+  return weather.evaluate(weatherPolicy,network->utc,network->startUtc(day,minute));
+}
+
 void Application::tickSchedule(bool idle) {
   if (!network) return;
   const auto& cfg=control.flow.settings;
@@ -730,7 +785,8 @@ void Application::tickSchedule(bool idle) {
     hal.log("Weekly watering skipped: busy or blocked\n");
     return;
   }
-  const auto dose=planDose(cfg,last.day,control.balance,cfg.rain.minimum10);
+  const auto rain=rainForStart(last.day,w.minute);
+  const auto dose=planDose(cfg,last.day,control.balance,cfg.rain.minimum10,rain.ready() ? rain.rainUm : 0);
   const auto litres=dose.requestLitres;
   const bool deferred=dose.outcome==ScheduledDose::Outcome::Deferred;
   if (!litres && !deferred && dose.outcome!=ScheduledDose::Outcome::Covered) {
@@ -813,6 +869,12 @@ void Application::publish() {
   n.tankPercent=control.level.percent();
   n.rainCreditMl=unsigned(control.creditUl()/1000);
   if (forecastDirty) {
+    const auto& weekly=control.flow.settings.weekly;
+    schedule.homeRain=weather.evaluate(weatherPolicy,n.utc,n.utc);
+    const auto next=rainForStart(schedule.next(weekly),weekly.minute);
+    if (next.status!=schedule.nextRain.status || next.rainUm!=schedule.nextRain.rainUm)
+      dashboard.invalidate();
+    schedule.nextRain=next;
     n.forecast=schedule.preview(control.flow.settings,control.balance);
     forecastDirty=false;
   }

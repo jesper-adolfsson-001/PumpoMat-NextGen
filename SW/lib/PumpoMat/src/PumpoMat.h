@@ -2,6 +2,7 @@
 #include "Dashboard.h"
 #include "Stats.h"
 #include "Network.h"
+#include "RainForecast.h"
 
 namespace pumpomat {
 class Application {
@@ -9,6 +10,25 @@ class Application {
   explicit Application(Hal& target, Network* net=nullptr)
     : hal(target), control(target), dashboard(target.display()), network(net) {}
   void attachNetwork(Network& net) { network=&net; }
+  // A request captures the revision before leaving the controller thread.
+  unsigned weatherRevision() const { return weatherGeneration; }
+  bool acceptRainForecast(unsigned revision,const RainForecast& snapshot) {
+    if (revision!=weatherGeneration || !weatherPolicy.enabled) return false;
+    weather=snapshot;
+    forecastDirty=true;
+    return true;
+  }
+  const MeterSettings& forecastSettings() const { return control.flow.settings; }
+  unsigned lastWateringDay() const { return schedule.last.day; }
+  void forecastStatusChanged() { if (nav.page==Page::Weather || nav.page==Page::NextWatering) dashboard.invalidate(); }
+#ifdef PUMPOMAT_SIL
+  // Synthetic tests may supply a policy without configuring a real location.
+  void setRainForecast(const ForecastPolicy& policy,const RainForecast& snapshot) {
+    weatherPolicy=policy;
+    weather=snapshot;
+    forecastDirty=true;
+  }
+#endif
   void setup();
   void loop();
 #ifdef PUMPOMAT_SIL
@@ -34,6 +54,10 @@ class Application {
   int64_t lastUtc=-1;
   bool lastZone=false;
   Schedule schedule;
+  ForecastPolicy weatherPolicy;
+  unsigned weatherGeneration=0;
+  RainForecast weather;
+  ForecastResult rainForStart(unsigned day,unsigned minute) const;
   bool forecastDirty=true;
   StatsClaim claim;
   Occurrence missedWhileRunning;

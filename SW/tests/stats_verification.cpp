@@ -1,4 +1,5 @@
 #include "Runtime.h"
+#include "ForecastFixture.h"
 #include "StatsFiles.h"
 #include <QTemporaryDir>
 #include <cstdio>
@@ -223,6 +224,35 @@ void deferredRecovery() {
   CHECK(!f.sim.output(Output::Pump) && !f.sim.savedMeters().debtUl);
 }
 
+void forecastRecovery() {
+  Fixture f;
+  sil::forecastAt(f.sim,due,2000);
+  f.clock(due);
+  CHECK(f.sim.savedMeters().last.outcome==Occurrence::Deferred);
+  CHECK(!f.sim.output(Output::Pump) && f.sim.savedMeters().debtUl==70000000);
+  auto totals=f.day();
+  CHECK(totals[Stat::Demand].ml==140000 && totals[Stat::Saved].ml==70000);
+  CHECK(!totals.lawnUm() && !totals[Stat::Collected].ml && totals.debtUm==500);
+  CHECK((totals.flags&Deferred) && !(totals.flags&Covered));
+  f.cut();
+  f.clock(due);
+  CHECK(f.io->writes==1 && f.sim.savedMeters().debtUl==70000000);
+  f.clock(due+2*86400); // No forecast after reboot. Recover the unpaid 70 L.
+  CHECK(f.sim.network().requested==210 && !f.sim.savedMeters().debtUl);
+
+  Fixture partial(true,0);
+  sil::forecastAt(partial.sim,due,250);
+  partial.clock(due);
+  CHECK(partial.sim.network().requested==105);
+  partial.partial();
+  partial.cut();
+  partial.clock(due);
+  totals=partial.day();
+  CHECK(totals[Stat::Scheduled].ml==2000 && totals.lawnUm()==14);
+  CHECK(!totals[Stat::Saved].ml && !totals[Stat::Collected].ml);
+  CHECK(partial.sim.savedMeters().debtUl==35000000 && !partial.sim.network().manualBusy);
+}
+
 void repeatedClaim() {
   Fixture f(true,3000000);
   f.clock(due);
@@ -254,6 +284,7 @@ void jumpDuringJob() {
 }
 
 int main() {
+  forecastRecovery();
   powerCuts();
   writeBudget();
   clearPreservesBalances();

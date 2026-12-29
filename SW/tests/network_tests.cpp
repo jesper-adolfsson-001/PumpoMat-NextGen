@@ -1,8 +1,12 @@
 #include "NetworkHost.h"
+#include "OpenMeteo.h"
+#include <QJsonArray>
+#include <QTcpSocket>
 #include "Window.h"
 #include <QTemporaryDir>
 #include <QSettings>
 #include <QAction>
+#include <QMenu>
 #include <QMessageBox>
 #include <QComboBox>
 #include <QAbstractItemView>
@@ -29,11 +33,120 @@
   std::exit(1); \
 } } while (false)
 
+static void checkDropdown(QWidget* parent,const char* id) {
+  auto box=parent->findChild<QComboBox*>(id);
+  CHECK(box && box->isEnabled() && box->count()>=2);
+  auto name=QString::fromLatin1(id);
+  CHECK(box->grab().save(name+"-field.png"));
+  box->showPopup();
+  QApplication::processEvents();
+  auto view=box->view();
+  const auto palette=view->palette();
+  CHECK(palette.base().color().lightness()>220 && palette.text().color().lightness()<100);
+  CHECK(palette.highlight().color().lightness()<115 && palette.highlightedText().color().lightness()>230);
+  CHECK(view->grab().save(name+"-list.png"));
+  box->hidePopup();
+}
+
+static void weatherLoopback() {
+  using namespace sil;
+  constexpr int64_t hour=1736139600;
+  QTcpServer server;
+  CHECK(server.listen(QHostAddress::LocalHost,0));
+  OpenMeteo client(nullptr,server.serverPort(),3000);
+  Runtime r;
+  MeterRecord rec;
+  rec.weather.enabled=1;
+  rec.weather.latitude=rec.weather.longitude=0;
+  r.configureMeters(rec);
+  r.setClock(hour-60,true);
+  r.forecast.useLive();
+  r.advance(4200000);
+  auto request=[&](const char* location) {
+    client.poll(r);
+    CHECK(QTest::qWaitFor([&]{return server.hasPendingConnections();},2000));
+    auto socket=server.nextPendingConnection();
+    QByteArray data;
+    CHECK(QTest::qWaitFor([&]{data+=socket->readAll(); return data.contains("\r\n\r\n");},2000));
+    CHECK(data.startsWith("GET /v1/forecast?") && data.contains(location));
+    CHECK(data.contains("forecast_hours=104") && data.contains("timeformat=unixtime"));
+    return socket;
+  };
+  auto respond=[&](QTcpSocket* socket,int depth) {
+    QJsonArray times,rain,zeros,pop;
+    for (int i=0;i<104;++i) {
+      times.append(qint64(hour+(i-1)*3600));
+      rain.append(i==2 ? depth : 0);
+      zeros.append(0);
+      pop.append(80);
+    }
+    const QJsonObject units{{"time","unixtime"},{"rain","mm"},{"showers","mm"},{"precipitation_probability","%"}};
+    const QJsonObject data{{"time",times},{"rain",rain},{"showers",zeros},{"precipitation_probability",pop}};
+    const auto body=QJsonDocument(QJsonObject{{"latitude",depth==7 ? 0 : 1},{"longitude",0},
+      {"utc_offset_seconds",0},{"hourly_units",units},{"hourly",data}}).toJson(QJsonDocument::Compact);
+    socket->write("HTTP/1.1 200 OK\r\nContent-Length: "+QByteArray::number(body.size())+"\r\n\r\n"+body);
+    socket->disconnectFromHost();
+  };
+  auto first=request("latitude=0.000000");
+  const auto old=r.forecast.ticket();
+  // Save a new location while the first connection is still open.
+  auto tap=[&](Input key,unsigned count=1) {
+    while (count--) {
+      r.setInput(key,false); r.advance(25000);
+      r.setInput(key,true); r.advance(25000);
+    }
+  };
+  const auto next=Input::RearmKey,edit=Input::PumpKey;
+  tap(next,1+pumpomat::SetupRow::Weather); tap(edit);
+  tap(next); tap(edit); tap(next,3); tap(edit); tap(next,17);
+  tap(next,pumpomat::WeatherRow::Save-pumpomat::WeatherRow::Location); tap(edit);
+  CHECK(r.savedMeters().weather.latitude==1000000 && r.forecast.ticket()!=old);
+  respond(first,7);
+  QTest::qWait(30);
+  auto second=request("latitude=1.000000");
+  CHECK(!r.forecast.successes && r.forecast.rainUm==-1);
+  respond(second,2);
+  CHECK(QTest::qWaitFor([&]{
+    client.poll(r); r.advance(10000);
+    return r.forecast.successes==1;
+  },2000));
+  CHECK(r.forecast.rainUm==2000);
+  r.forecast.configure({});
+  r.advance(10000);
+  CHECK(!r.forecast.live() && r.forecast.rainUm==0);
+}
+
+// Explicit operator smoke test only. CI uses the loopback service above.
+// A temporary profile prevents reading or sending any saved user location.
+static int liveWeatherSmoke() {
+  QTemporaryDir dir;
+  CHECK(dir.isValid());
+  QSettings settings(dir.filePath("firmware.ini"),QSettings::IniFormat);
+  settings.setValue("weather/enabled",1);
+  settings.setValue("weather/hours",48);
+  settings.setValue("weather/minimumPop",30);
+  settings.setValue("weather/latitudeE6",52520000); // Berlin example
+  settings.setValue("weather/longitudeE6",13410000);
+  settings.sync();
+  Window window(dir.path());
+  window.findChild<QPushButton*>("openForecast")->click();
+  window.findChild<QComboBox*>("forecastSource")->setCurrentIndex(1);
+  window.findChild<QComboBox*>("forecastLink")->setCurrentIndex(1);
+  window.findChild<QPushButton*>("applyForecast")->click();
+  const auto& source=window.runtime().forecast;
+  CHECK(QTest::qWaitFor([&]{return source.successes || source.failures;},18000));
+  std::printf("Open-Meteo smoke test: %s\n",source.ui.state);
+  CHECK(source.successes==1 && source.rainUm>=0 && source.updated>0);
+  return 0;
+}
+
 int main(int argc, char** argv) {
   QApplication app(argc,argv);
   for (auto file : {"segoeui.ttf","segoeuib.ttf","seguisb.ttf","consola.ttf"})
     QFontDatabase::addApplicationFont(qEnvironmentVariable("WINDIR")+"/Fonts/"+file);
   CHECK(QSslSocket::supportsSsl());
+  if (app.arguments().contains("--live-weather")) return liveWeatherSmoke();
+  weatherLoopback();
   {
     QTemporaryDir settings;
     CHECK(settings.isValid());
@@ -49,10 +162,13 @@ int main(int argc, char** argv) {
     window.findChild<QPushButton*>("loop")->click();
     auto speed=window.findChild<QComboBox*>("speed");
     speed->setCurrentIndex(4);
-    speed->showPopup();
+    for (auto id:{"speed","lowFault","highFault","valveFault","pumpFault"}) checkDropdown(&window,id);
+    auto menu=window.findChild<QPushButton*>("advance")->menu();
+    menu->popup(window.mapToGlobal(QPoint(20,20)));
     QApplication::processEvents();
-    CHECK(speed->view()->grab().save("speed-list.png"));
-    speed->hidePopup();
+    menu->setActiveAction(menu->actions().first());
+    CHECK(menu->grab().save("advance-list.png"));
+    menu->hide();
     window.findChild<QPushButton*>("network")->click();
     QApplication::processEvents();
     auto dialog=window.findChild<QDialog*>();
@@ -62,12 +178,18 @@ int main(int argc, char** argv) {
     tabs->setCurrentIndex(1);
     dialog->findChild<QCheckBox*>("virtualWifi")->click();
     CHECK(dialog->grab().save("virtual-wifi.png"));
+    checkDropdown(dialog,"scanResults");
     QTimer::singleShot(0,[] {
       auto phone=qobject_cast<QDialog*>(QApplication::activeModalWidget());
       CHECK(phone && phone->objectName()=="phoneDialog");
       CHECK(phone->findChild<QLabel*>("phoneQr")->isHidden());
       CHECK(phone->findChild<QPushButton*>("allowPhone")->isVisible());
       CHECK(phone->findChild<QPushButton*>("enableTftQr")->isVisible());
+      // Keep local adapter names and addresses out of test images.
+      auto interfaces=phone->findChild<QComboBox*>("phoneInterfaces");
+      interfaces->clear();
+      interfaces->addItems({"Test Ethernet","Test Wi-Fi"});
+      checkDropdown(phone,"phoneInterfaces");
       phone->reject();
     });
     dialog->findChild<QPushButton*>("phoneSetup")->click();
@@ -77,6 +199,10 @@ int main(int argc, char** argv) {
     auto clockHost=dynamic_cast<NetworkHost*>(dialog);
     CHECK(clockHost && dialog->findChild<QCheckBox*>("Follow simulation speed")->isChecked());
     dialog->hide();
+    window.findChild<QPushButton*>("openForecast")->click();
+    auto forecast=window.findChild<QDialog*>("forecastDialog");
+    for (auto id:{"forecastSource","forecastAnchor","forecastLink"}) checkDropdown(forecast,id);
+    forecast->hide();
     window.findChild<QPushButton*>("waterMode")->click();
     const auto& rt=window.runtime();
     constexpr qint64 monday=1736136000; // 05:00 Stockholm

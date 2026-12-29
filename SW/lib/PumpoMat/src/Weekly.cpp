@@ -91,11 +91,12 @@ DosePreview Schedule::preview(const MeterSettings& cfg,const WateringBalance& ba
   if (!cfg.weekly.enabled) return result;
   result.day=next(cfg.weekly);
   result.minute=cfg.weekly.minute;
-  const auto dose=planDose(cfg,result.day,balance,cfg.rain.minimum10);
+  const auto dose=planDose(cfg,result.day,balance,cfg.rain.minimum10,nextRain.ready() ? nextRain.rainUm : 0);
   result.outcome=dose.outcome;
   result.nominalLitres=dose.nominalLitres;
   result.debtUl=dose.debtInUl;
   result.savedUl=dose.savedUl;
+  result.forecastUl=dose.forecastUl;
   result.requestLitres=dose.requestLitres;
   result.carryUl=dose.after.debtUl;
   return result;

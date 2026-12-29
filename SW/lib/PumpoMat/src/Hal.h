@@ -1,6 +1,7 @@
 #pragma once
 #include <stdint.h>
 #include "DatedRainCredit.h"
+#include "RainForecast.h"
 
 namespace pumpomat {
 struct AlertSnapshot;
@@ -162,6 +163,7 @@ struct MeterRecord {
   uint32_t creditDay=0, credits[DatedRainCredit::maxDays]={};
 
   DeliveryRecord delivery;
+  alignas(8) WeatherSettings weather;
 
   void restartWatering() {
     const auto old=rain.policy;
@@ -174,7 +176,7 @@ struct MeterRecord {
     for (auto& nm:credits) nm=0;
   }
 };
-static_assert(sizeof(MeterRecord)==280,"Unexpected meter storage layout");
+static_assert(sizeof(MeterRecord)==304,"Unexpected meters19 storage layout");
 
 struct MeterSettings {
   ProtectionSettings protection;
@@ -192,6 +194,7 @@ struct MeterSettings {
   Weekly weekly;
   unsigned runLimit=1000;
   RainPolicy rain;
+  WeatherSettings weather;
   FlowTiming timing;
   MeterSettings() { timing.resolve({}); }
   bool inlet=true, outlet=true;
@@ -208,7 +211,7 @@ struct MeterSettings {
   unsigned inletPpl=defaultInlet, outletPpl=450;
   static constexpr unsigned maxPpl=9999;
   bool operator!=(const MeterSettings& other) const {
-    return protection!=other.protection || timeoutFactor!=other.timeoutFactor ||
+    return weather!=other.weather || protection!=other.protection || timeoutFactor!=other.timeoutFactor ||
            usableMl!=other.usableMl || screen!=other.screen || encode()!=other.encode() ||
            timing!=other.timing || runLimit!=other.runLimit || weekly!=other.weekly || rain!=other.rain;
   }
@@ -275,6 +278,7 @@ struct Display {
 struct WifiUi;
 struct Hal {
   virtual WifiUi* wifiUi() { return nullptr; }
+  virtual ForecastUi* forecastUi() { return nullptr; }
   // Start with command and re-arm outputs low, then initialize inputs,
   // logging, counters and TFT. Backlight stays off until configured.
   virtual void begin() = 0;

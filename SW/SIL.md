@@ -27,6 +27,28 @@ git push nextgen refs/tags/milestone-2-sprinkl-sil
 
 Only new `milestone-*` tag pushes trigger publication. The workflow rebuilds the tagged commit, runs the complete suites and tests the extracted Windows package. A separate job checks the asset hashes and tag commit before creating a GitHub Release. It never replaces an existing release. Ordinary branch and pull request builds keep their usual test artifacts.
 
+## Live forecasts
+
+1. In **Setup → Open-Meteo**, set the location, enable **Use forecast** and select **Save setup**. Run the simulator at 1× with the current Windows time.
+2. In **Forecast...**, select **Live / Open-Meteo**. Choose **Force online** to use your PC connection directly, or **Follow virtual router** to require virtual Wi-Fi and internet as well.
+3. Select **Apply live forecast**. This sends the saved coordinates to Open-Meteo. The status shows the source, qualifying rainfall, last successful update and next regular attempt in UTC. A live forecast does not add water to the tank.
+4. Closing the dialog leaves live updates running. Apply **Simulated hourly rain**, save **Use forecast** off or exit to stop requests. The source returns to simulation on restart.
+
+**Check clock** means simulator time differs from Windows by more than five minutes. **Wait 1 min** limits repeated real requests. Network failures, invalid data or rate limiting retain the previous usable result until expiry. See [refresh timing](OPEN-METEO-PLAN.md#3-refresh-and-dispatch).
+
+Weather data by [Open-Meteo](https://open-meteo.com/) under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). PumpoMat filters hourly rain and showers by probability and sums the selected time window.
+
+## Simulated forecasts
+
+1. Enable **Use forecast** in [Setup → Open-Meteo](PHASE-A.md#open-meteo), set a location if needed and select **Save setup**. Leave the source set to **Simulated hourly rain** to work entirely offline.
+2. Open **Forecast...** in the Windows toolbar. For a standalone test choose **Force online**. **Follow virtual router** requires a connected controller and virtual internet access.
+3. With the clock running, choose **Next whole hour** or anchor the event to the next scheduled watering. Select **Apply and refresh**. The example line `0, 5, 0, 80` predicts 5 mm of rain, no showers and 80% probability in the first hour. Add lines in increasing hour order. Unlisted hours are dry. Clear all rows for a dry forecast.
+4. Watch the qualifying depth for the current lookahead and the fetch counters. **Refresh active source** keeps storms at their original times. Applying again sets a new anchor. The timeline lives in simulator memory. A distant watering can fall outside the current hourly response until a later refresh.
+
+To simulate a missed storm, keep physical tank rain at zero. To simulate unexpected rain, use a dry forecast and turn up the tank rain control. Set response delay or failed responses and apply to test fallback. The controller keeps running during a fetch. [Refresh timing and debt](OPEN-METEO-PLAN.md#3-refresh-and-dispatch) apply to rain-aware scheduled watering.
+
+To replay a full season, open **Test Runner...**, select **test_forecast_season.py** and choose **Run selected**. The [seasonal checks](OPEN-METEO-PLAN.md#phase-8-seasonal-regression) use isolated settings and synthetic weather. They leave the open simulator's schedule and statistics unchanged.
+
 ## Windows Test Runner
 
 Open **Test Runner...** in the main window header. Check scenarios or whole files, then click **Run selected**. Select a result to see its final TFT image, simulation time and measurements. Use **Select failed** to prepare a rerun or **Open evidence folder** to inspect a failure. Tests run in separate processes and leave the interactive controller running or paused as you left it. See the [runner guide](TEST-ENGINE.md#windows-test-runner).
@@ -145,13 +167,15 @@ This run issues re-arm, starts the pump, injects 15 outlet pulses and opens the 
 
 ```powershell
 .\build\Debug\pumpomat_sil.exe --us 4600000 --speed max `
-  --at 4030000 rearm-key 0 --at 4055000 rearm-key 1 `
-  --at 4080000 rearm-key 0 --at 4105000 rearm-key 1 `
-  --at 4130000 rearm-key 0 --at 4155000 rearm-key 1 `
-  --at 4180000 rearm-key 0 --at 4205000 rearm-key 1 `
-  --at 4230000 rearm-key 0 --at 4255000 rearm-key 1 `
-  --at 4280000 rearm-key 0 --at 4305000 rearm-key 1 `
-  --at 4330000 pump-key 0 --at 4355000 pump-key 1 --at 4390000 rearm-key 0 --at 4420000 rearm-key 1 `
+  --at 4030000 rearm-key 0 --at 4051000 rearm-key 1 `
+  --at 4072000 rearm-key 0 --at 4093000 rearm-key 1 `
+  --at 4114000 rearm-key 0 --at 4135000 rearm-key 1 `
+  --at 4156000 rearm-key 0 --at 4177000 rearm-key 1 `
+  --at 4198000 rearm-key 0 --at 4219000 rearm-key 1 `
+  --at 4240000 rearm-key 0 --at 4261000 rearm-key 1 `
+  --at 4282000 rearm-key 0 --at 4303000 rearm-key 1 `
+  --at 4324000 rearm-key 0 --at 4345000 rearm-key 1 `
+  --at 4366000 pump-key 0 --at 4387000 pump-key 1 --at 4408000 rearm-key 0 --at 4429000 rearm-key 1 `
   --at 4450000 pump-key 0 --at 4500000 pump-key 1 `
   --at 4550000 flow-out 15 --at 4550500 low-ok 0
 ```

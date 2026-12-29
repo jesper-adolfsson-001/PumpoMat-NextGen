@@ -1,3 +1,4 @@
+#include <QDialog>
 #include "Window.h"
 #include "StatsFiles.h"
 #include <QApplication>
@@ -45,6 +46,99 @@ static void checkLamp(Runtime& r,Panel& lcd,Qt::GlobalColor color,int flashes) {
     previous=on;
   }
   CHECK(rises==flashes);
+}
+
+static void weatherPersistence() {
+  using namespace pumpomat;
+  QTemporaryDir dir;
+  CHECK(dir.isValid());
+  const auto path=dir.filePath("firmware.ini");
+  {
+    QSettings legacy(path,QSettings::IniFormat);
+    legacy.setValue("rain/version",2);
+    legacy.setValue("rain/debtUl",140000000);
+  }
+  for (int boot=0;boot<3;++boot) {
+    Window win(dir.path());
+    auto button=[&](const char* name){ return win.findChild<QPushButton*>(name); };
+    button("play")->click();
+    auto step=[&](int n){ while (n--) button("loop")->click(); };
+    auto tap=[&](const char* name) {
+      QTest::mousePress(button(name),Qt::LeftButton);
+      step(21);
+      QTest::mouseRelease(button(name),Qt::LeftButton);
+      step(21);
+    };
+    auto next=[&](unsigned n){ while (n--) tap("key1"); };
+    auto edit=[&]{ tap("key2"); };
+    step(55);
+    const auto& saved=win.runtime().savedMeters();
+    const auto& w=saved.weather;
+    if (boot==2) {
+      CHECK(!(w!=WeatherSettings{}) && !saved.debtUl);
+      break;
+    }
+    CHECK(saved.debtUl==140000000);
+    if (!boot) {
+      CHECK(!(w!=WeatherSettings{}));
+      next(1+SetupRow::Weather);
+      CHECK(win.frame().save("weather-setup.png"));
+      edit();
+      CHECK(win.frame().save("weather-defaults.png"));
+      edit(); // Enable without a location.
+      next(WeatherRow::Save);
+      edit();
+      CHECK(!w.enabled && button("key2")->text().startsWith("Edit"));
+      edit();
+      CHECK(win.frame().save("weather-coordinate.png")); // Synthetic zeroes only.
+      edit(); // Negative latitude
+      next(3);
+      edit(); // One degree
+      next(17);
+      next(1); edit(); // 54 h
+      next(1); edit(); // 35%
+      next(2); edit();
+      CHECK(button("key0")->text().startsWith("Water"));
+      CHECK(w.enabled && w.latitude==-1000000 && w.longitude==0);
+    } else {
+      CHECK(w.enabled && w.hours==54 && w.minimumPop==35 && w.latitude==-1000000 && w.longitude==0);
+      next(1+SetupRow::Weather);
+      edit();
+      CHECK(win.frame().save("weather-enabled.png"));
+      button("openForecast")->click();
+      auto dialog=win.findChild<QDialog*>("forecastDialog");
+      CHECK(dialog && dialog->isVisible());
+      button("applyForecast")->click();
+      step(10);
+      CHECK(win.runtime().forecast.successes==1 && win.runtime().forecast.rainUm==5000);
+      CHECK(dialog->grab().save("forecast-dialog.png"));
+      auto mode=dialog->findChild<QComboBox*>("forecastSource");
+      auto link=dialog->findChild<QComboBox*>("forecastLink");
+      CHECK(mode && link);
+      mode->setCurrentIndex(1);
+      CHECK(!win.runtime().forecast.live()); // Selection alone never sends coordinates.
+      link->setCurrentIndex(2);
+      button("applyForecast")->click();
+      step(10);
+      CHECK(win.runtime().forecast.live() && win.runtime().forecast.rainUm==-1);
+      CHECK(!win.runtime().forecast.ticket());
+      CHECK(dialog->grab().save("forecast-live.png"));
+      mode->setCurrentIndex(0);
+      link->setCurrentIndex(0);
+      button("applyForecast")->click();
+      step(10);
+      CHECK(!win.runtime().forecast.live() && win.runtime().forecast.rainUm==5000);
+      dialog->close();
+      tap("key0");
+      next(SetupRow::ClearStats-SetupRow::Weather);
+      edit(); next(1);
+      CHECK(w.enabled && w.latitude==-1000000 && saved.debtUl==140000000);
+      tap("key0");
+      next(SetupRow::FactoryReset-SetupRow::ClearStats);
+      edit(); next(1);
+      CHECK(!(w!=WeatherSettings{}));
+    }
+  }
 }
 
 static void rainEditorPersistence() {
@@ -155,10 +249,81 @@ static void nextWateringPanel() {
   }
 }
 
+static void forecastPanels() {
+  constexpr int64_t monday=1736139600;
+  struct Case {
+    const char* name;
+    unsigned rainMm,creditL,debtL,reductionL,deliveryL,carryL;
+  };
+  QImage dry,wet,missing;
+  for (auto scenario : {Case{"dry",0,0,0,0,700,0},
+                        Case{"wet",2,0,0,280,420,280},
+                        Case{"protected",8,140,420,700,280,700},
+                        Case{"minimum",4,0,0,560,0,700},
+                        Case{"offline",2,0,0,280,420,280},
+                        Case{"stale",2,0,0,0,700,0},
+                        Case{"partial",2,0,0,0,700,0}}) {
+    const auto name=QString::fromLatin1(scenario.name);
+    Panel lcd;
+    Runtime r(&lcd);
+    MeterRecord rec;
+    rec.weekly.enabled=rec.weather.enabled=1;
+    rec.weather.latitude=rec.weather.longitude=0;
+    rec.debtUl=scenario.debtL*1000000ULL;
+    if (scenario.creditL) {
+      rec.creditDay=monday/86400;
+      rec.rain.creditNm=rec.credits[0]=1000000;
+    }
+    if (name=="partial") rec.weather.hours=96;
+    unsigned writes=0;
+    r.configureMeters(rec,[&](const MeterRecord& saved){rec=saved; ++writes; return true;});
+    r.network().stockholm=false;
+    const int lead=name=="partial" ? 10*3600 : name=="stale" ? 7*3600 : 60;
+    r.setClock(monday-lead,true);
+    r.forecast.configure({{monday,int(scenario.rainMm*1000),0,80}});
+    r.advance(4300000);
+    if (name=="offline" || name=="stale") {
+      r.forecast.routerOnline=false;
+      r.setClock(monday-40,true);
+      r.advance(300000);
+    }
+    CHECK(r.forecast.rainUm==(name=="stale" ? -1 : int(scenario.rainMm*1000)));
+    CHECK(lcd.pixels.save("weather-home-"+name+".png"));
+    const auto depth=lcd.pixels.copy(86,63,74,10);
+    if (name=="dry") dry=depth;
+    if (name=="wet") wet=depth;
+    if (name=="stale") missing=depth;
+    if (name=="partial" || name=="offline") CHECK(depth==wet);
+    const auto before=writes;
+    auto tap=[&](Input key) {
+      r.setInput(key,false); r.advance(25000);
+      r.setInput(key,true); r.advance(25000);
+    };
+    for (unsigned i=0;i<=pumpomat::SetupRow::NextWatering;++i) tap(Input::RearmKey);
+    tap(Input::PumpKey);
+    CHECK(lcd.pixels.save("weather-next-"+name+".png"));
+    const auto preview=r.network().forecast;
+    CHECK(preview.forecastUl==scenario.reductionL*1000000ULL);
+    CHECK(preview.savedUl==scenario.creditL*1000000ULL);
+    CHECK(preview.requestLitres==scenario.deliveryL && preview.carryUl==scenario.carryL*1000000ULL);
+    CHECK(writes==before && rec.debtUl==scenario.debtL*1000000ULL);
+    // Keep the same hourly snapshot when jumping beyond its coverage.
+    if (name=="partial") r.forecast.routerOnline=false;
+    r.setClock(monday,true);
+    r.advance(50000);
+    CHECK(rec.last.day==monday/86400 && rec.debtUl==preview.carryUl);
+    CHECK(r.network().requested==preview.requestLitres && rec.savedMl==scenario.creditL*1000);
+  }
+  CHECK(!dry.isNull() && !wet.isNull() && !missing.isNull());
+  CHECK(dry!=wet && dry!=missing && wet!=missing);
+}
+
 int main(int argc, char** argv) {
   QApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
   QApplication app(argc, argv);
   nextWateringPanel();
+  forecastPanels();
+  weatherPersistence();
   rainEditorPersistence();
   for (auto file : {"segoeui.ttf","segoeuib.ttf","seguisb.ttf","consola.ttf"}) {
     QFontDatabase::addApplicationFont(qEnvironmentVariable("WINDIR")+"/Fonts/"+file);
@@ -1013,7 +1178,9 @@ int main(int argc, char** argv) {
   pressKey("key0");
   pressKey("key1"); // Wi-Fi
   CHECK(get("key2")->text().startsWith("Open"));
-  pressKey("key1"); // Test
+  pressKey("key1"); // Open-Meteo
+  CHECK(get("key2")->text().startsWith("Open"));
+  pressKey("key1"); // Dev.Mode
   CHECK(get("key2")->text().startsWith("Open"));
   pressKey("key2");
   CHECK(get("key1")->text().startsWith("Rearm"));

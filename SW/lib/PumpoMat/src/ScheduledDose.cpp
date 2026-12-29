@@ -4,7 +4,7 @@
 
 namespace pumpomat {
 ScheduledDose planDose(const MeterSettings& cfg,uint32_t day,const WateringBalance& before,
-                       unsigned minimum10) {
+                       unsigned minimum10,uint64_t forecastUm) {
   constexpr uint64_t litre=1000000;
   using Outcome=ScheduledDose::Outcome;
   ScheduledDose dose;
@@ -33,29 +33,48 @@ ScheduledDose planDose(const MeterSettings& cfg,uint32_t day,const WateringBalan
     }
   }
   const auto remaining=demand-dose.savedUl;
+  const auto minimum=cfg.rain.volumeUl(minimum10*100000u);
   dose.after.debtUl=0;
   if (!remaining) {
     dose.outcome=Outcome::Covered;
-  } else if (remaining<cfg.rain.volumeUl(minimum10*100000u)) {
+    return dose;
+  }
+  if (remaining<minimum) {
     dose.outcome=Outcome::Deferred;
     dose.after.debtUl=remaining;
+    return dose;
+  }
+  if (weekly.rain && forecastUm) {
+    // Real credit settles old debt first. Protect any unpaid debt, increasing
+    // the request to the minimum if the forecast would strand a small balance.
+    const auto oldDebt=before.debtUl>dose.savedUl ? before.debtUl-dose.savedUl : 0;
+    const auto floor=oldDebt && oldDebt<minimum ? minimum : oldDebt;
+    const auto eligible=remaining-floor;
+    const uint64_t ulPerUm=uint64_t(cfg.rain.waterArea10)*100;
+    dose.forecastUl=forecastUm>eligible/ulPerUm ? eligible : forecastUm*ulPerUm;
+  }
+  const auto proposed=remaining-dose.forecastUl;
+  if (!proposed || proposed<minimum) {
+    dose.outcome=Outcome::Deferred;
+    dose.after.debtUl=remaining; // Includes any additional minimum-dose carry.
+    return dose;
+  }
+  unsigned limit=cfg.runLimit;
+  if (cfg.timedWeekly()) {
+    const auto timedLimit=Watering::maxDuration/cfg.timing.drain;
+    if (timedLimit<limit) limit=timedLimit;
+  }
+  if (proposed>limit*litre) {
+    dose.outcome=Outcome::Limited;
+    dose.requestLitres=limit;
+    dose.after.debtUl=remaining-limit*litre;
   } else {
-    unsigned limit=cfg.runLimit;
-    if (cfg.timedWeekly()) {
-      const auto timedLimit=Watering::maxDuration/cfg.timing.drain;
-      if (timedLimit<limit) limit=timedLimit;
-    }
-    if (remaining>limit*litre) {
-      dose.outcome=Outcome::Limited;
-      dose.requestLitres=limit;
-      dose.after.debtUl=remaining-limit*litre;
-    } else {
-      dose.outcome=Outcome::Deliver;
-      // Round once at the whole-litre command boundary. A positive dose
-      // with deferral disabled still needs the controller's 1 L minimum.
-      dose.requestLitres=unsigned((remaining+litre/2)/litre);
-      if (!dose.requestLitres) dose.requestLitres=1;
-    }
+    dose.outcome=Outcome::Deliver;
+    dose.after.debtUl=dose.forecastUl;
+    // Round once at the whole-litre command boundary. A positive dose
+    // with deferral disabled still needs the controller's 1 L minimum.
+    dose.requestLitres=unsigned((proposed+litre/2)/litre);
+    if (!dose.requestLitres) dose.requestLitres=1;
   }
   return dose;
 }

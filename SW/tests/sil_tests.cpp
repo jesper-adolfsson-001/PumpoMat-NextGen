@@ -1,4 +1,5 @@
 #include "Runtime.h"
+#include "Dashboard.h"
 #include "DatedRainCredit.h"
 #include <cstdio>
 #include <cstdlib>
@@ -496,7 +497,119 @@ void blinkCodes() {
   }
 }
 
+static void stalledWeather() {
+  for (bool stop:{true,false}) {
+    Runtime r;
+    MeterRecord rec;
+    rec.weather.enabled=1;
+    rec.weather.latitude=rec.weather.longitude=0;
+    r.configureMeters(rec);
+    auto& f=r.forecast;
+    f.useLive();
+    r.setClock(1736139600,true);
+    r.advance(4200000);
+    const auto lost=f.ticket();
+    CHECK(lost && r.network().post("/api/water/10",true)==202);
+    r.advance(50000);
+    CHECK(r.output(Output::Pump) && f.busy);
+    if (stop) {
+      r.pulse(Meter::Outlet,450);
+      r.advance(10000);
+      CHECK(r.network().delivered==1000);
+      r.setInput(Input::RearmKey,false);
+      r.advance(50000);
+      CHECK(!r.output(Output::Pump) && f.busy);
+      r.setInput(Input::RearmKey,true);
+    } else {
+      r.advance(5100000);
+      CHECK(r.network().outletTrip && !r.output(Output::Pump) && f.busy);
+    }
+    r.advance(16000000);
+    CHECK(!f.busy && f.failures==1 && !r.output(Output::Valve));
+    f.request();
+    r.advance(20000);
+    CHECK(f.ticket() && f.ticket()!=lost);
+    const auto now=r.network().utc;
+    pumpomat::RainForecast wet(now);
+    for (unsigned i=0;i<pumpomat::RainForecast::capacity;++i)
+      CHECK(wet.append((now/3600+i)*3600,i==2 ? 3000 : 0,0,90));
+    f.receive(lost,wet,now,nullptr);
+    CHECK(f.busy && f.ticket() && !f.successes);
+    f.receive(f.ticket(),wet,now,nullptr);
+    r.advance(20000);
+    CHECK(f.rainUm==3000 && !r.output(Output::Pump));
+    f.request();
+    r.advance(20000);
+    f.receive(f.ticket(),pumpomat::RainForecast{},now,"TLS error");
+    r.advance(20000);
+    CHECK(f.failures==2 && f.rainUm==3000 && f.updated==now);
+    r.setClock(0,false);
+    r.advance(20000);
+    CHECK(!f.ticket() && f.rainUm<0 && !f.updated);
+  }
+}
+
+static void forecastRefresh() {
+  MeterRecord rec;
+  rec.weather.enabled=rec.weekly.enabled=1;
+  rec.weather.latitude=rec.weather.longitude=0;
+  Runtime r;
+  r.configureMeters(rec);
+  r.network().stockholm=false;
+  constexpr int64_t monday=1736139600;
+  r.setClock(monday-180,true);
+  auto& src=r.forecast;
+  src.routerOnline=false;
+  src.configure({{monday,5000,0,70}});
+  r.advance(4200000);
+  CHECK(!src.requests);
+  src.routerOnline=true;
+  r.advance(50000);
+  CHECK(src.requests==1 && src.rainUm==5000);
+  // Change the saved start from 05:00 to 05:01 inside the lead time.
+  auto click=[&](Input key) {
+    r.setInput(key,false);
+    r.advance(25000);
+    r.setInput(key,true);
+    r.advance(25000);
+  };
+  const auto next=Input::RearmKey,edit=Input::PumpKey;
+  click(next); click(next); click(edit);
+  for (unsigned i=0;i<pumpomat::WeekRow::Time;++i) click(next);
+  click(edit); click(edit); click(next);
+  for (unsigned i=pumpomat::WeekRow::Time;i<pumpomat::WeekRow::Save;++i) click(next);
+  click(edit);
+  CHECK(r.savedMeters().weekly.minute==301 && src.requests==2);
+  r.advance(1100000);
+  CHECK(src.requests==2);
+
+  Runtime dst;
+  rec.weekly.days=64;
+  rec.weekly.target=50;
+  rec.weekly.minute=150;
+  dst.configureMeters(rec);
+  dst.network().stockholm=true;
+  dst.forecast.configure({});
+  dst.setClock(1743296040,true); // Missing 02:30 in Stockholm.
+  dst.advance(4200000);
+  auto jump=[&](int64_t t){dst.setClock(t,true); dst.advance(50000);};
+  jump(1743296340);
+  jump(1743296400);
+  CHECK(dst.forecast.requests==1 && !dst.network().manualBusy);
+  jump(1761438600-300); // First of two 02:30 starts.
+  CHECK(dst.forecast.requests==2);
+  jump(1761438600);
+  CHECK(dst.network().manualBusy);
+  CHECK(dst.network().post("/api/stop")==202);
+  dst.advance(1100000);
+  jump(1761438600+3300);
+  jump(1761438600+3600);
+  CHECK(!dst.network().manualBusy && dst.forecast.requests==2);
+}
+
 int main() {
+  forecastRefresh();
+  stalledWeather();
   frontPanelAndProtection();
   independentTiming();
   screenTimeout();

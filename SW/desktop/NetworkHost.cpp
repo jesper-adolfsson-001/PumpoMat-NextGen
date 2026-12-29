@@ -215,6 +215,7 @@ void NetworkHost::updateClock() {
     syncText->setText("Time server unavailable. Previous clock retained.");
   }
   virtualWifi->syncDisplay(sim.wifiUi,internet->isChecked(),ntpSynced);
+  sim.forecast.routerOnline=wan();
   if (!virtualTime) n.utc=anchor+elapsed.elapsed()/1000;
   timeText->setText(QDateTime::fromSecsSinceEpoch(n.utc+60*n.offsetMinutes(),Qt::UTC)
     .toString("ddd yyyy-MM-dd  HH:mm:ss")+(n.stockholm ? "   Europe/Stockholm" : "   UTC"));

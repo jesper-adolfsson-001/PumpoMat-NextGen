@@ -1,6 +1,7 @@
 #include "Session.h"
 #include <QJsonDocument>
 #include <iostream>
+#include <QCoreApplication>
 
 namespace {
 QJsonObject error(const char* code,const char* message,qint64 time) {
@@ -9,7 +10,8 @@ QJsonObject error(const char* code,const char* message,qint64 time) {
 }
 }
 
-int main() {
+int main(int argc,char** argv) {
+  QCoreApplication app(argc,argv);
   sil::Session session;
   qint64 time=0;
   std::cin.tie(nullptr);
@@ -21,6 +23,7 @@ int main() {
     while ((ch=std::cin.get())!=EOF && ch!='\n')
       if (line.size()<=limit) line.append(char(ch));
     if (line.isEmpty() && ch==EOF) break;
+    QCoreApplication::processEvents();
     QJsonObject reply;
     if (line.size()>limit) reply=error("too_large","Request exceeds 65536 bytes",time);
     else {

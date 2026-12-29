@@ -21,8 +21,14 @@ pumpomat::MeterRecord Esp32Hal::meterSettings() {
   Preferences store;
   pumpomat::MeterRecord record;
   if (!store.begin("pumpomat",true)) return record;
+  if (store.isKey("meters19")) {
+    if (store.getBytes("meters19",&record,sizeof(record))!=sizeof(record)) return {};
+    return record;
+  }
   if (store.isKey("meters18")) {
-    if (store.getBytes("meters18",&record,sizeof(record))!=sizeof(record)) return {};
+    constexpr size_t oldSize=offsetof(pumpomat::MeterRecord,weather);
+    static_assert(oldSize==280,"Unexpected meters18 layout");
+    if (store.getBytes("meters18",&record,oldSize)!=oldSize) return {};
     return record;
   }
   if (store.isKey("meters17")) {
@@ -95,7 +101,7 @@ pumpomat::MeterRecord Esp32Hal::meterSettings() {
 }
 bool Esp32Hal::saveMeterSettings(const pumpomat::MeterRecord& record) {
   Preferences store;
-  return store.begin("pumpomat",false) && store.putBytes("meters18",&record,sizeof(record))==sizeof(record);
+  return store.begin("pumpomat",false) && store.putBytes("meters19",&record,sizeof(record))==sizeof(record);
 }
 
 using namespace pumpomat;

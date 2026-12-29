@@ -1,6 +1,6 @@
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
-add_library(controller_ui STATIC Window.cpp TestRunner.cpp Faults.cpp Power.cpp Tank.cpp NetworkHost.cpp WifiPanel.cpp WifiPortal.cpp PhoneSetup.cpp WifiFiles.cpp)
-target_link_libraries(controller_ui PUBLIC sil_panel Qt6::Widgets Qt6::Network PRIVATE crypt32)
+add_library(controller_ui STATIC Window.cpp ForecastDialog.cpp TestRunner.cpp Faults.cpp Power.cpp Tank.cpp NetworkHost.cpp WifiPanel.cpp WifiPortal.cpp PhoneSetup.cpp WifiFiles.cpp)
+target_link_libraries(controller_ui PUBLIC sil_weather Qt6::Widgets Qt6::Network PRIVATE crypt32)
 target_compile_definitions(controller_ui PRIVATE _CRT_SECURE_NO_WARNINGS)
 if(MSVC)
   target_compile_options(controller_ui PRIVATE /utf-8)

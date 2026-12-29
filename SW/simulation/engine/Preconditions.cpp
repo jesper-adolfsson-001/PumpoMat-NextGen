@@ -49,6 +49,11 @@ QJsonObject settings(MeterSettings& cfg,QJsonObject patch,bool& approved) {
   number("minimum10",cfg.rain.minimum10,0,40);
   if (cfg.rain.minimum10%2) throw RequestError{"invalid_argument","Minimum dose uses steps of 0.2 mm"};
   number("rain_cap10",cfg.rain.cap10,0,RainPolicy::maxDepth10);
+  flag("forecast_enabled",cfg.weather.enabled);
+  number("forecast_hours",cfg.weather.hours,6,96);
+  number("forecast_pop",cfg.weather.minimumPop,0,100);
+  if (cfg.weather.enabled) cfg.weather.latitude=cfg.weather.longitude=0;
+  if (!cfg.weather.valid()) throw RequestError{"invalid_argument","Use six-hour and five-percent steps"};
   flag("weekly_enabled",cfg.weekly.enabled);
   flag("weekly_depth",cfg.weekly.depth);
   number("weekly_target",cfg.weekly.target,1,7*maxRunLitres);
@@ -81,6 +86,7 @@ void NvmImage::seed(const QJsonObject& patch,double rainMm,qint64 utc) {
   meters.timeoutFactor=cfg.timeoutFactor;
   meters.protection=cfg.protection;
   meters.runLimit=cfg.runLimit;
+  meters.weather=cfg.weather;
   meters.weekly=cfg.weekly;
   meters.timedWeeklyApproved=approved;
   meters.rain.policy=cfg.rain;
@@ -98,6 +104,7 @@ QJsonObject NvmImage::describe() const {
   cfg.timeoutFactor=meters.timeoutFactor;
   cfg.protection=meters.protection;
   cfg.runLimit=meters.runLimit;
+  cfg.weather=meters.weather;
   cfg.weekly=meters.weekly;
   cfg.rain=meters.rain.policy;
   bool approved=meters.timedWeeklyApproved==1;

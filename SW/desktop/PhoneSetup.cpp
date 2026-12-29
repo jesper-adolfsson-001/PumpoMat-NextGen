@@ -1,7 +1,7 @@
 #include "WifiPanel.h"
 #include "qr/qrcodegen.h"
 #include <QCheckBox>
-#include <QComboBox>
+#include "Dropdown.h"
 #include <QDialog>
 #include <QLabel>
 #include <QPainter>
@@ -40,6 +40,7 @@ void WifiPanel::phoneSetup() {
   QDialog dialog(this);
   dialog.setWindowTitle("PumpoMat  /  Test on phone");
   dialog.setObjectName("phoneDialog");
+  dialog.setProperty("settings",true);
   dialog.setFixedWidth(500);
   auto layout=new QVBoxLayout(&dialog);
   layout->setContentsMargins(20,18,20,18);
@@ -55,8 +56,7 @@ void WifiPanel::phoneSetup() {
     return text;
   };
   note("Connect your phone to the same trusted network as this PC. Choose the PC adapter below.");
-  auto interfaces=new QComboBox;
-  interfaces->setObjectName("phoneInterfaces");
+  auto interfaces=makeDropdown("phoneInterfaces");
   layout->addWidget(interfaces);
   auto warning=note("Setup only. Use fictional passwords. The connection uses local HTTP without encryption. Keep the QR code private.");
   warning->setStyleSheet("background:#fff3da;color:#76410d;border-radius:6px;padding:9px;");

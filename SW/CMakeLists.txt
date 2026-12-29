@@ -22,6 +22,10 @@ add_library(pumpomat STATIC
   lib/PumpoMat/src/PumpOutRain.cpp
   lib/PumpoMat/src/DatedRainCredit.cpp
   lib/PumpoMat/src/ScheduledDose.cpp
+  lib/PumpoMat/src/RainForecast.cpp
+  lib/PumpoMat/src/ForecastRefresh.cpp
+  lib/PumpoMat/src/ForecastJson.cpp
+  lib/PumpoMat/src/WeatherPanel.cpp
   lib/PumpoMat/src/Home.cpp
   lib/PumpoMat/src/Alerts.cpp
   lib/PumpoMat/src/Controls.cpp
@@ -29,7 +33,8 @@ add_library(pumpomat STATIC
   lib/PumpoMat/src/StatsPanel.cpp
   lib/PumpoMat/src/PumpoMat.cpp
   lib/PumpoMat/src/sprinkl.cpp)
-target_include_directories(pumpomat PUBLIC lib/PumpoMat/src)
+target_include_directories(pumpomat PUBLIC lib/PumpoMat/src
+  PRIVATE "${PROJECT_SOURCE_DIR}/.pio/libdeps/watercontroller/ArduinoJson/src")
 target_compile_features(pumpomat PUBLIC cxx_std_11)
 target_compile_definitions(pumpomat PUBLIC PUMPOMAT_SIL)
 add_dependencies(pumpomat esp32_check)
@@ -43,7 +48,7 @@ add_executable(wifi_tests tests/wifi_tests.cpp)
 target_link_libraries(wifi_tests PRIVATE pumpomat)
 add_test(NAME wifi_manager COMMAND wifi_tests)
 
-add_library(sil_runtime STATIC targets/sil/Runtime.cpp simulation/hardware/Board.cpp simulation/hardware/VirtualWifi.cpp simulation/physics/Water.cpp)
+add_library(sil_runtime STATIC targets/sil/Runtime.cpp targets/sil/VirtualForecast.cpp simulation/hardware/Board.cpp simulation/hardware/VirtualWifi.cpp simulation/physics/Water.cpp)
 target_include_directories(sil_runtime PUBLIC targets/sil simulation/hardware simulation/physics)
 target_compile_features(sil_runtime PUBLIC cxx_std_17)
 target_link_libraries(sil_runtime PUBLIC pumpomat)
@@ -54,8 +59,16 @@ add_test(NAME virtual_wifi COMMAND virtual_wifi_tests)
 
 add_executable(pumpomat_sil targets/sil/main.cpp)
 target_link_libraries(pumpomat_sil PRIVATE sil_runtime)
-add_test(NAME sil_cli COMMAND pumpomat_sil --us 4500000 --at 4030000 rearm-key 0 --at 4055000 rearm-key 1 --at 4080000 rearm-key 0 --at 4105000 rearm-key 1 --at 4130000 rearm-key 0 --at 4155000 rearm-key 1 --at 4180000 rearm-key 0 --at 4205000 rearm-key 1 --at 4230000 rearm-key 0 --at 4255000 rearm-key 1 --at 4280000 rearm-key 0 --at 4305000 rearm-key 1 --at 4330000 rearm-key 0 --at 4355000 rearm-key 1 --at 4380000 pump-key 0 --at 4405000 pump-key 1 --at 4440000 rearm-key 0)
-set_tests_properties(sil_cli PROPERTIES PASS_REGULAR_EXPRESSION "4460000.pump-rearm.1")
+# Open Setup and move seven rows to Dev.Mode before issuing Rearm.
+set(dev_mode_keys)
+foreach(i RANGE 0 7)
+  math(EXPR down "4030000 + 50000 * ${i}")
+  math(EXPR up "${down} + 25000")
+  list(APPEND dev_mode_keys --at ${down} rearm-key 0 --at ${up} rearm-key 1)
+endforeach()
+add_test(NAME sil_cli COMMAND pumpomat_sil --us 4550000 ${dev_mode_keys}
+  --at 4430000 pump-key 0 --at 4455000 pump-key 1 --at 4490000 rearm-key 0)
+set_tests_properties(sil_cli PROPERTIES PASS_REGULAR_EXPRESSION "4510000.pump-rearm.1")
 add_executable(sil_tests tests/sil_tests.cpp)
 target_link_libraries(sil_tests PRIVATE sil_runtime)
 add_test(NAME sil_runtime COMMAND sil_tests)
@@ -85,6 +98,10 @@ set_tests_properties(weekly_watering PROPERTIES TIMEOUT 60)
 add_executable(balance_tests tests/balance_tests.cpp)
 target_link_libraries(balance_tests PRIVATE sil_runtime)
 add_test(NAME rain_credit COMMAND balance_tests)
+
+add_executable(forecast_tests tests/forecast_tests.cpp)
+target_link_libraries(forecast_tests PRIVATE pumpomat)
+add_test(NAME rain_forecast COMMAND forecast_tests)
 
 add_executable(manual_tests tests/manual_tests.cpp)
 target_link_libraries(manual_tests PRIVATE sil_runtime)
@@ -117,17 +134,28 @@ if(TARGET Qt6::Core)
   target_compile_definitions(sil_panel PUBLIC ARDUINO=10800 PRIVATE _CRT_SECURE_NO_WARNINGS)
 endif()
 if(have_desktop)
+  add_library(sil_weather STATIC desktop/OpenMeteo.cpp)
+  target_link_libraries(sil_weather PUBLIC sil_panel Qt6::Network)
   add_subdirectory(desktop)
 else()
   message(STATUS "Qt unavailable. Building headless SIL only. See SIL.md")
 endif()
 
-# The script interface uses Qt Core only. Keep the standalone CLI Qt-free.
+# The core-only script interface gains a loopback fixture with desktop Qt.
 if(TARGET sil_panel)
   add_library(sil_engine STATIC simulation/engine/Session.cpp simulation/engine/Preconditions.cpp simulation/engine/Lab.cpp simulation/engine/Recorder.cpp)
   target_include_directories(sil_engine PUBLIC simulation/engine)
   target_link_libraries(sil_engine PUBLIC sil_panel)
+  if(have_desktop)
+    target_link_libraries(sil_engine PUBLIC sil_weather)
+    target_compile_definitions(sil_engine PUBLIC SIL_WEATHER_FIXTURE)
+  endif()
   add_executable(pumpomat_engine targets/sil/engine_main.cpp)
+  if(have_desktop)
+    add_custom_command(TARGET pumpomat_engine POST_BUILD
+      COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:Qt6::Network>" "$<TARGET_FILE_DIR:pumpomat_engine>"
+      VERBATIM)
+  endif()
   target_link_libraries(pumpomat_engine PRIVATE sil_engine)
   add_custom_command(TARGET pumpomat_engine POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:Qt6::Core>" "$<TARGET_FILE_DIR:pumpomat_engine>"

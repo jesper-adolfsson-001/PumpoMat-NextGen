@@ -1,4 +1,5 @@
 #include "Runtime.h"
+#include "ForecastFixture.h"
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -60,10 +61,15 @@ void physicalDose(int litres, int calibration) {
 void manualCreditIndependent() {
   Runtime r;
   MeterRecord record;
+  record.debtUl=140000000;
   record.rain.creditNm=2000000;
   record.rain.policy.retentionPermille=1000;
   r.configureMeters(record);
   r.advance(4100000);
+  r.network().stockholm=false;
+  r.network().utc=1736139600;
+  forecastAt(r,1736139600,9000);
+  r.advance(10000);
   CHECK(r.network().rainCreditMl==280000);
   start(r);
   r.pulse(Meter::Outlet,4500);
@@ -71,6 +77,7 @@ void manualCreditIndependent() {
   result(r,"Target reached");
   CHECK(r.network().delivered==10000 && r.network().rainCreditMl==280000);
   CHECK(r.savedMeters().rain.creditNm==2000000 && !r.savedMeters().last.day);
+  CHECK(r.savedMeters().debtUl==140000000);
 }
 
 void rememberedDose() {

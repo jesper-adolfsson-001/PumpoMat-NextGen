@@ -5,8 +5,7 @@
 #include <string.h>
 
 namespace pumpomat {
-int Network::offsetMinutes() const {
-  if (!stockholm || !utc) return 0;
+static int stockholmOffset(int64_t utc) {
   // EU daylight saving starts and ends at 01:00 UTC on the last
   // Sunday of March and October. No dependence on the host timezone.
   int64_t jan = 0;
@@ -19,6 +18,24 @@ int Network::offsetMinutes() const {
   auto sunday = [](int64_t day){ return (day-(day+4)%7)*86400 + 3600; };
   const auto march = jan + 89 + leap(year);
   return utc>=sunday(march) && utc<sunday(march+214) ? 120 : 60;
+}
+
+int Network::offsetMinutes() const {
+  return stockholm && utc>0 ? stockholmOffset(utc) : 0;
+}
+
+int64_t Network::startUtc(unsigned localDay,unsigned minute) const {
+  if (utc<=0 || !localDay || minute>=1440) return 0;
+  const int64_t local=int64_t(localDay)*86400+minute*60;
+  // Try the earlier UTC instant first on a repeated Stockholm hour. A
+  // nonexistent spring minute has no matching instant. During the actual
+  // start minute exclude seconds that have already elapsed.
+  for (int offset=stockholm ? 120 : 0;offset>=(stockholm ? 60 : 0);offset-=60) {
+    const auto candidate=local-offset*60;
+    if (candidate+60<=utc || (stockholm && stockholmOffset(candidate)!=offset)) continue;
+    return candidate<utc ? utc : candidate;
+  }
+  return 0;
 }
 
 int Network::post(const char* path,bool local) {

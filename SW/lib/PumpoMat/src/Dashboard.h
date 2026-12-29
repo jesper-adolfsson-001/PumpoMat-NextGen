@@ -7,10 +7,10 @@
 #include <array>
 
 namespace pumpomat {
-enum class Page { Home, Test, Meters, Volume, Alerts, Calibration, Dose, Review, Job, Wizard, RainEdit, ClearRain, Weekly, Days, WeekValue, ConfirmTimed, FactoryReset, Stats, TestHome, Wifi, ClearStats, StatsCleared, NextWatering };
+enum class Page { Home, Test, Meters, Volume, Alerts, Calibration, Dose, Review, Job, Wizard, RainEdit, ClearRain, Weekly, Days, WeekValue, ConfirmTimed, FactoryReset, Stats, TestHome, Wifi, ClearStats, StatsCleared, NextWatering, Weather };
 namespace SetupRow {
 enum : unsigned {
-  Alerts, Weekly, NextWatering, ClearRain, Wizard, Wifi, Test,
+  Alerts, Weekly, NextWatering, ClearRain, Wizard, Wifi, Weather, Test,
   Brightness, Timeout,
   Retention, Memory, Cap,
   CollectArea, WaterArea, Minimum,
@@ -29,11 +29,22 @@ inline bool groupStart(unsigned row) {
 namespace WeekRow {
 enum : unsigned { Enable, Units, Target, Days, Time, Rain, Save, Count };
 }
+namespace WeatherRow {
+enum : unsigned { Enable, Location, Hours, Pop, Forget, Save, Refresh, Count };
+}
+struct WeatherEditor {
+  unsigned row=0,cursor=0;
+  bool editing=false,invalid=false;
+  char coordinates[2][12]={};
+  void open(const WeatherSettings&);
+  void edit(WeatherSettings&,bool left,bool middle,bool right);
+};
 struct Navigation {
   Page page=Page::Home, confirmFrom=Page::Meters;
   bool testing() const { return page==Page::Test || page==Page::TestHome; }
   WifiScreen wifiScreen=WifiScreen::Status;
   unsigned wifiRow=0;
+  WeatherEditor weather;
   MeterSettings draft;
   CalibrationRun run;
   unsigned row=0, dose=MeterRecord::defaultDose, weekRow=0, day=0;
@@ -47,6 +58,7 @@ class Dashboard {
   explicit Dashboard(Display& display) : d(display) {}
   StatsView stats;
   WifiUi* wifi=nullptr;
+  ForecastUi* provider=nullptr;
   void invalidate() { initialized=false; }
   void render(const Navigation&,const Controls&,const Watering&,unsigned pressed,bool led,
               uint32_t now,const Schedule&);
@@ -67,6 +79,7 @@ class Dashboard {
   int wifiStrength() const;
   void wifiRing(int y);
   void wifiPanel(const Navigation&,unsigned pressed);
+  void weatherPanel(const Navigation&,unsigned pressed);
   void statsPanel(const StatsView&,unsigned pressed,bool clockValid);
   void nextWatering(const Controls&,const Schedule&,bool draft,unsigned pressed);
   void weeklyPanel(const Navigation&,unsigned pressed);

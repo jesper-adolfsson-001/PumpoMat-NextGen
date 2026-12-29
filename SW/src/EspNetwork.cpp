@@ -1,5 +1,9 @@
 #include <Arduino.h>
 #include "EspWifi.h"
+#include "EspForecast.h"
+#include <ForecastRefresh.h>
+#include <PumpoMat.h>
+#include <esp_timer.h>
 #include <esp_sntp.h>
 #include <WebServer.h>
 #include <WiFiClientSecure.h>
@@ -130,35 +134,97 @@ void serve(void*) {
   }
 }
 
-void exchange(void*) {
+void exchange() {
+  Network data = latest();
+  if (!data.ready || !data.utc || !connected) return;
+  WiFiClientSecure socket;
+  socket.setCACert(PM_CLOUD_CA);
+  HTTPClient client;
+  if (!client.begin(socket,PM_CLOUD_URL)) return;
+  client.setTimeout(5000);
+  client.addHeader("Content-Type","application/json");
+  client.addHeader("Authorization",String("Bearer ")+PM_CLOUD_TOKEN);
+  const char* headers[] = {"X-PumpoMat-Command"};
+  client.collectHeaders(headers,1);
+  char body[pumpomat::Network::statusBytes];
+  data.status(body,sizeof(body));
+  int code = client.POST(String(body));
+  if (code==200 && client.hasHeader(headers[0]) && connected)
+    submit(client.header(headers[0]).c_str());
+  client.end();
+}
+
+// Share one outbound task so cloud and weather never allocate TLS sessions
+// concurrently. The HTTP server, Wi-Fi manager and controller stay independent.
+const bool cloudEnabled=strlen(PM_DEVICE_KEY)>=16 && !strncmp(PM_CLOUD_URL,"https://",8) &&
+                        strlen(PM_CLOUD_TOKEN) && strlen(PM_CLOUD_CA);
+QueueHandle_t requests=nullptr,replies=nullptr;
+TaskHandle_t worker=nullptr;
+uint64_t wanted=0;
+
+void outbound(void*) {
+  uint32_t lastCloud=millis();
   for (;;) {
-    delay(30000);
-    Network data = latest();
-    if (!data.ready || !data.utc || !connected) continue;
-    WiFiClientSecure socket;
-    socket.setCACert(PM_CLOUD_CA);
-    HTTPClient client;
-    if (!client.begin(socket,PM_CLOUD_URL)) continue;
-    client.setTimeout(5000);
-    client.addHeader("Content-Type","application/json");
-    client.addHeader("Authorization",String("Bearer ")+PM_CLOUD_TOKEN);
-    const char* headers[] = {"X-PumpoMat-Command"};
-    client.collectHeaders(headers,1);
-    char body[pumpomat::Network::statusBytes];
-    data.status(body,sizeof(body));
-    int code = client.POST(String(body));
-    if (code==200 && client.hasHeader(headers[0]) && connected)
-      submit(client.header(headers[0]).c_str());
-    client.end();
+    WeatherRequest request;
+    if (xQueueReceive(requests,&request,cloudEnabled ? pdMS_TO_TICKS(250) : portMAX_DELAY)==pdTRUE &&
+        currentRequest(request)) {
+      WeatherReply result;
+      fetchWeather(request,result);
+      if (currentRequest(request)) xQueueOverwrite(replies,&result);
+    }
+    if (cloudEnabled && millis()-lastCloud>=30000) {
+      exchange();
+      lastCloud=millis();
+    }
   }
 }
+
+bool ensureWorker() {
+  if (worker) return true;
+  if (!requests) requests=xQueueCreate(1,sizeof(WeatherRequest));
+  if (!replies) replies=xQueueCreate(1,sizeof(WeatherReply));
+  return requests && replies && xTaskCreate(outbound,"outbound",12288,nullptr,1,&worker)==pdPASS;
+}
+}
+
+bool currentRequest(const WeatherRequest& request) {
+  portENTER_CRITICAL(&guard);
+  const bool valid=request.ticket==wanted;
+  portEXIT_CRITICAL(&guard);
+  return valid && connected && esp_timer_get_time()<request.deadlineUs;
 }
 
 bool beginNetwork() {
   active = xTaskCreate(serve,"web",14336,nullptr,1,nullptr)==pdPASS;
-  if (active && strlen(PM_DEVICE_KEY)>=16 && !strncmp(PM_CLOUD_URL,"https://",8) && strlen(PM_CLOUD_TOKEN) && strlen(PM_CLOUD_CA))
-    xTaskCreate(exchange,"cloud",12288,nullptr,1,nullptr);
+  if (active && cloudEnabled) ensureWorker();
   return active;
+}
+
+void pollForecast(pumpomat::Application& app,const pumpomat::Network& net,
+                  pumpomat::ForecastRefresh& source) {
+  const auto prior=source.ui;
+  const auto now=esp_timer_get_time();
+  // Deliver before tick so a completed result can be used at the start minute.
+  // tick rechecks the settings revision and clock before publishing the result.
+  if (source.ticket() && replies) {
+    static WeatherReply reply;
+    if (xQueueReceive(replies,&reply,0)==pdTRUE)
+      source.receive(reply.ticket,reply.forecast,reply.received,reply.error);
+  }
+  source.tick(app,net,connected,now);
+  const auto ticket=source.ticket();
+  if (ticket!=wanted) {
+    portENTER_CRITICAL(&guard);
+    wanted=ticket;
+    portEXIT_CRITICAL(&guard);
+    if (ticket) {
+      const auto& loc=app.forecastSettings().weather;
+      WeatherRequest request{ticket,now+12000000,loc.latitude,loc.longitude};
+      if (ensureWorker()) xQueueOverwrite(requests,&request);
+      else source.receive(ticket,pumpomat::RainForecast{},net.utc,"No memory");
+    }
+  }
+  if (prior.state!=source.ui.state || prior.updated!=source.ui.updated) app.forecastStatusChanged();
 }
 
 void pollNetwork(pumpomat::Network& live,pumpomat::WifiUi& ui) {

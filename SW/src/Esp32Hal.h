@@ -1,9 +1,12 @@
 #pragma once
 #include <PumpoMat.h>
+#include <ForecastRefresh.h>
 #include <Adafruit_ST7735.h>
 
 class Esp32Hal final : public pumpomat::Hal, private pumpomat::Display {
  public:
+  pumpomat::ForecastRefresh forecast;
+  pumpomat::ForecastUi* forecastUi() override { return &forecast.ui; }
   pumpomat::WifiUi wifi;
   pumpomat::WifiUi* wifiUi() override { return &wifi; }
   void begin() override;

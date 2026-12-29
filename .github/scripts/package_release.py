@@ -160,6 +160,8 @@ def main(build, version):
                 copy(SW / "RELEASES.md", root / "README.md")
                 copy(SW / ".pio/libdeps/watercontroller/Adafruit GFX Library/license.txt",
                      root / "licenses/Adafruit-GFX.txt")
+                copy(SW / ".pio/libdeps/watercontroller/ArduinoJson/LICENSE.txt",
+                     root / "licenses/ArduinoJson.txt")
                 if kind == "windows-x64":
                     windows(root, build / "Release", output)
                 else:

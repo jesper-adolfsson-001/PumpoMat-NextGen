@@ -68,7 +68,7 @@ Keep the existing weekly target in litres or mm, selected weekdays, local start 
 
 Carry forward the entire amount above the permitted run size. For example, with a 1,000 L dose, 140 L debt, no rain and **Max/run** of 1,000 L, request 1,000 L and retain 140 L for the next eligible run. There is no separate debt cap. When the nominal dose already reaches Max/run, debt can remain until rain covers it or the schedule changes.
 
-Respect all existing limits, including timed-mode limits. Only deliberate small-dose deferral and excess above the permitted request create debt. A missed start, STOP, fault or interruption never creates catch-up demand. If a start is blocked before acceptance, leave credit and debt unchanged.
+Respect all existing limits, including timed-mode limits. Deliberate small-dose deferral and excess above the permitted request create debt. With [forecast-aware watering](OPEN-METEO-PLAN.md#4-dose-and-debt), anticipated rain can also defer new demand. Only actual credit counts as saved. A missed start, STOP, fault or interruption never creates catch-up demand. If a start is blocked before acceptance, leave credit and debt unchanged.
 
 A 2 mm minimum at 140 m² equals 280 L. Exactly 280 L runs. Zero disables the minimum. Keep enough internal precision for repeated decay and conversions. Round at the controller’s delivery boundary and retain fractional credit without spending more than exists. Show estimates in the preview and commit the decision once at dispatch.
 

@@ -5,7 +5,7 @@ Build and launch with `.\build.ps1 -Gui` from SW. The simulator starts with manu
 ## Try the two rain scenarios
 
 1. In **Water simulation** (the **Water** tab on small windows), click **Enable tank**. The 300 L tank starts with 150 L. The physical model takes control of the two floats and meters. Keep the field link connected.
-2. Wait for startup, then select **Setup → Dev.Mode** with **R** seven times, then press and release **P** (Open), **R** (Rearm) and **P** (Pump) in sequence. Wait for the Pump reading to reach 50 L/min. The firmware still controls whether the pump runs.
+2. Wait for startup, then select **Setup → Dev.Mode** with **R** eight times, then press and release **P** (Open), **R** (Rearm) and **P** (Pump) in sequence. Wait for the Pump reading to reach 50 L/min. The firmware still controls whether the pump runs.
 3. Select **Light rain**. The collector supplies 5 L/min, so a running pump drains 45 L/min. The low float eventually trips and removes pump power. A fresh re-arm and pump command are needed after the float recovers.
 4. Select **Heavy rain** while pumping. The 80 L/min collector exceeds the pump by 30 L/min. At 300 L the level stops rising and the excess spills. The high float interrupts the valve. Rain can still enter. Select **Dry** to stop rain or enter any collected flow in L/min.
 5. Use 10x or 100x for longer runs. Pause and inspect **Hardware** to see actual contacts, latch states, coil power and actuator states. **Reset ESP32** preserves water and rain. A master power cycle starts a fresh tank. In **Power**, select 0 V to simulate an electrical outage while rain continues.
@@ -52,13 +52,15 @@ Starting at 290 L, schedule rain when the pump reaches full flow at 4.73 seconds
 
 ```powershell
 .\build\Release\pumpomat_sil.exe --initial 290 --us 64980000 `
-  --at 4030000 rearm-key 0 --at 4055000 rearm-key 1 `
-  --at 4080000 rearm-key 0 --at 4105000 rearm-key 1 `
-  --at 4130000 rearm-key 0 --at 4155000 rearm-key 1 `
-  --at 4180000 rearm-key 0 --at 4205000 rearm-key 1 `
-  --at 4230000 rearm-key 0 --at 4255000 rearm-key 1 `
-  --at 4280000 rearm-key 0 --at 4305000 rearm-key 1 `
-  --at 4330000 pump-key 0 --at 4355000 pump-key 1 --at 4390000 rearm-key 0 --at 4420000 rearm-key 1 `
+  --at 4030000 rearm-key 0 --at 4051000 rearm-key 1 `
+  --at 4072000 rearm-key 0 --at 4093000 rearm-key 1 `
+  --at 4114000 rearm-key 0 --at 4135000 rearm-key 1 `
+  --at 4156000 rearm-key 0 --at 4177000 rearm-key 1 `
+  --at 4198000 rearm-key 0 --at 4219000 rearm-key 1 `
+  --at 4240000 rearm-key 0 --at 4261000 rearm-key 1 `
+  --at 4282000 rearm-key 0 --at 4303000 rearm-key 1 `
+  --at 4324000 rearm-key 0 --at 4345000 rearm-key 1 `
+  --at 4366000 pump-key 0 --at 4387000 pump-key 1 --at 4408000 rearm-key 0 --at 4429000 rearm-key 1 `
   --at 4450000 pump-key 0 --at 4500000 pump-key 1 `
   --rain 4980000 heavy | Select-Object -Last 7
 ```

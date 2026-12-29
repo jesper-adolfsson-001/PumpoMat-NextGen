@@ -73,6 +73,9 @@ void Session::reset(const QJsonObject& args) {
   next->savedStats()=seed.stats;
   next->startWater(tank);
   next->setRain(rain);
+#ifdef SIL_WEATHER_FIXTURE
+  fixture.reset();
+#endif
   runtime=std::move(next);
   frame=std::move(display);
   recorder.begin(*runtime,{},[this]{ return snapshot(); });
@@ -81,6 +84,7 @@ void Session::reset(const QJsonObject& args) {
 QJsonObject Session::snapshot() const {
   const auto& r=*runtime;
   const auto& tank=*r.water();
+  const auto& s=r.forecast;
   const auto& w=r.water()->state();
   // Share the firmware status contract with the local controller dashboard.
   char json[2048];
@@ -91,6 +95,11 @@ QJsonObject Session::snapshot() const {
     {"loops",qint64(r.loops())},{"utcUs",qint64(r.calendarUs())},
     {"firmware",status.object()},
     {"hardware",hardwareState(r)},
+    {"weather",QJsonObject{
+      {"state",s.ui.state},{"reason",s.reason},{"connected",s.connected()},{"busy",s.busy},
+      {"requests",int(s.requests)},{"successes",int(s.successes)},{"failures",int(s.failures)},
+      {"updatedUtc",qint64(s.updated)},{"nextRefreshUtc",qint64(s.nextRefresh)},
+      {"rainUm",qint64(s.rainUm)},{"nextForecastMl",qint64(r.network().forecast.forecastUl/1000)}}},
     {"water",QJsonObject{
       {"capacityL",tank.config().capacity},{"lowL",tank.config().low},{"highL",tank.config().high},
       {"pumpRateLpm",tank.pumpRate()},{"inletRateLpm",tank.inletRate()},{"leakRateLpm",tank.leakRate()},
@@ -105,7 +114,11 @@ QJsonObject Session::dispatch(const QString& cmd,const QJsonObject& args) {
   if (done) throw RequestError{"closed","Session has ended"};
   if (cmd=="hello") {
     fields(args,{});
-    return {{"commands",QJsonArray{"hello","reset","boot","status","step","advance","rain","press","water","stop","clock","power_cycle","nvm","stats","inject","clear_faults","control","record","trace","screenshot","quit"}}};
+    return {{"commands",QJsonArray{
+#ifdef SIL_WEATHER_FIXTURE
+      "forecast_fixture",
+#endif
+      "hello","reset","boot","status","step","advance","forecast","rain","press","water","stop","clock","power_cycle","nvm","stats","inject","clear_faults","control","record","trace","screenshot","quit"}}};
   }
   if (cmd=="quit") {
     fields(args,{});
@@ -212,6 +225,44 @@ QJsonObject Session::dispatch(const QString& cmd,const QJsonObject& args) {
       remaining-=chunk;
       r.clearEvents(); // Keep memory bounded through large time jumps.
     }
+#ifdef SIL_WEATHER_FIXTURE
+  } else if (cmd=="forecast_fixture") {
+    fields(args,{"port","timeoutMs"});
+    const auto port=quint16(number(args,"port",1,65535,true));
+    const int timeout=args.contains("timeoutMs") ? int(number(args,"timeoutMs",50,10000,true)) : 2000;
+    fixture=std::make_unique<OpenMeteo>(nullptr,port,timeout);
+    r.forecast.useLive();
+    r.forecast.request();
+#endif
+  } else if (cmd=="forecast") {
+    fields(args,{"hours","online","fail","latencyMs","refresh"});
+    auto& source=r.forecast;
+    for (auto key:{"online","fail","refresh"})
+      if (args.contains(key) && !args.value(key).isBool())
+        throw RequestError{"invalid_argument",QString(key)+" must be boolean"};
+    const auto delay=args.contains("latencyMs") ? unsigned(number(args,"latencyMs",0,600000,true)) : source.latencyMs;
+    if (args.contains("hours")) {
+      const auto now=r.network().utc;
+      if (!args.value("hours").isArray() || now<=0)
+        throw RequestError{"invalid_argument","Forecast replay requires a clock and hourly rows"};
+      std::vector<ForecastHour> timeline;
+      int previous=-1;
+      for (const auto row:args.value("hours").toArray()) {
+        const auto parts=row.toArray();
+        if (parts.size()!=4) throw RequestError{"invalid_argument","Expected offset, rain, showers, probability"};
+        QJsonObject values{{"offset",parts[0]},{"rain",parts[1]},{"showers",parts[2]},{"pop",parts[3]}};
+        const int offset=int(number(values,"offset",previous+1,500,true));
+        previous=offset;
+        timeline.push_back({(now/3600+1+offset)*3600,
+          int(std::round(number(values,"rain",0,999)*1000)),
+          int(std::round(number(values,"showers",0,999)*1000)),int(number(values,"pop",0,100,true))});
+      }
+      source.configure(std::move(timeline));
+    }
+    source.latencyMs=delay;
+    if (args.contains("online")) source.link=args.value("online").toBool() ? VirtualForecast::Link::Online : VirtualForecast::Link::Offline;
+    if (args.contains("fail")) source.fail=args.value("fail").toBool();
+    if (args.value("refresh").toBool(true)) source.request();
   } else if (cmd=="rain") {
     fields(args,{"lpm"});
     r.setRain(number(args,"lpm",0,100000));
@@ -272,6 +323,9 @@ QJsonObject Session::execute(const QJsonObject& request) {
         (request.contains("args") && !request.value("args").isObject()))
       throw RequestError{"invalid_request","Expected a command string and optional args object"};
     reply["result"]=dispatch(request.value("cmd").toString(),request.value("args").toObject());
+#ifdef SIL_WEATHER_FIXTURE
+    if (fixture) fixture->poll(*runtime);
+#endif
     reply["ok"]=true;
   } catch (const RequestError& error) {
     reply["error"]=QJsonObject{{"code",error.code},{"message",error.message}};

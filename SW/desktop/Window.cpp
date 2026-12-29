@@ -5,9 +5,8 @@
 #include "StatsFiles.h"
 #include "TestRunner.h"
 #include <QApplication>
-#include <QComboBox>
+#include "Dropdown.h"
 #include <QDateTime>
-#include <QListView>
 #include <QMenu>
 #include <QMessageBox>
 #include <QCheckBox>
@@ -118,19 +117,24 @@ Window::Window(const QString& settingsDir, bool enableNetwork) {
     QLabel#clock {font:600 17px "Consolas"; color:#104855;}
     QPushButton, QSpinBox, QComboBox {background:white; border:1px solid #c6d3dc;
       border-radius:6px; padding:6px 11px; font-weight:600;}
-    QComboBox#speed {color:#102f3d; background:#ffffff; padding-right:19px;}
-    QComboBox#speed QAbstractItemView, QMenu {color:#102f3d; background:#ffffff;
+    QComboBox {color:#102f3d; background:white; padding-right:19px;}
+    QComboBox:focus {border-color:#00796c;}
+    QComboBox QLineEdit {color:#102f3d; background:white; selection-color:white;
+      selection-background-color:#006b60; placeholder-text-color:#526977;}
+    QComboBox QAbstractItemView, QMenu {color:#102f3d; background:white;
       border:1px solid #9aafba; selection-background-color:#006b60; selection-color:white;}
-    QComboBox#speed QAbstractItemView::item, QMenu::item {color:#102f3d; background:#ffffff; padding:5px 9px;}
-    QComboBox#speed QAbstractItemView::item:selected, QMenu::item:selected {color:white; background:#006b60;}
-    QMenu::item:disabled {color:#607988;}
+    QComboBox QAbstractItemView::item, QMenu::item {color:#102f3d; background:white; padding:5px 9px;}
+    QComboBox QAbstractItemView::item:hover, QMenu::item:enabled:hover {color:#102f3d; background:#d3f4e9;}
+    QComboBox QAbstractItemView::item:selected, QMenu::item:enabled:selected {color:white; background:#006b60;}
+    QMenu::item:disabled, QComboBox QAbstractItemView::item:disabled {color:#526977; background:white;}
+    QComboBox:disabled, QComboBox QLineEdit:disabled {color:#475e6c; background:#e1e7eb;}
     QDoubleSpinBox {background:white; border:1px solid #c6d3dc; border-radius:5px; padding:3px;}
     QDoubleSpinBox, QDoubleSpinBox QLineEdit {color:#203544; background-color:white;
       selection-color:white; selection-background-color:#00796c;}
     QDoubleSpinBox:focus {border-color:#00796c;}
     QPushButton:hover {background:#e2f4f3; border-color:#73b6b2;}
     QPushButton:pressed {background:#bfdedc;}
-    QPushButton:disabled, QComboBox:disabled {color:#8fa4ae; background:#e1e7eb;}
+    QPushButton:disabled {color:#8fa4ae; background:#e1e7eb;}
     QPushButton:checked {background:#dcf5ee; border-color:#a2d9cc; color:#086853;}
     QPushButton#play {background:#00796c; color:white; border-color:#00796c;}
     QPushButton#play:hover {background:#00695f;}
@@ -151,6 +155,9 @@ Window::Window(const QString& settingsDir, bool enableNetwork) {
   header->addWidget(label("PumpoMat", "brand"));
   header->addWidget(label("  /  VIRTUAL CONTROLLER", "small"));
   header->addStretch();
+  auto weather=button("Forecast...","openForecast");
+  header->addWidget(weather);
+  connect(weather,&QPushButton::clicked,this,&Window::openForecast);
   auto tests=button("Test Runner...","openTestRunner");
   header->addWidget(tests);
   connect(tests,&QPushButton::clicked,this,[this]{
@@ -168,9 +175,7 @@ Window::Window(const QString& settingsDir, bool enableNetwork) {
   play->setMinimumWidth(86);
   tools->addWidget(loop = button("Step loop","loop"));
   tools->addWidget(step = button("+ 1 ms","step"));
-  tools->addWidget(speed = new QComboBox);
-  speed->setObjectName("speed");
-  speed->setView(new QListView(speed));
+  tools->addWidget(speed = makeDropdown("speed"));
   speed->setMinimumWidth(85);
   for (double rate : {0.5,1.,2.,10.,100.}) speed->addItem(QString::number(rate)+"x",rate);
   speed->addItem("Max", 0.);
@@ -392,6 +397,22 @@ Window::Window(const QString& settingsDir, bool enableNetwork) {
     return settings.status()==QSettings::NoError;
   });
   MeterRecord initial;
+  if (stored.contains("weather/enabled")) {
+    auto& w=initial.weather;
+    bool ok=true;
+    auto read=[&](const char* key) {
+      bool parsed=false;
+      const auto value=stored.value(key).toInt(&parsed);
+      ok=ok && parsed;
+      return value;
+    };
+    w.enabled=read("weather/enabled");
+    w.hours=read("weather/hours");
+    w.minimumPop=read("weather/minimumPop");
+    w.latitude=read("weather/latitudeE6");
+    w.longitude=read("weather/longitudeE6");
+    if (!ok || !w.valid()) w=pumpomat::WeatherSettings{};
+  }
   initial.word=stored.value("meters").toULongLong();
   initial.protection.rainMinutes=stored.value("protection/rainMinutes",initial.protection.rainMinutes).toUInt();
   initial.protection.offLitres=stored.value("protection/offLitres",initial.protection.offLitres).toUInt();
@@ -453,6 +474,11 @@ Window::Window(const QString& settingsDir, bool enableNetwork) {
   sim.configureMeters(initial,[path](const MeterRecord& record){
     QSettings settings(path,QSettings::IniFormat);
     settings.setValue("meters",record.word);
+    settings.setValue("weather/enabled",record.weather.enabled);
+    settings.setValue("weather/hours",record.weather.hours);
+    settings.setValue("weather/minimumPop",record.weather.minimumPop);
+    settings.setValue("weather/latitudeE6",record.weather.latitude);
+    settings.setValue("weather/longitudeE6",record.weather.longitude);
     settings.setValue("protection/rainMinutes",record.protection.rainMinutes);
     settings.setValue("protection/offLitres",record.protection.offLitres);
     settings.setValue("tank/timeoutFactor",record.timeoutFactor);

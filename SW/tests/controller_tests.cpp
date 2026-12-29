@@ -13,6 +13,14 @@ using namespace pumpomat;
 } } while (false)
 
 struct TestBoard : Hal, Display {
+  MeterRecord stored;
+  bool writable=false;
+  MeterRecord meterSettings() override { return stored; }
+  bool saveMeterSettings(const MeterRecord& data) override {
+    if (!writable) return false;
+    stored=data;
+    return true;
+  }
   struct Edge { Output output; bool high; uint64_t us; };
   std::vector<Edge> edges;
   std::map<Input, bool> levels;
@@ -286,7 +294,7 @@ void settingsRows() {
   text.clear();
   f.click(Input::RearmKey);
   CHECK(text.find("AlertsWeekly watering")!=std::string::npos);
-  CHECK(text.find("Clear rain meter0.0 mmCalib. FlowMet./TimingWi-FiDev.Mode")!=std::string::npos);
+  CHECK(text.find("Clear rain meter0.0 mmCalib. FlowMet./TimingWi-FiOpen-MeteoOFF")!=std::string::npos);
   CHECK(text.find("Next watering")!=std::string::npos && text.find("Backlight")==std::string::npos);
   CHECK(text.find("Rain retention")==std::string::npos);
   CHECK(text.find("efficiency")==std::string::npos);
@@ -298,7 +306,7 @@ void settingsRows() {
   for (unsigned i=SetupRow::ClearRain;i<SetupRow::Brightness;++i) f.click(Input::RearmKey);
   text.clear();
   f.click(Input::RearmKey); // Move to Screen timeout, with Rain retention below.
-  CHECK(text.find("Clear rain meter")!=std::string::npos && text.find("Weekly watering")==std::string::npos);
+  CHECK(text.find("Clear rain meter")==std::string::npos && text.find("Dev.Mode")!=std::string::npos);
   CHECK(text.find("Backlight50%Screen timeout5 min")!=std::string::npos);
   f.click(Input::RearmKey);
   CHECK(text.find("Rain retention85.0%Rain memory7 days")!=std::string::npos);
@@ -368,6 +376,86 @@ void rainEditors() {
   CHECK(text.find("2.0 mm")!=std::string::npos);
 }
 
+void weatherSettings() {
+  WeatherSettings w;
+  CHECK(w.valid() && !w.located() && !w.enabled && w.hours==48 && w.minimumPop==30);
+  w.enabled=1;
+  CHECK(!w.valid());
+  w.latitude=-90000000;
+  w.longitude=180000000;
+  CHECK(w.valid());
+  w.hours=7;
+  CHECK(!w.valid());
+  w.hours=48;
+  w.minimumPop=101;
+  CHECK(!w.valid());
+  w.minimumPop=30;
+  WeatherEditor editor;
+  editor.open(w);
+  CHECK(std::string(editor.coordinates[0])=="-090.000000");
+  CHECK(std::string(editor.coordinates[1])=="+180.000000");
+  editor.cursor=21;
+  editor.edit(w,false,false,true);
+  editor.edit(w,false,true,false);
+  CHECK(editor.invalid && editor.editing && w.longitude==180000000);
+  editor.edit(w,true,false,false);
+  CHECK(!editor.editing);
+  w.latitude=90000001;
+  CHECK(!w.valid());
+  w.latitude=w.longitude=0;
+  CHECK(w.valid());
+
+  Fixture f;
+  f.board.stored.weather=w;
+  f.board.stored.debtUl=10000000;
+  f.app.setup();
+  const auto initial=f.app.weatherRevision();
+  RainForecast weather(1700000000);
+  CHECK(f.app.acceptRainForecast(initial,weather));
+  auto next=[&](unsigned n=1){ while (n--) f.click(Input::RearmKey); };
+  auto change=[&] { f.click(Input::PumpKey); };
+  auto open=[&]{ next(1+SetupRow::Weather); change(); };
+  open();
+  next(WeatherRow::Location);
+  change();
+  next(9);
+  change(); // Latitude +000.000001
+  next(11);
+  next();
+  for (unsigned i=0;i<9;++i) change(); // 48 through 96 and back to 6.
+  next();
+  for (unsigned i=0;i<15;++i) change(); // 30 through 100 and back to 0.
+  next(2);
+  change();
+  CHECK(f.board.text.find("Save failed. Try again")!=std::string::npos);
+  CHECK(f.app.weatherRevision()==initial && f.board.stored.weather.hours==48);
+  f.board.writable=true;
+  change();
+  const auto& saved=f.board.stored.weather;
+  CHECK(saved.enabled && saved.latitude==1 && saved.longitude==0 && saved.hours==6 && !saved.minimumPop);
+  CHECK(f.board.stored.debtUl==10000000);
+  char status[Network::statusBytes];
+  f.network.status(status,sizeof(status));
+  CHECK(std::string(status).find("latitude")==std::string::npos);
+  CHECK(std::string(status).find("longitude")==std::string::npos);
+  CHECK(f.board.serial.find("000.000001")==std::string::npos);
+  CHECK(!f.app.acceptRainForecast(initial,weather));
+  CHECK(f.app.acceptRainForecast(f.app.weatherRevision(),weather));
+  open();
+  next(WeatherRow::Forget);
+  change();
+  f.click(Input::ValveKey);
+  f.click(Input::ValveKey); // Cancel Setup.
+  CHECK(saved.enabled && saved.located());
+  open();
+  next(WeatherRow::Forget);
+  change();
+  next();
+  change();
+  CHECK(!saved.enabled && !saved.located() && f.board.stored.debtUl==10000000);
+  CHECK(!f.app.acceptRainForecast(f.app.weatherRevision(),weather));
+}
+
 void doseDisplay() {
   Fixture f;
   f.app.setup();
@@ -388,6 +476,7 @@ void doseDisplay() {
 }
 
 int main() {
+  weatherSettings();
   alertIds();
   alertStorage();
   rainEditors();

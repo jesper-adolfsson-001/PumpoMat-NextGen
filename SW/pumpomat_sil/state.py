@@ -131,6 +131,21 @@ class Firmware:
 
 
 @dataclass(frozen=True)
+class Weather:
+    state: str
+    reason: str
+    connected: bool
+    busy: bool
+    requests: int
+    successes: int
+    failures: int
+    updatedUtc: int
+    nextRefreshUtc: int
+    rainUm: int
+    nextForecastMl: int
+
+
+@dataclass(frozen=True)
 class Snapshot:
     time_us: int
     utc_us: int
@@ -138,6 +153,7 @@ class Snapshot:
     firmware: Firmware
     hardware: Hardware
     water: Water
+    weather: Weather
 
     @classmethod
     def from_result(cls, time_us: int, result: dict) -> "Snapshot":
@@ -145,4 +161,4 @@ class Snapshot:
         for channel in ("pump", "valve"):
             board[channel] = Circuit(**board[channel])
         return cls(time_us, result["utcUs"], result["loops"], Firmware(**result["firmware"]),
-                   Hardware(**board), Water(**result["water"]))
+                   Hardware(**board), Water(**result["water"]), Weather(**result["weather"]))

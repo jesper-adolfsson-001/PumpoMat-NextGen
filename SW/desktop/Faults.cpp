@@ -1,8 +1,7 @@
 #include "Window.h"
-#include <QComboBox>
+#include "Dropdown.h"
 #include <QLabel>
 #include <QLayout>
-#include <QListView>
 #include <QPushButton>
 #include <QSignalBlocker>
 #include <QSlider>
@@ -31,12 +30,8 @@ void Window::buildFaults(QVBoxLayout* controls) {
   panel->setObjectName("faultPanel");
   controls->addWidget(panel);
   panel->setStyleSheet(R"(
-    QComboBox, QSpinBox, QSpinBox QLineEdit {color:#203544; background:white; padding:3px 6px;}
-    QComboBox {padding-right:19px;}
-    QComboBox QAbstractItemView {color:#203544; background:white; selection-color:white;
-      selection-background-color:#006854; border:1px solid #8099a8;}
-    QComboBox QAbstractItemView::item {padding:5px;}
-    QComboBox QAbstractItemView::item:selected {color:white; background:#006854;}
+    QSpinBox, QSpinBox QLineEdit {color:#203544; background:white; padding:3px 6px;}
+    QComboBox {padding:3px 19px 3px 6px;}
     QSlider::groove:horizontal {background:#c6d3dc; border-radius:3px; height:6px;}
     QSlider::sub-page:horizontal {background:#00796c; border-radius:3px;}
     QSlider::handle:horizontal {background:#006854; width:16px; margin:-5px 0; border-radius:8px;}
@@ -55,10 +50,8 @@ void Window::buildFaults(QVBoxLayout* controls) {
   const char* ids[]={"lowFault","highFault","valveFault","pumpFault"};
   const char* labels[]={"Low float","High float","Valve","Pump relay"};
   for (int i=0;i<4;++i) {
-    auto box=new QComboBox;
-    box->setObjectName(ids[i]);
+    auto box=makeDropdown(ids[i]);
     box->setAccessibleName(labels[i]);
-    box->setView(new QListView);
     box->addItems({"Normal","Stuck open","Stuck closed"});
     if (i==3) {
       box->setItemText(1,"Stuck open (off)");

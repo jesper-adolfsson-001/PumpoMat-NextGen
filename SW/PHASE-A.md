@@ -54,11 +54,16 @@ After the last key is released, the timeout turns off the backlight. The control
 
 Open **Setup → Next watering** for the calculation behind **Nxt**. The screen shows litres and millimetres side by side. **Target** is the next scheduled dose. Add **Debt** from earlier doses and subtract **Rain**, the amount of credit expected to be spent at the scheduled time. Credit ages up to that date. New rain or a change to the schedule can change the forecast.
 
-- **Deliver** shows the expected pump request. **Covered** means rain covers the full demand.
-- **Deferred** means the remaining dose is below the minimum. **Limited** means a run limit applies. Home abbreviates this as **Max**.
-- **Carry** shows what will remain for the following scheduled run. For example, a 700 L target plus 140 L of debt minus 280 L of rain gives 560 L to deliver and zero carry.
+With **Use forecast** enabled, Home shows **credit / prediction** in mm. Lime is local credit. Cyan is qualifying rain from now through the selected lookahead. **0.0** means dry, **<0.1** means a trace and **--** means no usable forecast. Predictions above the display range show **>999**. The controller uses the unrounded depth.
 
-The preview uses saved settings. **Back** returns to Setup. With no pending edits, **Home** returns directly to the dashboard and leaving the preview open allows scheduled watering. With unsaved edits the screen says **Saved plan** and the normal Setup interlock still applies. Return to Setup and save or cancel before a scheduled start.
+On **Next watering**, **Credit** is real credit used. **Fcst** is the amount postponed by the forecast, starting at the scheduled time. The footer shows the forecast state and last successful update in UTC. **Offline** can still use fresh cached data. **Stale** or **No coverage** means the controller uses local credit alone. A distant watering can show **--** even while Home shows rain.
+
+- **Deliver** shows the expected pump request. **Covered** means rain covers the full demand.
+- **Deferred** means the forecast postpones the whole remaining dose or the balance falls below the minimum. **Limited** means a run limit applies. Home abbreviates this as **Max**.
+- **Carry** shows what will remain for the following scheduled run. With forecasts enabled, **Min** or **Limit** shows the portion of that total due to the minimum dose or run limit. For a 700 L target with 560 L postponed and a 280 L minimum, the remaining 140 L is too small to deliver. Carry is 700 L, including 140 L marked **Min**.
+- With only local rain credit, the same calculation applies without forecast deferral. For example, a 700 L target plus 140 L of debt minus 280 L of rain gives 560 L to deliver and zero carry.
+
+The preview uses saved settings. **Back** returns to Setup. With no pending edits, **Home** returns directly to the dashboard and leaving the preview open allows scheduled watering. With unsaved edits the screen says **Saved plan** or **Saved** and the normal Setup interlock still applies. Return to Setup and save or cancel before a scheduled start.
 
 A diagonal blue triangle and **--%** mean the floats place the level between low and full, but the controller has no numeric estimate. The triangle disappears if the field supply or float readings are invalid.
 
@@ -101,7 +106,7 @@ A **Fill volume limit**, **Drain volume limit**, **Fill timeout** or **Drain tim
 
 ### Hardware test
 
-**Dev.Mode** is for supervised checks. From Home, press R for Setup and R six more times to select Dev.Mode. With healthy inputs, press P, R, P to start the pump. While a command is on, press R for **Home**. The outputs stay on and Home shows their command states. Press P for **Dev.Mode** to toggle them individually, or press R on Home for **STOP** to turn both off and exit Dev.Mode. Switching views does not extend the timeout. Starting requires 50 ms of healthy inputs and a fresh rearm pulse. After a trip, exit and re-enter Dev.Mode if the other channel is still armed. Dev.Mode expires after five minutes of local inactivity or 45 seconds since the last remote test command. Times use the simulated clock. At 100×, five minutes pass in three real seconds. Timeouts do not replace the float interlocks.
+**Dev.Mode** is for supervised checks. From Home, press R for Setup and R seven more times to select Dev.Mode. With healthy inputs, press P, R, P to start the pump. While a command is on, press R for **Home**. The outputs stay on and Home shows their command states. Press P for **Dev.Mode** to toggle them individually, or press R on Home for **STOP** to turn both off and exit Dev.Mode. Switching views does not extend the timeout. Starting requires 50 ms of healthy inputs and a fresh rearm pulse. After a trip, exit and re-enter Dev.Mode if the other channel is still armed. Dev.Mode expires after five minutes of local inactivity or 45 seconds since the last remote test command. Times use the simulated clock. At 100×, five minutes pass in three real seconds. Timeouts do not replace the float interlocks.
 
 **Setup** opens on **Alerts**. Press **Next** once and **Open** to edit **Weekly watering**. Settings are edited as a draft. As you scroll, the selection stays on the sixth row so you can see the next option below it. At the last option, Next returns to Alerts. Select an option with Next, then Change. Select Save settings and press Save to apply. The left key shows **Home** until the draft differs from the saved settings. It then shows **Cancel** and discards unsaved edits when pressed. Reverting all changes restores **Home**. The controller stores a versioned word in ESP32 NVS or the simulator's per-user `firmware.ini`. This is independent of the simulated tank JSON. Both meters start enabled with a shared five-second no-flow delay, adjustable from 1 to 10 seconds. **+1 s** wraps from 10 to 1. Older delays above 10 are limited to 10. Existing meter selections are preserved.
 
@@ -111,15 +116,33 @@ Seven rows are visible. Thin lines separate the groups without adding extra key 
 
 | Rows | Settings in order |
 |---|---|
-| 1–7 | Alerts, Weekly watering, Next watering, Clear rain meter, Calib. FlowMet./Timing, [Wi-Fi](NETWORK.md#wi-fi-on-the-controller), Dev.Mode |
-| 8–9 | Backlight, Screen timeout |
-| 10–12 | Rain retention, Rain memory, Rain cap |
-| 13–15 | Collect area, Water area, Minimum dose |
-| 16–20 | Usable tank, Max/run, No flow delay, Rain pump-out (Rain timeout with outlet meter off), Rain pump limit |
-| 21–26 | Inlet meter, Outlet meter, Inlet pulses/L, Outlet pulses/L, Fill s/L, Drain s/L |
-| 27–29 | Timeout factor, Max fill time and Max drain time (both times read-only) |
-| 30 | Off flow alert |
-| 31–33 | Save settings, Clear Statistics, Factory Reset |
+| 1–8 | Alerts, Weekly watering, Next watering, Clear rain meter, Calib. FlowMet./Timing, [Wi-Fi](NETWORK.md#wi-fi-on-the-controller), [Open-Meteo](#open-meteo), Dev.Mode |
+| 9–10 | Backlight, Screen timeout |
+| 11–13 | Rain retention, Rain memory, Rain cap |
+| 14–16 | Collect area, Water area, Minimum dose |
+| 17–21 | Usable tank, Max/run, No flow delay, Rain pump-out (Rain timeout with outlet meter off), Rain pump limit |
+| 22–27 | Inlet meter, Outlet meter, Inlet pulses/L, Outlet pulses/L, Fill s/L, Drain s/L |
+| 28–30 | Timeout factor, Max fill time and Max drain time (both times read-only) |
+| 31 | Off flow alert |
+| 32–34 | Save settings, Clear Statistics, Factory Reset |
+
+### Open-Meteo
+
+From Home press **R** for Setup, **R** six more times and **P** for Open-Meteo. The submenu is immediately below Wi-Fi. Use **Next** to select a row.
+
+| Setting | Right key |
+| --- | --- |
+| Use forecast | Toggle on or off. Saving an enabled forecast requires a location. |
+| Location | Edit latitude and longitude in signed decimal degrees. The menu hides the numbers until you open the editor. |
+| Lookahead | Add 6 hours, wrapping from 96 to 6. Default 48 hours. |
+| Min PoP | Add 5 percentage points, wrapping from 100% to 0%. Default 30%. |
+| Forget location | Remove both coordinates from the draft and turn forecasting off. |
+| Save setup | Commit all pending Setup edits together. A failed save leaves the previous settings active. |
+| Refresh now | Request an update from the active provider with the last saved settings. |
+
+In **Location**, the underline marks the editable sign or digit. Press **P** to change it and **R** to move on. Enter latitude first (±90°), then longitude (±180°). Use **Done** on the last digit to update the draft or **Cancel** to abandon the coordinate edit. **Back** returns to Setup with your draft. **Cancel** there discards the draft.
+
+The simulator shows **No scenario** until you apply a forecast. Choosing and applying [Live](SIL.md#live-forecasts) in Windows sends the saved coordinates to Open-Meteo when enabled and online. On ESP32, enabling and saving **Use forecast** sends the saved coordinates to Open-Meteo over HTTPS when Wi-Fi and time are available. See [ESP32 weather](NETWORK.md#esp32-weather). Existing installations start with forecasting off. Changing these settings alone preserves debt, credit and statistics. Factory Reset removes the saved location and restores defaults.
 
 ### Clear Statistics
 
@@ -130,6 +153,17 @@ Select **Setup → Clear Statistics → Open**. Press **Cancel** to return witho
 Select **Setup → Factory Reset → Open**. Press **Cancel** to keep the draft, or press the centre **Reset** button to restore the controller defaults immediately. Pressing Open again has no effect. If the save fails the previous settings remain in use and you can retry.
 
 Reset clears calibration, usable volume, rain credit, debt, weekly programming and the last schedule claim. Committed statistics are retained. Both meters return to their default calibrations. Weekly watering and rain pump-out start disabled. Set the usable tank volume or calibrate again before relying on volume-based protection. Reset preserves alerts and latched trips, the running clock, and the simulator's tank, faults and virtual routers. It clears the controller's saved virtual Wi-Fi selection.
+
+### When the forecast changes
+
+For a 100 L target on a 20 m² lawn, a qualifying 2 mm forecast can postpone 40 L. **Next watering** then shows 60 L to deliver and 40 L to carry. The accepted request stays fixed even if a new forecast arrives during watering.
+
+- **Rain arrives.** A later automatic pump-out can add measured credit. If 40 L of credit remains at the next start, it settles the 40 L debt and leaves the new 100 L target. With only 34 L remaining after ageing, the request is 106 L. These examples assume a dry next forecast and enough capacity for the request.
+- **Rain misses.** With no new credit or expected rain the next request is 140 L. Repeated forecasts can postpone new demand while older debt remains payable.
+- **Power loss.** The saved date prevents a duplicate start. Deliberately postponed water remains due. An interrupted delivery can have incomplete meter coverage and does not automatically create extra debt.
+- **Spring restart.** Check **Next watering** before the first scheduled start. Saved debt can survive winter. Forecasts need a fresh update and old local credit expires according to its memory setting.
+
+Use **Stats. → YTD** to check savings from spent credit. **Lawn water** combines estimated rain, applied pump-out and metered or estimated watering. Neither total includes forecast rainfall.
 
 ## Timed weekly watering
 

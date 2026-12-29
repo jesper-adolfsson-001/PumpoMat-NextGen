@@ -37,13 +37,15 @@ From SW after a Debug build, run
 
 ```powershell
 .\build\Debug\pumpomat_sil.exe --us 4850000 `
-  --at 4030000 rearm-key 0 --at 4055000 rearm-key 1 `
-  --at 4080000 rearm-key 0 --at 4105000 rearm-key 1 `
-  --at 4130000 rearm-key 0 --at 4155000 rearm-key 1 `
-  --at 4180000 rearm-key 0 --at 4205000 rearm-key 1 `
-  --at 4230000 rearm-key 0 --at 4255000 rearm-key 1 `
-  --at 4280000 rearm-key 0 --at 4305000 rearm-key 1 `
-  --at 4330000 pump-key 0 --at 4355000 pump-key 1 --at 4390000 rearm-key 0 --at 4420000 rearm-key 1 `
+  --at 4030000 rearm-key 0 --at 4051000 rearm-key 1 `
+  --at 4072000 rearm-key 0 --at 4093000 rearm-key 1 `
+  --at 4114000 rearm-key 0 --at 4135000 rearm-key 1 `
+  --at 4156000 rearm-key 0 --at 4177000 rearm-key 1 `
+  --at 4198000 rearm-key 0 --at 4219000 rearm-key 1 `
+  --at 4240000 rearm-key 0 --at 4261000 rearm-key 1 `
+  --at 4282000 rearm-key 0 --at 4303000 rearm-key 1 `
+  --at 4324000 rearm-key 0 --at 4345000 rearm-key 1 `
+  --at 4366000 pump-key 0 --at 4387000 pump-key 1 --at 4408000 rearm-key 0 --at 4429000 rearm-key 1 `
   --at 4450000 pump-key 0 --at 4500000 pump-key 1 `
   --at 4550000 freeze 1 --at 4650000 low-ok 0 --at 4750000 low-ok 1
 ```
@@ -77,13 +79,15 @@ A running pump experiences 19 V for half a second, then the input recovers. Firm
 
 ```powershell
 .\build\Release\pumpomat_sil.exe --us 5200000 --threshold converter 9000 9500 `
-  --at 4030000 rearm-key 0 --at 4055000 rearm-key 1 `
-  --at 4080000 rearm-key 0 --at 4105000 rearm-key 1 `
-  --at 4130000 rearm-key 0 --at 4155000 rearm-key 1 `
-  --at 4180000 rearm-key 0 --at 4205000 rearm-key 1 `
-  --at 4230000 rearm-key 0 --at 4255000 rearm-key 1 `
-  --at 4280000 rearm-key 0 --at 4305000 rearm-key 1 `
-  --at 4330000 pump-key 0 --at 4355000 pump-key 1 --at 4390000 rearm-key 0 --at 4420000 rearm-key 1 `
+  --at 4030000 rearm-key 0 --at 4051000 rearm-key 1 `
+  --at 4072000 rearm-key 0 --at 4093000 rearm-key 1 `
+  --at 4114000 rearm-key 0 --at 4135000 rearm-key 1 `
+  --at 4156000 rearm-key 0 --at 4177000 rearm-key 1 `
+  --at 4198000 rearm-key 0 --at 4219000 rearm-key 1 `
+  --at 4240000 rearm-key 0 --at 4261000 rearm-key 1 `
+  --at 4282000 rearm-key 0 --at 4303000 rearm-key 1 `
+  --at 4324000 rearm-key 0 --at 4345000 rearm-key 1 `
+  --at 4366000 pump-key 0 --at 4387000 pump-key 1 --at 4408000 rearm-key 0 --at 4429000 rearm-key 1 `
   --at 4450000 pump-key 0 --at 4500000 pump-key 1 --dip 4650000 19000 500000
 ```
 

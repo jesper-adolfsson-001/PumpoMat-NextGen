@@ -141,4 +141,12 @@ Older builds used `PM_SSID` and `PM_PASSWORD`. These are ignored. Provision once
 
 Phone setup and SNTP work without a dashboard key. For the optional dashboard, copy [NetworkConfig.example.h](src/NetworkConfig.example.h) to the Git-ignored `src/NetworkConfig.h`, set a unique `PM_DEVICE_KEY` of at least 16 characters and rebuild. Use port 80 at the TFT address on a trusted isolated LAN. The dashboard uses plain HTTP. Keep verbose HTTP logging disabled to avoid recording form data. Set `PM_NTP` to change the time server. A configured HTTPS URL, bearer token and trusted CA PEM also enable the 30-second cloud exchange once the clock is valid. Only the firmware loop applies commands.
 
+### ESP32 weather
+
+Forecasting starts disabled. Connect to Wi-Fi, wait for a valid clock, enter the location in [Setup → Open-Meteo](PHASE-A.md#open-meteo), enable **Use forecast** and save. The device sends the saved coordinates directly to **api.open-meteo.com** over HTTPS. Neither the dashboard key nor the optional cloud service is needed. Saving the setting off stops future requests. **Forget location** and save to remove the coordinates.
+
+The forecast client uses the [ESP-IDF certificate bundle](https://docs.espressif.com/projects/esp-idf/en/v4.4.7/esp32/api-reference/protocols/esp_crt_bundle.html). Keep firmware trust roots up to date. TLS failures leave a usable cached forecast in place for up to six hours from receipt. With no usable data, watering uses local credit alone. See the [refresh policy](OPEN-METEO-PLAN.md#3-refresh-and-dispatch). Avoid verbose HTTP logging because the query contains coordinates.
+
+Weather data by [Open-Meteo](https://open-meteo.com/) under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The controller filters liquid precipitation by hourly probability and sums it over the requested window.
+
 Every SIL build checks `watercontroller` and a separate `network_check` image that links all network components with dummy settings. Never flash the compile-check image. No upload is part of the build. The [network test](tests/network_tests.cpp) exercises the Qt dialog, TLS availability, real local sockets, mock NTP, DST boundaries, command interlocks, faults and mock cloud responses. On-device Wi-Fi, real time-server access and an actual cloud deployment need separate verification.

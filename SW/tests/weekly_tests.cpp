@@ -1,5 +1,6 @@
 #include "Runtime.h"
 #include "ScheduledDose.h"
+#include "ForecastFixture.h"
 #include <cstdio>
 #include <cstdlib>
 #include <cmath>
@@ -114,6 +115,113 @@ void scheduledDecisions() {
   cfg.weekly.target=850;
   dose=planDose(cfg,mon,excess);
   CHECK(dose.outcome==Reason::Limited && dose.requestLitres==900 && dose.after.debtUl==90*litre);
+}
+
+void forecastDecisions() {
+  using namespace pumpomat;
+  using Reason=ScheduledDose::Outcome;
+  constexpr uint64_t litre=1000000,mm=140*litre;
+  constexpr unsigned mon=monday/day;
+  MeterSettings cfg;
+  cfg.weekly.enabled=1;
+  cfg.runLimit=1500;
+  struct Case { unsigned debt,credit,forecast,request,carry,held; };
+  const Case examples[]={
+    {0,2,3,0,3,3}, {3,3,0,5,0,0}, {3,0,0,8,0,0},
+    {0,1,1,3,1,1}, {0,1,3,0,4,3}, {3,0,9,3,5,5}, {1,0,9,2,4,4},
+    {4,1,9,3,5,5}, {0,0,3,2,3,3}, {0,4,9,0,1,0}
+  };
+  for (const auto& c:examples) {
+    WateringBalance b;
+    b.debtUl=c.debt*mm;
+    b.credit.add(mon,c.credit*1000000);
+    const auto dose=planDose(cfg,mon,b,20,c.forecast*1000);
+    CHECK(dose.requestLitres==c.request*140 && dose.after.debtUl==c.carry*mm);
+    CHECK(dose.forecastUl==c.held*mm && dose.savedUl==c.credit*mm);
+    CHECK(dose.outcome==(c.request ? Reason::Deliver : Reason::Deferred));
+    CHECK(b.debtUl==c.debt*mm && b.credit.depthNm()==c.credit*1000000);
+    CHECK(!dose.after.credit.depthNm());
+  }
+  auto held=planDose(cfg,mon,{},0,UINT64_MAX);
+  CHECK(held.outcome==Reason::Deferred && held.after.debtUl==5*mm);
+  for (unsigned i=1;i<=6;++i) {
+    held=planDose(cfg,mon+7*i,held.after,0,9000);
+    CHECK(held.requestLitres==700 && held.after.debtUl==5*mm);
+  }
+  WateringBalance b;
+  b.credit.add(mon,1000000);
+  cfg.weekly.rain=0;
+  const auto ignore=planDose(cfg,mon,b,20,8000);
+  CHECK(ignore.requestLitres==700 && !ignore.forecastUl && !ignore.after.debtUl);
+  CHECK(ignore.after.credit.depthNm()==1000000 && !ignore.savedUl);
+  cfg.weekly.rain=1;
+  const auto fraction=planDose(cfg,mon,{},20,1234);
+  CHECK(fraction.requestLitres==527 && fraction.after.debtUl==172760000);
+  b={};
+  b.debtUl=5*mm;
+  cfg.runLimit=1000;
+  auto dose=planDose(cfg,mon,b,20,1000);
+  CHECK(dose.outcome==Reason::Limited && dose.requestLitres==1000);
+  CHECK(dose.after.debtUl==400*litre && dose.forecastUl==mm);
+  cfg.outlet=false;
+  cfg.timing.drain=2000;
+  cfg.usableMl=240000;
+  dose=planDose(cfg,mon,b,20,1000);
+  CHECK(dose.requestLitres==900 && dose.after.debtUl==500*litre);
+}
+
+void forecastDispatch() {
+  Runtime sim;
+  MeterRecord rec;
+  rec.weekly.enabled=1;
+  sim.configureMeters(rec);
+  sim.advance(4200000);
+  clockAt(sim,monday-60);
+  const auto& next=sim.network().forecast;
+  CHECK(next.requestLitres==700);
+  forecastAt(sim,monday,5000,29);
+  sim.advance(10000);
+  CHECK(next.requestLitres==700 && !next.forecastUl);
+  forecastAt(sim,monday,5000,80,300,47); // Final hour absent.
+  sim.advance(10000);
+  CHECK(next.requestLitres==700);
+  forecastAt(sim,monday,5000,80,6*3600+60);
+  sim.advance(10000);
+  CHECK(!next.requestLitres && next.carryUl==700000000);
+  clockAt(sim,monday-59); // Expires mid-minute.
+  CHECK(next.requestLitres==700 && !next.carryUl);
+  forecastAt(sim,monday,2000,30);
+  sim.advance(10000);
+  CHECK(next.requestLitres==420 && next.forecastUl==280000000);
+  CHECK(next.carryUl==280000000 && !next.savedUl && !sim.savedMeters().debtUl);
+  clockAt(sim,monday);
+  CHECK(sim.network().weeklyJob && sim.network().requested==420);
+  CHECK(sim.savedMeters().debtUl==280000000 && !sim.savedMeters().last.deducted);
+  forecastAt(sim,monday,9000);
+  sim.advance(10000);
+  CHECK(sim.network().requested==420 && sim.savedMeters().debtUl==280000000);
+  CHECK(sim.network().post("/api/stop")==202);
+  sim.advance(1300000);
+  CHECK(!sim.network().manualBusy && sim.savedMeters().debtUl==280000000);
+
+  // A wet preview is not a commitment. If the forecast expires before
+  // dispatch, deliver the local dose and do not manufacture weather debt.
+  Runtime stale;
+  stale.configureMeters(rec);
+  stale.advance(4200000);
+  forecastAt(stale,monday,5000,80,6*3600+1);
+  clockAt(stale,monday-60);
+  CHECK(stale.network().forecast.carryUl==700000000);
+  clockAt(stale,monday);
+  CHECK(stale.network().requested==700 && !stale.savedMeters().debtUl);
+
+  pumpomat::Network clock;
+  clock.utc=1743296340; // Stockholm skips 02:30 in March.
+  CHECK(!clock.startUtc(unsigned(clock.utc/day),150));
+  clock.utc=1761438599; // First 02:30 in October.
+  CHECK(clock.startUtc(unsigned(clock.utc/day),150)==1761438600);
+  clock.utc+=3600;
+  CHECK(clock.startUtc(unsigned(clock.utc/day),150)==1761442200);
 }
 
 void arithmetic() {
@@ -445,7 +553,9 @@ void blocked() {
   rec.rain.policy.retentionPermille=1000;
   r.configureMeters(rec,[](const MeterRecord&){return false;});
   r.advance(4200000);
+  forecastAt(r,monday,2000);
   clockAt(r,monday);
+  CHECK(!r.savedMeters().debtUl && !r.savedMeters().last.day);
   CHECK(!r.network().manualBusy && !r.output(Output::Pump) && r.network().rainCreditMl==140000);
   r.configureMeters(rec,[&](const MeterRecord& data){rec=data;return true;});
   r.resetMcu();
@@ -593,6 +703,8 @@ void dst() {
 }
 int main() {
   scheduledDecisions();
+  forecastDecisions();
+  forecastDispatch();
   arithmetic();
   timedSettings();
   timedApproval();

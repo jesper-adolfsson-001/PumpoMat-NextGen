@@ -1,6 +1,6 @@
 #include "WifiPanel.h"
 #include <QCheckBox>
-#include <QComboBox>
+#include "Dropdown.h"
 #include <QDialog>
 #include <QDesktopServices>
 #include <QDialogButtonBox>
@@ -131,10 +131,9 @@ WifiPanel::WifiPanel(const QString& settingsDir)
       status->setText("Could not open mobile setup. Retry or cancel setup.");
   });
   auto search=row();
-  scan=new QComboBox;
+  scan=makeDropdown("scanResults");
   scan->setEditable(true);
   scan->setInsertPolicy(QComboBox::NoInsert);
-  scan->setObjectName("scanResults");
   scan->lineEdit()->setPlaceholderText("Select or type a hidden SSID");
   search->addWidget(scan,1);
   connect(button(search,"Rescan","rescan"),&QPushButton::clicked,this,[this]{refresh(routers->currentRow());});

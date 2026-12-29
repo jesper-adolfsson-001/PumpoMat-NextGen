@@ -31,6 +31,7 @@ struct Network {
   int64_t utc = 0;
   bool stockholm = true;
   int offsetMinutes() const;
+  int64_t startUtc(unsigned localDay,unsigned minute) const;
   int post(const char* path, bool local=false);
   void status(char* buffer, unsigned size) const;
   static const char* page();

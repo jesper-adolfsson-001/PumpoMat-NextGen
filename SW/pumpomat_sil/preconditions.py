@@ -72,6 +72,9 @@ class Settings(TypedDict, total=False):
     rain_memory_days: int
     minimum10: int
     rain_cap10: int
+    forecast_enabled: bool
+    forecast_hours: int
+    forecast_pop: int
     weekly_enabled: bool
     weekly_depth: bool
     weekly_target: int

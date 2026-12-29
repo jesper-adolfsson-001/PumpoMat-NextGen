@@ -1,5 +1,6 @@
 #pragma once
 #include "PumpoMat.h"
+#include "VirtualForecast.h"
 #include "Stats.h"
 #include "Board.h"
 #include "Water.h"
@@ -51,9 +52,11 @@ class Runtime {
   Runtime& operator=(const Runtime&) = delete;
 
   pumpomat::WifiUi wifiUi;
+  VirtualForecast forecast;
   bool failSettingsWrites=false; // SIL fault, independent of chart and alert storage.
   pumpomat::Network& network();
   const pumpomat::Network& network() const;
+  void setRainForecast(const pumpomat::ForecastPolicy&,const pumpomat::RainForecast&);
   // Opt-in controller clock. Headless scenarios can still supply UTC directly.
   void setClock(int64_t utc,bool followSimulation);
   int64_t calendarUs() const;

@@ -30,6 +30,9 @@ int main(int argc,char** argv) {
   Runtime sim;
   MeterRecord record;
   record.rain.policy.minimum10=0;
+  record.weather.enabled=1;
+  record.weather.latitude=record.weather.longitude=0;
+  sim.forecast.useLive(); // Test supplies transport completions explicitly.
   record.weekly.enabled=1;
   record.weekly.depth=0;
   record.weekly.target=30; // Monday, Wednesday and Friday, 10 L each.
@@ -115,6 +118,7 @@ int main(int argc,char** argv) {
     toggle(fault,true);
   }
 
+  CHECK(sim.forecast.requests==0); // Even an online station still needs valid time.
   constexpr qint64 monday=1736136000; // 05:00 Stockholm
   auto query=[&](QUdpSocket& server){
     host.syncTime("127.0.0.1",server.localPort());
@@ -145,9 +149,12 @@ int main(int argc,char** argv) {
   host.updateClock();
   sim.advance(100000);
   CHECK(ui.synced && sim.nextWateringUtc()==monday);
+  const auto lost=sim.forecast.ticket();
+  CHECK(lost && sim.forecast.requests==1);
   toggle("Internet",false);
   sim.advance(2000000);
   CHECK(!ui.internet && net.weeklyJob && net.requested==10 && sim.output(Output::Pump));
+  CHECK(!sim.forecast.ticket() && sim.forecast.failures==1);
   sim.pulse(Meter::Outlet,900);
   sim.advance(10000);
   CHECK(net.delivered==2000);
@@ -178,7 +185,14 @@ int main(int argc,char** argv) {
   CHECK(QTest::qWaitFor([&]{return ui.online();},4000));
   CHECK(!ui.synced && net.utc==monday+2);
   request("/api/status",200);
+  sim.advance(10000);
+  const auto recovered=sim.forecast.ticket();
+  CHECK(recovered && recovered!=lost);
+  sim.forecast.receive(lost,pumpomat::RainForecast{},net.utc,"Late");
+  CHECK(sim.forecast.ticket()==recovered);
+  sim.forecast.receive(recovered,pumpomat::RainForecast{},net.utc,"TLS error");
   sim.advance(16000000);
+  CHECK(sim.forecast.failures==2 && !sim.forecast.busy && sim.forecast.rainUm<0);
   CHECK(!net.manualBusy && sim.nextWateringUtc()==monday+2*86400);
   checkMonday();
   CHECK(sim.savedStats().writes==writes);
