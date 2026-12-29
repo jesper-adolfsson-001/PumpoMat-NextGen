@@ -8,15 +8,16 @@ Open **Stats.** from Home. The right key cycles through the following views. **O
 
 | View | What it measures |
 | --- | --- |
-| Tap fill | Inlet litres, including automatic refills |
-| Rain pump-out | Litres discharged by automatic rain pump-out |
+| Lawn Water | Estimated rain plus pump-out, scheduled and manual irrigation in mm. Weekly bars include the current target, percentage and four-week average. |
 | Estimated rain | Pump-out litres divided by effective collection area in m² |
 | Watering | Scheduled and manual delivery plus the amount saved by rain, in litres or mm |
+| Tap fill | Inlet litres, including automatic refills |
+| Rain pump-out | Litres discharged by automatic rain pump-out |
 | YTD | Totals from 1 January and the fraction of scheduled watering saved |
 
 For example, 280 L saved and 420 L delivered on schedule give **40% saved**. Manual delivery leaves the percentage unchanged. With no savings or scheduled delivery the percentage is unavailable. Deferred water counts as debt until a later decision. A subsequent rain deduction can settle that debt.
 
-Only the natural-rain estimate appears on the rain chart. Credit also includes the depth the pump applied to the lawn. A full tank at startup or mixed inlet water can bias the estimate. Timed measurements are estimates. Changing an area affects subsequent measurements. The chart preserves the depths calculated at the time of the event.
+Only the natural-rain estimate appears on the rain chart. Credit also includes the depth the pump applied to the lawn. A full tank at startup or mixed inlet water can bias the estimate. Timed measurements are estimates. Changing an area affects subsequent measurements. New records preserve event-time depths. [Watering 9](WATERING-PLAN.md#watering-9--lawn-water) estimates older pump-out irrigation from the current lawn area.
 
 ## Calendar and storage
 

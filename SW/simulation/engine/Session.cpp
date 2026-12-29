@@ -142,7 +142,7 @@ QJsonObject Session::dispatch(const QString& cmd,const QJsonObject& args) {
     const auto day=args.contains("day") ? uint32_t(number(args,"day",1,today,true)) : today;
     const auto period=args.value("period").toString();
     auto& storage=r.savedStats();
-    pumpomat::StatsHistory history(storage);
+    pumpomat::StatsHistory history(storage,r.savedMeters().rain.policy.waterArea10);
     pumpomat::StatsTotals t;
     pumpomat::StatsResult result;
     if (!args.contains("period") || period=="day") result=history.period(today,day,pumpomat::StatsPeriod::Day,t);
@@ -158,6 +158,7 @@ QJsonObject Session::dispatch(const QString& cmd,const QJsonObject& args) {
     QJsonObject values{{"active_days",int(t.activeDays)},{"saved_permille",t.savedPermille()},
                        {"writes",qint64(storage.writes)},{"bytes_written",qint64(storage.bytesWritten)},
                        {"slots",int(storage.weeks.size())},{"watered_ml",qint64(t.wateredMl())}};
+    values["lawn_um"]=qint64(t.lawnUm());
     values["partial"]=t.partial;
     values["debt_um"]=qint64(t.debtUm);
     values["debt_changed"]=bool(t.flags&pumpomat::DebtChanged);

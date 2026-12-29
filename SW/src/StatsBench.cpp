@@ -10,7 +10,7 @@ StatsStorage* benchStorage();
 namespace {
 constexpr uint32_t monday=19723;
 
-// Each successful step adds exactly 1 L to all five quantities on one day.
+// Each successful step adds exactly 1 L to all seven quantities on one day.
 // A partial pass across the 54 slots resumes from the first unfinished day.
 bool check(bool write,bool expectFull=false) {
   StatsHistory history(*benchStorage());
@@ -27,7 +27,7 @@ bool check(bool write,bool expectFull=false) {
     for (unsigned k=0;k<statCount;++k) {
       const auto& amount=t[Stat(k)];
       if (amount.ml!=(t.activeDays ? 1000u : 0u) ||
-          amount.um!=(t.activeDays ? (k==unsigned(Stat::TapFill) ? 0u : k==unsigned(Stat::Collected) || k==unsigned(Stat::PumpOut) ? 33u : 7u) : 0u)) {
+          amount.um!=(t.activeDays ? (k==unsigned(Stat::TapFill) ? 0u : k==unsigned(Stat::Collected) ? 33u : 7u) : 0u)) {
         Serial.printf("Invalid totals day %u quantity %u\n",i,k);
         return false;
       }

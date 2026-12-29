@@ -286,11 +286,16 @@ void settingsRows() {
   text.clear();
   f.click(Input::RearmKey);
   CHECK(text.find("AlertsWeekly watering")!=std::string::npos);
-  CHECK(text.find("Clear rain meter0 LCalib. FlowMet./TimingWi-FiTest")!=std::string::npos);
+  CHECK(text.find("Clear rain meter0.0 mmCalib. FlowMet./TimingWi-FiDev.Mode")!=std::string::npos);
   CHECK(text.find("Next watering")!=std::string::npos && text.find("Backlight")==std::string::npos);
   CHECK(text.find("Rain retention")==std::string::npos);
   CHECK(text.find("efficiency")==std::string::npos);
-  for (unsigned i=0;i<SetupRow::Brightness;++i) f.click(Input::RearmKey);
+  for (unsigned i=0;i<SetupRow::ClearRain;++i) f.click(Input::RearmKey);
+  text.clear();
+  f.click(Input::PumpKey);
+  CHECK(text.find("Reset to 0.0 mm?")!=std::string::npos && text.find(" L")==std::string::npos);
+  f.click(Input::ValveKey);
+  for (unsigned i=SetupRow::ClearRain;i<SetupRow::Brightness;++i) f.click(Input::RearmKey);
   text.clear();
   f.click(Input::RearmKey); // Move to Screen timeout, with Rain retention below.
   CHECK(text.find("Clear rain meter")!=std::string::npos && text.find("Weekly watering")==std::string::npos);

@@ -1,6 +1,6 @@
 # Sprinkl watering and statistics plan
 
-**Implementation plan · Watering 1–8 complete in SIL · physical verification pending** · [Phases and SIL tests](#7-implementation-phases-and-sil-tests) · [Acceptance checklist](#8-acceptance-checklist)
+**Implementation plan · Watering 1–9 complete in SIL · physical verification pending** · [Phases and SIL tests](#7-implementation-phases-and-sil-tests) · [Acceptance checklist](#8-acceptance-checklist)
 
 [Software](README.md) · [Existing weekly schedule](FIRMWARE-PLAN.md) · [Current rain credit and pump-out](PHASE-A.md) · [Current statistics](STATS-PLAN.md)
 
@@ -92,7 +92,7 @@ With 12 mm available on Monday morning, no further rain and a 5 mm dose every ot
 
 ## 4. Statistics and charts
 
-The main Stats view offers **Tap fill**, **Rain pump-out** and **Estimated rain**. Each series has its own unit. With the areas in the example above, a 300 L pump-out shows **300 L** under Rain pump-out and **10 mm** under Estimated rain. The additional 2.14 mm affects credit only.
+The main Stats view offers **Tap fill**, **Rain pump-out** and **Estimated rain**. Each series has its own unit. With the areas in the example above, a 300 L pump-out shows **300 L** under Rain pump-out and **10 mm** under Estimated rain. The additional 2.14 mm contributes to credit and appears separately in Lawn Water.
 
 | View | Coverage for all three series |
 | --- | --- |
@@ -256,7 +256,7 @@ The SIL `stats` query exposes `tap_fill_ml`, `pump_out_ml`, `collected_um`, `dem
 - With 14-day memory, verify eight-day-old credit remains usable after its daily bar disappears. With one-day memory, yesterday’s bar remains after its credit expires.
 - Verify 200 L saved and 300 L scheduled delivery show 40% saved even after 100 L of manual watering. Show a dash when the denominator is zero.
 
-**Implemented locally.** [Stats.](PHASE-A.md) opens on daily tap fill at startup. The right key cycles through tap fill, automatic pump-out, estimated rain, watering and YTD. Options selects the period, browsing, latest bar or YTD. The watering chart separates scheduled, manual and saved quantities and offers litres or mm. YTD shows the same three water quantities alongside supply, pump-out and rainfall. Its percentage always uses litres and excludes manual delivery.
+**Implemented locally.** [Stats.](PHASE-A.md) opens on Lawn Water. The right key cycles through estimated rain, watering, tap fill, rain pump-out and YTD. Options selects the period, browsing, latest bar or YTD. The watering chart separates scheduled, manual and saved quantities and offers litres or mm. YTD shows the same three water quantities alongside supply, pump-out and rainfall. Its percentage always uses litres and excludes manual delivery.
 
 **Verified locally.** Both ESP32 configurations compiled and all 24 Release CTest targets passed, including 84 Python scenarios. [Virtual controller](tests/gui_tests.cpp) captured the three periods, YTD, empty screens, unit changes and browsing boundaries. [Statistics storage](tests/stats_tests.cpp) verified independent one-day and 14-day credit memory, seven daily bars and the 40% example with manual watering. Physical ESP32 verification remains pending.
 
@@ -276,6 +276,31 @@ The SIL `stats` query exposes `tap_fill_ml`, `pump_out_ml`, `collected_um`, `dem
 
 **Hardware follow-up.** The controller, network check and Stats flash bench compiled. When hardware is available, verify flow and stopping tolerance on the real installation, inspect the TFT and perform the [isolated flash checks](STATS-PLAN.md#stats-7-verification).
 
+### Watering 9 · Lawn Water
+
+**Goal.** Compare the water reaching the lawn with the weekly plan. This chart is observational. It never changes credit, carried debt, pump commands or the schedule. The estimate assumes uniform application and uses pump-out as a proxy for rainfall. It cannot measure soil moisture or runoff.
+
+Open **Stats.** from Home to go directly to **Lawn Water**. Use **Options → Period** to select daily, weekly or monthly bars. The selected bar shows the following components in mm, regardless of the Watering chart’s units.
+
+| Colour | Label | Example for a 30 m² collector and 100 m² lawn |
+| --- | --- | --- |
+| Blue | Rain | 180 L discharged ÷ 30 m² = 6 mm estimated rainfall |
+| Green | Pump | 180 L discharged ÷ 100 m² = 1.8 mm irrigation |
+| Orange | Auto | 720 L delivered on schedule ÷ 100 m² = 7.2 mm |
+| Purple | Hand | 100 L delivered manually ÷ 100 m² = 1 mm |
+
+**Example result.** The lawn received approximately 16 mm, or 107% of a 15 mm weekly target. Tap fill, saved water, nominal demand and deferred doses add nothing. The same 180 L discharge provides evidence of rainfall and applies collected water once.
+
+**Weekly reference.** The dashed white line and percentage use the current saved weekly target, including when browsing earlier weeks or when scheduling is off. A litre target is converted using the current lawn area. A partial week is compared with the full goal. Known gaps suppress its percentage. Daily and monthly views omit the weekly comparison.
+
+**Four-week average.** Average the four completed Monday–Sunday totals ending with the selected week, or the previous week when viewing this week. Show a dash when any of the four weeks falls outside the 52-week view, has no recorded activity or has known missing coverage. Sparse logs cannot establish that every hour was monitored.
+
+**Storage.** Preserve the pump-out depth over the lawn at the time of each discharge. A spare bit in the stored estimate mask identifies the new depth without additional writes or larger files. Older pages hold only the collector depth for this channel. Reconstruct their lawn application using recorded litres and the current lawn area. An additional discharge on the same date fixes that approximation in the updated record.
+
+**SIL.** [Storage tests](tests/stats_tests.cpp) cover legacy records, changing areas, the 16 mm example, weekly browsing, missing weeks and the average. [Panel tests](tests/gui_tests.cpp) check the four colours, all periods, return from YTD and read-only navigation. [Storm scenarios](tests/python/test_stats.py) check measured discharge with a zero credit cap.
+
+**Verified locally.** All 24 Release CTest targets passed, including 95 Python scenarios. The [weekly litre target test](tests/python/test_watering_season.py) delivered 420 L over 140 m² for five weeks. The panel showed 3 mm, a 1.5 mm target, 200% and a four-week average of 3 mm. Reviewed all three chart periods. The controller, network check and flash bench compiled. Physical verification remains pending.
+
 ## 8. Acceptance checklist
 
 | Scenario | Expected result |
@@ -294,3 +319,4 @@ The SIL `stats` query exposes `tap_fill_ml`, `pump_out_ml`, `collected_um`, `dem
 | 100 L tap refill and 300 L pump-out at Ac = 30 m² | Show 100 L tap fill, 300 L pump-out and 10 mm estimated rain across the applicable periods. |
 | Calendar boundaries | Retain 7 daily, 52 weekly and 12 monthly periods. YTD resets on 1 January. No previous-year comparison. |
 | Fresh start and clearing | Start empty once, preserve the schedule guard and restore new data after reboot. Clearing charts cannot alter the next dose. |
+| Lawn Water | Four sources total 16 mm and 107% of 15 mm. Ignore saved water and omit the average across gaps. |

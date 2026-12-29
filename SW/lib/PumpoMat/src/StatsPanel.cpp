@@ -21,7 +21,8 @@ void quantity(char* value,size_t size,uint64_t amount,bool estimated,bool depth)
 
 void Dashboard::statsPanel(const StatsView& view,unsigned pressed,bool clockValid) {
   using V=StatsView;
-  const bool year=view.screen==V::Year,water=view.screen==V::Water;
+  const bool year=view.screen==V::Year,water=view.screen==V::Water,lawn=view.screen==V::Lawn;
+  const bool weekly=lawn && view.period==StatsPeriod::Week;
   const bool daily=view.period==StatsPeriod::Day,monthly=view.period==StatsPeriod::Month;
   const char* period=daily ? "Daily" : monthly ? "Monthly" : "Weekly";
   if (view.mode==V::Options) {
@@ -42,7 +43,7 @@ void Dashboard::statsPanel(const StatsView& view,unsigned pressed,bool clockVali
   if (view.mode==V::Browse)
     keys(view.canMove(true) ? "Older" : "","Done",view.canMove(false) ? "Newer" : "",pressed);
   else {
-    const char* next[]={"Pump-out","Rain","Water","YTD","Tap fill"};
+    const char* next[]={"Rain","Water","Tap fill","Pump-out","YTD","Lawn"};
     keys("Home",year ? "Chart" : "Options",next[view.screen],pressed);
   }
   if (!clockValid || view.result!=StatsResult::Ok) {
@@ -91,16 +92,52 @@ void Dashboard::statsPanel(const StatsView& view,unsigned pressed,bool clockVali
   else snprintf(line,sizeof(line),"Week %02u  %u",unsigned(chosen.week),unsigned(chosen.year));
   text(5,21,chosen.outside ? "Outside history" : line,white);
   const auto& t=chosen.totals;
-  const char* badge=(t.flags&MissingCoverage) ? "Gaps" : chosen.partial ? "Partial" : water ? period : "";
+  const char* badge=(t.flags&MissingCoverage) ? "Gaps" : chosen.partial ? "Partial" : (water || lawn) ? period : "";
   text(155-6*int(strlen(badge)),21,badge,chosen.partial ? amber : muted);
-  uint64_t peak=0;
+  uint64_t peak=weekly ? view.targetUm : 0;
   for (unsigned i=0;i<view.columns();++i) {
     const auto value=view.bars[i].value(view.screen,view.depth);
     if (value>peak) peak=value;
   }
   const bool rain=view.screen==V::Rain,pump=view.screen==V::PumpOut;
   const uint16_t color=rain ? cyan : pump ? amber : blue;
-  if (!chosen.available()) {
+  if (lawn) {
+    // Fixed columns keep each source aligned with its swatch on the 160 px TFT.
+    auto source=[&](int x,int y,const char* name,Stat kind,uint16_t ink) {
+      const auto value=t[kind].um;
+      d.fillRect(x,y+1,5,6,ink);
+      text(x+8,y,name,white);
+      if (value && value<5) strcpy(line,"<0.01");
+      else if (value<999995) snprintf(line,sizeof(line),"%u.%02u",unsigned((value+5)/1000),unsigned((value+5)/10%100));
+      else snprintf(line,sizeof(line),"%llu",(unsigned long long)((value+500)/1000));
+      text(x+72-6*int(strlen(line)),y,line,ink);
+    };
+    if (chosen.available()) {
+      source(5,32,"Rain",Stat::Collected,blue);
+      source(82,32,"Pump",Stat::PumpOut,green);
+      source(5,42,"Auto",Stat::Scheduled,amber);
+      source(82,42,"Hand",Stat::Manual,violet);
+      const auto total=t.lawnUm();
+      if (total<1000000) quantity(line,sizeof(line),total,true,true);
+      else snprintf(line,sizeof(line),"~%llu mm",(unsigned long long)((total+500)/1000));
+      text(5,53,line,cyan);
+      if (weekly && view.targetUm && !(t.flags&MissingCoverage)) {
+        const auto goal=view.targetUm;
+        char value[32];
+        quantity(value,sizeof(value),goal,false,true);
+        *strchr(value,' ')=0;
+        snprintf(line,sizeof(line),"/ %s  %u%%",value,view.targetPercent());
+        if (strlen(line)>13) snprintf(line,sizeof(line),"%u%%",view.targetPercent());
+        text(155-6*int(strlen(line)),53,line,white);
+      }
+    } else text(5,38,(t.flags&MissingCoverage) ? "Incomplete coverage" : "No recorded activity",muted);
+    if (weekly) {
+      text(5,63,"4w avg",muted);
+      if (view.averageAvailable) quantity(line,sizeof(line),view.averageUm,true,true);
+      else strcpy(line,"--");
+      text(155-6*int(strlen(line)),63,line,muted);
+    }
+  } else if (!chosen.available()) {
     text(5,38,(t.flags&MissingCoverage) ? "Incomplete coverage" : "No recorded activity",muted);
   } else if (water) {
     row(32,"Scheduled",t[Stat::Scheduled],blue,view.depth);
@@ -110,7 +147,7 @@ void Dashboard::statsPanel(const StatsView& view,unsigned pressed,bool clockVali
     const auto& amount=t[rain ? Stat::Collected : pump ? Stat::PumpOut : Stat::TapFill];
     row(34,amount.estimated ? "Estimated" : rain ? "Rain" : "Volume",amount,color,rain);
   }
-  if (!water) {
+  if (!water && !lawn) {
     text(5,47,period,muted);
     if (peak) {
       char value[24];
@@ -119,7 +156,7 @@ void Dashboard::statsPanel(const StatsView& view,unsigned pressed,bool clockVali
       text(155-6*int(strlen(line)),47,line,muted);
     }
   }
-  const int base=97,height=water ? 32 : 39;
+  const int base=97,height=weekly ? 23 : (water || lawn) ? 32 : 39;
   const int pitch=daily ? 22 : monthly ? 25 : 19,width=pitch-7;
   const int start=(160-pitch*int(view.columns()))/2;
   d.fillRoundRect(start+pitch*view.selected,base-height-2,pitch-1,height+17,3,highlight);
@@ -132,20 +169,27 @@ void Dashboard::statsPanel(const StatsView& view,unsigned pressed,bool clockVali
     if (!bar.available()) d.drawFastHLine(x+width/2-2,base-3,4,muted);
     else if (total) {
       int h=int((total*height+peak/2)/peak);
-      if (!water) d.fillRect(x,base-(h ? h : 1),width,h ? h : 1,color);
+      if (!water && !lawn) d.fillRect(x,base-(h ? h : 1),width,h ? h : 1,color);
       else {
         // Keep every nonzero component visible even when a much larger
         // week sets the scale. Round against the remaining pixel budget.
-        const Stat kinds[]={Stat::Scheduled,Stat::Manual,Stat::Saved};
-        const uint16_t colors[]={blue,violet,green};
+        const Stat waterKinds[]={Stat::Scheduled,Stat::Manual,Stat::Saved};
+        const Stat lawnKinds[]={Stat::Collected,Stat::PumpOut,Stat::Scheduled,Stat::Manual};
+        const uint16_t waterColors[]={blue,violet,green},lawnColors[]={blue,green,amber,violet};
+        const auto kinds=lawn ? lawnKinds : waterKinds;
+        const auto colors=lawn ? lawnColors : waterColors;
+        const unsigned count=lawn ? 4 : 3;
+        auto component=[&](unsigned k) {
+          const auto& a=bar.totals[kinds[k]];
+          return lawn || view.depth ? a.um : a.ml;
+        };
         int remaining=0;
-        for (auto k:kinds) if (view.depth ? bar.totals[k].um : bar.totals[k].ml) ++remaining;
+        for (unsigned k=0;k<count;++k) if (component(k)) ++remaining;
         if (h<remaining) h=remaining;
         auto rest=total;
         int y=base;
-        for (unsigned k=0;k<3;++k) {
-          const auto& a=bar.totals[kinds[k]];
-          const auto value=view.depth ? a.um : a.ml;
+        for (unsigned k=0;k<count;++k) {
+          const auto value=component(k);
           if (!value) continue;
           --remaining;
           int part=int((value*h+rest/2)/rest);
@@ -165,6 +209,10 @@ void Dashboard::statsPanel(const StatsView& view,unsigned pressed,bool clockVali
     const bool selected=i==view.selected;
     text(x+(width-int(strlen(line))*6)/2,101,line,selected ? white : muted,selected ? highlight : 0);
     if (selected) d.drawFastHLine(x,110,width,white);
+  }
+  if (weekly && view.targetUm) {
+    const int level=int((view.targetUm*height+peak/2)/peak);
+    for (int x=start;x<157-start;x+=6) d.drawFastHLine(x,base-(level ? level : 1),3,white);
   }
 }
 }

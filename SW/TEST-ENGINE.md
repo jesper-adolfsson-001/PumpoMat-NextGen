@@ -148,6 +148,7 @@ Use `sil.stats("week", saved_ml=7000, writes=2)` to read committed history and a
 | Fields | Meaning |
 | --- | --- |
 | `manual`, `scheduled`, `saved`, `collected`, `pump_out`, `demand`, `tap_fill` | Append `_ml`, `_um` or `_estimated` for millilitres, micrometres or the estimate flag for each series. |
+| `lawn_um` | Estimated rainfall plus applied pump-out, manual and scheduled depths. `pump_out_um` uses the lawn area and `collected_um` uses the collection area. |
 | `watered_ml`, `active_days`, `saved_permille` | Total delivery, days with recorded events, and tenths of a percent saved. Savings use saved divided by saved plus scheduled delivery. A value of −1 means the denominator is zero. |
 | `writes`, `bytes_written`, `slots` | Successful logical file replacements, cumulative encoded bytes written and occupied week slots for the entire virtual NVM image. Counters survive power cycles and follow named images. They do not measure physical flash wear. |
 

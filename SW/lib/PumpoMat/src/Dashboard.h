@@ -59,6 +59,8 @@ class Dashboard {
   bool initialized=false;
   uint64_t in=0,out=0, inMl=0,outMl=0;
   bool lit=false;
+  static unsigned rainTenths(const Controls&);
+  static void formatRain(char* line,unsigned size,const Controls&);
   void statusLamp(Severity severity,bool led,bool full);
   void scheduleLine(char* line,int y,uint16_t color);
   void home(const Controls&,const Watering&,bool testing,unsigned pressed,const Schedule&,uint32_t now,bool full);

@@ -69,7 +69,13 @@ static void rainEditorPersistence() {
     r.setInput(key,true); r.advance(25000);
   };
   auto scroll=[&](unsigned n){ while (n--) tap(next); };
-  scroll(1+SetupRow::Memory);
+  scroll(1+SetupRow::ClearRain);
+  CHECK(lcd.pixels.save("setup-rain-credit.png"));
+  tap(edit);
+  CHECK(lcd.labels[1]=="Clear" && lcd.pixels.save("clear-rain-credit.png"));
+  tap(Input::ValveKey);
+  CHECK(r.network().rainCreditMl==280000);
+  scroll(SetupRow::Memory-SetupRow::ClearRain);
   tap(edit);
   for (int i=0;i<8;++i) tap(edit);
   tap(next);
@@ -177,8 +183,8 @@ int main(int argc, char** argv) {
       r.setInput(key,true); r.advance(25000);
     };
     tap(right);
-    CHECK(lcd.labels[2]=="Pump-out" && lcd.pixels.save("stats-empty.png"));
-    for (int i=0;i<4;++i) tap(right);
+    CHECK(lcd.labels[2]=="Rain" && lcd.pixels.save("stats-empty.png"));
+    for (int i=0;i<5;++i) tap(right);
     CHECK(lcd.labels[1]=="Chart" && lcd.pixels.save("stats-empty-ytd.png"));
     tap(left);
     // Only today's record has scheduled demand this year. Manual delivery
@@ -203,7 +209,17 @@ int main(int argc, char** argv) {
       const QString prefix=QString("stats-")+period+"-";
       const int pitch=QString(period)=="daily" ? 22 : QString(period)=="weekly" ? 19 : 25;
       const int last=pitch==22 ? 138 : pitch==19 ? 140 : 133;
-      for (auto series:{"tap","pump","rain","water"}) {
+      CHECK(lcd.labels[1]=="Options" && lcd.labels[2]=="Rain");
+      CHECK(lcd.pixels.save(prefix+"lawn.png"));
+      for (int y:{33,43}) for (int x:{6,83}) {
+        bool found=false;
+        // The dashed goal can cross a one-pixel segment.
+        for (int j=65;j<97;++j) for (int dx=1;dx<=6;++dx)
+          if (lcd.pixels.pixelColor(last+dx,j)==lcd.pixels.pixelColor(x,y)) found=true;
+        CHECK(found);
+      }
+      tap(right);
+      for (auto series:{"rain","water","tap","pump"}) {
         CHECK(lcd.labels[0]=="Home" && lcd.labels[1]=="Options");
         CHECK(lcd.pixels.save(prefix+series+".png"));
         CHECK(lcd.pixels.pixelColor(last,110)==QColor(Qt::white));
@@ -211,7 +227,7 @@ int main(int argc, char** argv) {
           CHECK(lcd.pixels.pixelColor(last+3,96)==lcd.pixels.pixelColor(6,35));
         tap(right);
       }
-      CHECK(lcd.labels[1]=="Chart" && lcd.labels[2]=="Tap fill");
+      CHECK(lcd.labels[1]=="Chart" && lcd.labels[2]=="Lawn");
       CHECK(lcd.pixels.save(prefix+"ytd.png"));
       CHECK(lcd.pixels.pixelColor(94,92)==lcd.pixels.pixelColor(6,57));
       CHECK(lcd.pixels.pixelColor(95,92)==lcd.pixels.pixelColor(6,79));
@@ -238,12 +254,12 @@ int main(int argc, char** argv) {
       tap(left);
     }
     CHECK(r.savedStats().writes==writes);
-    tap(right); tap(right); tap(right); // Watering
+    tap(right); tap(right); // Watering
     tap(mid);
     for (int i=0;i<4;++i) tap(mid);
     tap(right); tap(left);
     CHECK(lcd.pixels.save("stats-watering-mm.png"));
-    tap(right);
+    tap(right); tap(right); tap(right);
     CHECK(lcd.pixels.save("stats-ytd-mm.png"));
     tap(mid);
     CHECK(lcd.labels[2]=="YTD");
@@ -286,12 +302,12 @@ int main(int argc, char** argv) {
       r.setInput(Input::PumpKey,false); r.advance(25000);
       r.setInput(Input::PumpKey,true); r.advance(25000);
     };
-    for (int i=0;i<4;++i) statsKey();
-    CHECK(lcd.labels[2]=="YTD" && lcd.pixels.save("stats-recovery.png"));
+    for (int i=0;i<3;++i) statsKey();
+    CHECK(lcd.labels[2]=="Tap fill" && lcd.pixels.save("stats-recovery.png"));
     CHECK(lcd.pixels.pixelColor(144,96)==lcd.pixels.pixelColor(6,43));
     CHECK(lcd.pixels.pixelColor(144,66)==lcd.pixels.pixelColor(6,53));
-    statsKey();
-    CHECK(lcd.labels[2]=="Tap fill" && lcd.pixels.save("stats-recovery-ytd.png"));
+    statsKey(); statsKey(); statsKey();
+    CHECK(lcd.labels[2]=="Lawn" && lcd.pixels.save("stats-recovery-ytd.png"));
     pumpomat::StatsTotals totals;
     StatsFiles reopened(dir.path());
     CHECK(pumpomat::StatsHistory(reopened).period(due/86400,due/86400,
@@ -1015,7 +1031,7 @@ int main(int argc, char** argv) {
   loops(21);
   CHECK(get("key1")->text().startsWith("Home"));
   pressKey("key1");
-  CHECK(get("key2")->text().startsWith("Test") && sim.output(Output::Pump));
+  CHECK(get("key2")->text().startsWith("Dev.Mode") && sim.output(Output::Pump));
   CHECK(w.frame().save("test-home.png"));
   pressKey("key2");
   CHECK(get("key2")->text().startsWith("Pump") && sim.output(Output::Pump));

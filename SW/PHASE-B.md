@@ -1,6 +1,6 @@
 # Metered and timed manual watering
 
-Use **Water** for a single supervised dose. **Test** remains the separate hardware test. The controller uses tank water first and automatically opens the inlet valve if the low float interrupts the dose or the tank starts low. The dose ignores rain credit and makes no schedule changes.
+Use **Water** for a single supervised dose. **Dev.Mode** remains the separate hardware test. The controller uses tank water first and automatically opens the inlet valve if the low float interrupts the dose or the tank starts low. The dose ignores rain credit and makes no schedule changes.
 
 ## Run a job
 

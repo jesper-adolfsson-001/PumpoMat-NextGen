@@ -34,7 +34,7 @@ void quantities() {
   CHECK(history.totals(monday,monday,monday,t)==ok);
   CHECK(t.wateredMl()==840000 && t.savedPermille()==400);
   CHECK(t[Stat::Scheduled].um==6000 && t[Stat::Saved].um==4000);
-  CHECK(t[Stat::PumpOut].um==2000 && t[Stat::PumpOut].estimated);
+  CHECK(t[Stat::PumpOut].um==429 && t[Stat::PumpOut].estimated);
   CHECK(t[Stat::Collected].um==3000 && t[Stat::Collected].estimated);
   area.waterArea10=800;
   area.collectArea10=600;
@@ -94,6 +94,10 @@ void wateringChart() {
   CHECK(view.result==ok && !view.bars[7].available());
   CHECK(view.bars[7].week==53 && view.bars[7].year==2020);
   view.input(false,false,true);
+  CHECK(view.screen==StatsView::Tap);
+  view.input(false,false,true);
+  CHECK(view.screen==StatsView::PumpOut);
+  view.input(false,false,true);
   view.refresh(jan1,&store);
   CHECK(view.screen==StatsView::Year && view.detail.savedPermille()==-1);
   CHECK(history.record(jan1-1,manual(40000),{})==ok);
@@ -109,7 +113,7 @@ void wateringChart() {
   CHECK(view.detail.savedPermille()==400 && view.detail.wateredMl()==1000000);
   view.input(false,true,false);
   view.refresh(jan1+3,&store);
-  CHECK(view.screen==StatsView::Water && view.selected==7);
+  CHECK(view.screen==StatsView::PumpOut && view.selected==7);
   CHECK(view.bars[7].week==1 && view.bars[7].year==2021);
   CHECK(view.bars[7].totals[Stat::Scheduled].estimated && view.bars[7].totals.wateredMl()==1000000 && !view.bars[7].totals[Stat::Saved].ml);
   view.move(true);
@@ -139,6 +143,7 @@ void rainChart() {
   StatsView v;
   v.period=StatsPeriod::Week;
   v.latest();
+  v.screen=StatsView::Tap;
   v.refresh(monday+14,&store);
   v.input(false,false,true);
   CHECK(v.screen==StatsView::PumpOut && v.bars[7].value(v.screen,false)==45000);
@@ -149,10 +154,77 @@ void rainChart() {
   CHECK(v.selected==5 && !v.dirty);
   CHECK(v.bars[5].value(v.screen,false)==60000 && v.bars[5].totals[Stat::PumpOut].estimated);
   v.input(false,false,true);
+  CHECK(v.screen==StatsView::Year);
+  v.input(false,false,true);
+  CHECK(v.screen==StatsView::Lawn);
+  v.refresh(monday+14,&store);
+  v.input(false,false,true);
   CHECK(v.screen==StatsView::Rain && v.selected==5 && !v.dirty);
   CHECK(v.bars[5].value(v.screen,false)==3000 && v.bars[5].totals[Stat::Collected].ml==75000);
   v.input(false,false,true);
   CHECK(v.screen==StatsView::Water && v.selected==5 && !v.bars[5].value(v.screen,false));
+}
+
+void oldDischarge() {
+  // Watering 8 page for 2024-01-01: 300 L, 10 mm over the collector.
+  sil::StatsMemory store;
+  store.weeks[9]={80,77,83,1,1,11,0,0,1,8,0,224,147,4,0,16,39,0,0,71,228,97,245};
+  StatsHistory h(store,1000);
+  StatsTotals t;
+  CHECK(h.totals(monday,monday,monday,t)==ok && t.lawnUm()==3000 && !store.writes);
+  RainPolicy area;
+  area.waterArea10=1000;
+  StatsDelta d;
+  d.set(Stat::PumpOut,100000);
+  CHECK(h.record(monday,d,area)==ok);
+  StatsHistory afterEdit(store,500);
+  CHECK(afterEdit.totals(monday,monday,monday,t)==ok && t.lawnUm()==4000);
+}
+
+void lawnChart() {
+  sil::StatsMemory store;
+  StatsHistory history(store);
+  RainPolicy area;
+  area.waterArea10=1000;
+  area.collectArea10=300;
+  StatsDelta d=manual(100000);
+  d.set(Stat::Collected,180000); // 6 mm
+  d.set(Stat::PumpOut,180000);   // 1.8 mm
+  d.set(Stat::Scheduled,720000); // 7.2 mm
+  d.set(Stat::TapFill,900000);
+  d.set(Stat::Saved,500000);
+  d.set(Stat::Demand,1220000);
+  const auto today=monday+70;
+  CHECK(history.record(today,d,area)==ok);
+  for (unsigned i=1;i<=10;++i) CHECK(history.record(today-7*i,manual(100000*i),area)==ok);
+  StatsView v;
+  v.screen=StatsView::Lawn;
+  v.targetUm=15000;
+  for (auto period:{StatsPeriod::Day,StatsPeriod::Month,StatsPeriod::Week}) {
+    v.period=period;
+    v.latest();
+    v.refresh(today,&store,500); // Area edits must not rescale past discharge.
+    auto& bar=v.bars[v.selected];
+    CHECK(v.result==ok && bar.totals[Stat::PumpOut].um==1800);
+    CHECK(bar.value(v.screen,false)==(period==StatsPeriod::Month ? 17000 : 16000));
+    CHECK(bar.value(v.screen,true)==bar.value(v.screen,false));
+  }
+  CHECK(v.targetPercent()==107 && v.averageAvailable && v.averageUm==2500);
+  for (unsigned i=1;i<=7;++i) {
+    v.move(true);
+    CHECK(v.dirty);
+    v.refresh(today,&store);
+    CHECK(v.averageAvailable && v.averageUm==1000*i+1500);
+  }
+  v.move(true);
+  v.refresh(today,&store);
+  CHECK(!v.averageAvailable); // No event eleven weeks ago.
+  d={};
+  d.flags=MissingCoverage;
+  CHECK(history.record(today-14,d,area)==ok);
+  v.latest();
+  v.refresh(today,&store);
+  CHECK(!v.averageAvailable);
 }
 
 void dailyAndYear() {
@@ -160,7 +232,7 @@ void dailyAndYear() {
   StatsHistory history(store);
   StatsView v;
   v.refresh(monday,&store);
-  CHECK(v.screen==StatsView::Tap && v.columns()==7 && v.selected==6);
+  CHECK(v.screen==StatsView::Lawn && v.columns()==7 && v.selected==6);
   CHECK(v.bars[6].year==2024 && v.bars[6].day==1 && v.bars[6].partial);
   CHECK(v.bars[5].year==2023 && v.bars[5].day==31 && !v.bars[5].partial);
   StatsDelta d=manual(100000);
@@ -530,6 +602,8 @@ int main() {
   wateringChart();
   rainChart();
   dailyAndYear();
+  oldDischarge();
+  lawnChart();
   memoryIndependence();
   historyNavigation();
   fullRing();

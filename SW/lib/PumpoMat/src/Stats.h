@@ -33,6 +33,10 @@ struct StatsTotals {
   uint8_t flags=0;
   bool partial=false;
   uint64_t wateredMl() const { return (*this)[Stat::Manual].ml+(*this)[Stat::Scheduled].ml; }
+  uint64_t lawnUm() const {
+    return (*this)[Stat::Collected].um+(*this)[Stat::PumpOut].um+
+           (*this)[Stat::Scheduled].um+(*this)[Stat::Manual].um;
+  }
   // Rounded tenths of a percent. -1 means no irrigation demand.
   int savedPermille() const;
 };
@@ -56,7 +60,8 @@ struct StatsStorage {
 
 class StatsHistory {
  public:
-  explicit StatsHistory(StatsStorage& backend) : storage(backend) {}
+  explicit StatsHistory(StatsStorage& backend,unsigned area10=1400)
+      : storage(backend),legacyArea10(area10) {}
   // Local calendar days since 1970-01-01. Zero is the unknown-clock sentinel.
   StatsResult record(uint32_t day,const StatsDelta&,const RainPolicy&,uint32_t receipt=0);
   // Inclusive. Reject dates outside the retained range instead of reporting false zeroes.
@@ -66,10 +71,11 @@ class StatsHistory {
   static uint32_t oldest(uint32_t today);
  private:
   StatsStorage& storage;
+  unsigned legacyArea10;
 };
 // A compact snapshot keeps file reads out of the display refresh path.
 struct StatsView {
-  enum Screen { Tap, PumpOut, Rain, Water, Year };
+  enum Screen { Lawn, Rain, Water, Tap, PumpOut, Year };
   enum Mode { Chart, Options, Browse };
   enum Option { Scroll, Period, Latest, Summary, Units, OptionCount };
   struct Bar {
@@ -93,11 +99,14 @@ struct StatsView {
   void move(bool older);
   void latest();
   bool input(bool left,bool middle,bool right); // true returns Home
+  uint64_t targetUm=0,averageUm=0;
+  bool averageAvailable=false;
+  unsigned targetPercent() const;
   StatsTotals detail;
   StatsResult result=StatsResult::Invalid;
-  Screen screen=Tap,returnScreen=Tap;
+  Screen screen=Lawn,returnScreen=Lawn;
   unsigned selected=6;
   bool dirty=true;
-  void refresh(uint32_t today,StatsStorage* store);
+  void refresh(uint32_t today,StatsStorage* store,unsigned area10=1400);
 };
 }  // namespace pumpomat

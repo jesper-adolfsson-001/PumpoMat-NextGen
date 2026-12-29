@@ -34,7 +34,7 @@ Next: --
 ```
 
 - **Home** and the menus share a round status light that follows the physical LED with one green, two yellow or three red flashes per cycle. A future rain-aware timer event may show **Next: Wed 18:00 30 (-8) L**. During rain pump-out show progress and a dedicated Stop key.
-- **Setup** starts with **Alerts** and **Weekly watering**. Use **Setup → Test** to check field supply, tank state, pump and valve commands and meter pulses. The board has no relay feedback. Distinguish command from flow confirmation. Never show SIL-only sensor truth on the TFT or cloud.
+- **Setup** starts with **Alerts** and **Weekly watering**. Use **Setup → Dev.Mode** to check field supply, tank state, pump and valve commands and meter pulses. The board has no relay feedback. Distinguish command from flow confirmation. Never show SIL-only sensor truth on the TFT or cloud.
 - **Manual** edits litres with coarse and fine steps. Preview expected refill behaviour and require Start. Show delivered and remaining litres and an explicit reason for any short delivery.
 - **Hardware test** shows raw inputs, meter counts, outputs and interlock status. Keep protection limits active. Make the overridden schedule obvious.
 - **Weekly watering** shows the target, equivalent volume, days, time, rain setting and maximum per run. Home shows the last outcome and next adjusted dose.

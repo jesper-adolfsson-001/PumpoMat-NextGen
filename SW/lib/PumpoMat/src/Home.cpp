@@ -154,7 +154,7 @@ void Dashboard::home(const Controls& c,const Watering& job,bool testing,unsigned
     else snprintf(line,sizeof(line),"--- --:--");
     text(81,6,line,white,navy);
     if (c.draining()) keys("","STOP","",pressed);
-    else if (testing) keys("","STOP","Test",pressed);
+    else if (testing) keys("","STOP","Dev.Mode",pressed);
     else if (job.active()) keys("Water","STOP","",pressed);
     else keys("Water","Setup","Stats.",pressed);
   }
@@ -229,8 +229,7 @@ void Dashboard::home(const Controls& c,const Watering& job,bool testing,unsigned
   d.fillRect(73,65,9,4,white);
   for (int drop=73;drop<=81;drop+=4) d.drawLine(drop,70,drop-1,72,aqua);
 
-  const unsigned depth10=unsigned((c.balance.credit.depthNm()+50000)/100000);
-  snprintf(line,sizeof(line),"%u.%u mm",depth10/10,depth10%10);
+  formatRain(line,sizeof(line),c);
   text(94,64,line,lime);
   const bool rows=full || c.draining() || job.active() || c.flow.settings.weekly.enabled;
   if (rows) {
@@ -243,7 +242,7 @@ void Dashboard::home(const Controls& c,const Watering& job,bool testing,unsigned
       else snprintf(line,sizeof(line),"Pump-out  %u s left",c.remaining(now));
       text(5,83,line,aqua);
     } else if (testing) {
-      snprintf(line,sizeof(line),"Test: Valve %s  Pump %s",c.valve.command ? "ON" : "off",
+      snprintf(line,sizeof(line),"Dev.Mode V:%s P:%s",c.valve.command ? "ON" : "off",
                c.pump.command ? "ON" : "off");
       text(5,83,line,amber);
     } else if (job.active()) {

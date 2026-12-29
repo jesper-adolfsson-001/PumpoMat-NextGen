@@ -47,6 +47,7 @@ class Application {
   struct Event {
     uint32_t day,area10,receipt;
     StatsDelta delta;
+    uint32_t collectArea10; // Snapshot both areas for queued rain discharges.
   };
   Event pending[8];
   unsigned pendingCount=0;

@@ -155,7 +155,7 @@ bool Application::persist(const MeterSettings& settings,const CalibrationResult&
     if (reset!=Reset::Factory && control.balance.debtUl && !next.debtUl) {
       StatsDelta closing;
       closing.flags=DebtChanged;
-      queueEvent({eventDay(),settings.rain.waterArea10,0,closing});
+      queueEvent({eventDay(),settings.rain.waterArea10,0,closing,0});
     }
     control.balance=next;
     forecastDirty=true;
@@ -532,7 +532,7 @@ void Application::navigate(unsigned edges,unsigned step) {
     nav.draft=control.flow.settings;
   } else if (right) {
     nav.page=Page::Stats;
-    dashboard.stats.screen=StatsView::Tap;
+    dashboard.stats.screen=StatsView::Lawn;
     dashboard.stats.mode=StatsView::Chart;
     dashboard.stats.latest();
   }
@@ -550,7 +550,7 @@ void Application::accountDrain(uint32_t day) {
   const auto ml=uint32_t((ul+500)/1000);
   delta.set(Stat::Collected,ml,true);
   delta.set(Stat::PumpOut,ml,rain.timed);
-  queueEvent({day,cfg.rain.collectArea10,0,delta});
+  queueEvent({day,cfg.rain.waterArea10,0,delta,cfg.rain.collectArea10});
 }
 
 void Application::accountDelivery(uint32_t day,uint32_t area10,uint32_t receipt,uint32_t ml,
@@ -559,7 +559,7 @@ void Application::accountDelivery(uint32_t day,uint32_t area10,uint32_t receipt,
   delta.set(scheduled ? Stat::Scheduled : Stat::Manual,ml,timed);
   delta.set(Stat::TapFill,tapMl,tapTimed);
   delta.flags=flags;
-  if (ml || tapMl || flags) queueEvent({day,area10,receipt,delta});
+  if (ml || tapMl || flags) queueEvent({day,area10,receipt,delta,0});
 }
 
 void Application::queueEvent(Event event) {
@@ -591,7 +591,7 @@ void Application::accountSchedule() {
   if (last.outcome==Occurrence::Rain) decision.flags|=Covered;
   if (last.outcome==Occurrence::Deferred) decision.flags|=Deferred;
   if (last.outcome==Occurrence::Claimed) decision.flags|=Interrupted|MissingCoverage;
-  queueEvent({last.day,last.area10,claim.sequence,decision});
+  queueEvent({last.day,last.area10,claim.sequence,decision,0});
   if (last.outcome==Occurrence::Claimed || last.outcome==Occurrence::Rain || last.outcome==Occurrence::Deferred) return;
   const auto first=delivery.firstMl<=last.deliveredMl ? delivery.firstMl : 0;
   if (delivery.firstDay || first || delivery.firstTapMl)
@@ -608,7 +608,8 @@ void Application::flushStats(uint32_t now) {
   while (pendingCount) {
     const auto& e=pending[0];
     RainPolicy policy;
-    policy.waterArea10=policy.collectArea10=e.area10;
+    policy.waterArea10=e.area10;
+    if (e.collectArea10) policy.collectArea10=e.collectArea10;
     const auto result=history.record(e.day,e.delta,policy,e.receipt);
     if (result==StatsResult::StorageError) {
       failedAt=now;
@@ -881,7 +882,7 @@ void Application::loop() {
     StatsDelta gap;
     gap.flags=MissingCoverage;
     undated=false;
-    queueEvent({eventDay(),cfg.rain.waterArea10,0,gap});
+    queueEvent({eventDay(),cfg.rain.waterArea10,0,gap,0});
   }
   auto& credit=control.balance.credit;
   if (eventDay()>credit.date()) {
@@ -995,7 +996,10 @@ void Application::loop() {
       auto& stats=dashboard.stats;
       if (!viewingStats || previousDay!=eventDay() || queued!=pendingCount) stats.dirty=true;
       if (stats.dirty && stats.mode!=StatsView::Options) {
-        stats.refresh(eventDay(),hal.statsStorage());
+        const auto& settings=control.flow.settings;
+        const auto area=settings.rain.waterArea10;
+        stats.targetUm=(uint64_t(settings.weekly.hundredths(area))*100+area/2)/area;
+        stats.refresh(eventDay(),hal.statsStorage(),area);
         dashboard.invalidate();
       }
     }

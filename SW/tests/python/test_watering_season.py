@@ -76,10 +76,10 @@ def test_a_does_not_offset_itself(sil: Session):
     manual = sil.advance(25).firmware.deliveredMl
     assert 10000 <= manual < 10060
     sil.stats("year", manual_ml=manual, scheduled_ml=delivered, saved_permille=400)
-    for _ in range(5):
+    for _ in range(6):
         sil.press("right")
     shot = sil.screenshot()
-    assert shot.labels == ("Home", "Chart", "Tap fill")
+    assert shot.labels == ("Home", "Chart", "Lawn")
     # Rightmost 60 of 150 pixels represent 40% saved.
     assert shot.pixel(94, 92) != shot.pixel(95, 92) == shot.pixel(154, 92)
     sil.press("left")
@@ -188,3 +188,29 @@ def test_interrupted_claim(sil: Session, failure):
     sil.advance(65)
     sil.check("water.pumpedL", before)
     sil.stats("week", saved_ml=0, scheduled_ml=0)
+
+
+# Precondition
+#   A 210 L weekly target over 140 square metres is 1.5 mm.
+# Execution
+#   Deliver 420 L manually each Tuesday. Select Lawn Water and change to Weekly.
+# Expected result
+#   Each week has 3 mm. The dashed goal crosses the stack at half height.
+def test_lawn_weekly_litre_target(sil: Session):
+    start(sil, target={"litres": 210})
+    for week in range(5):
+        jump(sil, MON + timedelta(days=1 + week * 7))
+        assert sil.water(420).firmware.manualBusy
+        sil.advance(70)
+        sil.stats("week", lawn_um=3000, manual_um=3000, scheduled_ml=0)
+    writes = sil.stats()["writes"]
+    sil.press("right")  # Wake the display after 350 seconds of simulated time.
+    assert sil.screenshot().labels[2] == "Stats."
+    for key in ["right", "middle", "middle", "right", "left"]:
+        sil.press(key)
+    shot = sil.screenshot()
+    assert shot.labels == ("Home", "Options", "Rain")
+    assert shot.pixel(4, 85) == (255, 255, 255)
+    assert shot.pixel(7, 85) != (255, 255, 255)
+    assert shot.pixel(144, 96) == shot.pixel(83, 43)
+    sil.stats(writes=writes)

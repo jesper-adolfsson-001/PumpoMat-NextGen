@@ -15,7 +15,7 @@
 
 The [Wi-Fi setup plan](WIFI-PLAN.md) covers mobile onboarding and simulator testing. The current [network interface](NETWORK.md) remains available during development.
 
-[Watering statistics](WATERING-PLAN.md#4-statistics-and-charts) record tap fills, automatic pump-out, estimated rainfall, scheduled demand, delivery and rain savings. The simulator can query seven local dates, 52 weeks, 12 calendar months and the current year. Open **Stats.** on Home for tap fill, pump-out, estimated rain, watering and **YTD**. Use **Options** to change the period or browse one bar at a time. Savings exclude manual watering. **Setup → Clear Statistics** keeps the schedule, rain credit and deferred dose. Factory Reset preserves history. In **Setup**, [Wi-Fi](NETWORK.md#wi-fi-on-the-controller) sits between calibration and hardware **Test**.
+[Watering statistics](WATERING-PLAN.md#4-statistics-and-charts) record tap fills, automatic pump-out, estimated rainfall, scheduled demand, delivery and rain savings. The simulator can query seven local dates, 52 weeks, 12 calendar months and the current year. Open **Stats.** on Home for [Lawn Water](WATERING-PLAN.md#watering-9--lawn-water), estimated rain, watering, tap fill, rain pump-out and **YTD**. Use **Options** to change the period or browse one bar at a time. Savings exclude manual watering. **Setup → Clear Statistics** keeps the schedule, rain credit and deferred dose. Factory Reset preserves history. In **Setup**, [Wi-Fi](NETWORK.md#wi-fi-on-the-controller) sits between calibration and **Dev.Mode**.
 
 ## Where the targets differ
 

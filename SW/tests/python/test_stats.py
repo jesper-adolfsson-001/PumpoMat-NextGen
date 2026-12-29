@@ -49,9 +49,9 @@ def keys(sil, sequence):
 
 def chart(sil, screen="watering"):
     assert sil.screenshot().labels[2] == "Stats."
-    sequence, label = {"tap": ("P", "Pump-out"), "pump": ("PP", "Rain"),
-                       "rain": ("PPP", "Water"), "watering": ("PPPP", "YTD"),
-                       "year": ("PPPPP", "Tap fill")}[screen]
+    sequence, label = {"lawn": ("P", "Rain"), "rain": ("PP", "Water"),
+                       "watering": ("PPP", "Tap fill"), "tap": ("PPPP", "Pump-out"),
+                       "pump": ("PPPPP", "YTD"), "year": ("PPPPPP", "Lawn")}[screen]
     shot = keys(sil, sequence)
     assert shot.labels == ("Home", "Chart" if screen == "year" else "Options", label)
     return shot
@@ -232,7 +232,7 @@ def test_stats_jump_during_job(sil: Session):
 #   Deliver 4 L and start a heavy storm. Open the {screen} chart after automatic discharge.
 # Expected result
 #   Collection follows actual automatic discharge, which exceeds 5 L even with credit disabled.
-@pytest.mark.parametrize("screen", ["rain", "pump"])
+@pytest.mark.parametrize("screen", ["rain", "pump", "lawn"])
 def test_stats_storm(sil: Session, screen):
     start(sil, initial_l=12, physics=dict(capacity_l=15, high_l=12, low_l=2,
           hysteresis_l=0.5, pump_lpm=60), settings={"usable_ml": 10000, "rain_pump_l": 2,
@@ -246,9 +246,15 @@ def test_stats_storm(sil: Session, screen):
     sil.check("firmware.rainCreditMl", 0)
     t = sil.stats(manual_ml=manual, saved_ml=0, collected_estimated=True, pump_out_estimated=False)
     assert t["collected_ml"] == t["pump_out_ml"] > 5000
-    sil.stats(collected_um=(t["collected_ml"] + 5) // 10, pump_out_um=(t["pump_out_ml"] + 5) // 10)
+    rain = (t["collected_ml"] + 5) // 10
+    applied = (t["pump_out_ml"] + 70) // 140
+    sil.stats(collected_um=rain, pump_out_um=applied, lawn_um=rain + applied + (manual + 70) // 140)
     shot = chart(sil, screen)
-    assert shot.pixel(144, 95) == shot.pixel(6, 35)
+    if screen == "lawn":
+        assert shot.pixel(144, 95) == shot.pixel(6, 33)
+        assert shot.pixel(144, 65) == shot.pixel(83, 43)
+    else:
+        assert shot.pixel(144, 95) == shot.pixel(6, 35)
 
 
 # Precondition

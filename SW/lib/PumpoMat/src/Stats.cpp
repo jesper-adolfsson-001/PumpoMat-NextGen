@@ -9,6 +9,12 @@ constexpr uint32_t epoch=4, lastDay=2932896; // 9999-12-31
 uint32_t weekOf(uint32_t day) { return (day-epoch)/7; }
 constexpr uint8_t all=(1u<<statCount)-1;
 constexpr uint8_t collected=1u<<unsigned(Stat::Collected);
+// Bit 7 of the seven-channel estimate mask distinguishes lawn depth from
+// older PumpOut records that repeated the collector depth.
+constexpr uint8_t lawnDepth=128;
+uint64_t depthUm(uint32_t ml,unsigned area10) {
+  return (uint64_t(ml)*10+area10/2)/area10;
+}
 struct Day {
   uint32_t ml[statCount]={}, um[statCount]={};
   uint32_t debtUm=0;
@@ -131,7 +137,10 @@ StatsResult load(StatsStorage& store,uint32_t week,Week& data) {
         n+=4;
       }
     }
-    if ((!d.present && !d.flags) || (d.present&~all) || (d.estimated&~d.present)) return StatsResult::Corrupt;
+    if (d.estimated&lawnDepth) {
+      if (!(d.present&(1u<<unsigned(Stat::PumpOut)))) return StatsResult::Corrupt;
+    }
+    if ((!d.present && !d.flags) || (d.present&~all) || (d.estimated&~(d.present|lawnDepth))) return StatsResult::Corrupt;
     for (unsigned k=0;k<statCount;++k) if (d.present&(1u<<k)) {
       if (n+8>size-4) return StatsResult::Corrupt;
       d.ml[k]=get(b+n);
@@ -179,10 +188,16 @@ StatsResult StatsHistory::record(uint32_t day,const StatsDelta& delta,const Rain
   if (receipt) data.receipt=receipt;
   Day& d=data.days[(day-epoch)%7];
   for (unsigned k=0;k<statCount;++k) if (delta.ml[k]) {
-    const auto area10=(k==unsigned(Stat::PumpOut) || k==unsigned(Stat::Collected)) ?
+    if (k==unsigned(Stat::PumpOut) && !(d.estimated&lawnDepth)) {
+      const auto prior=depthUm(d.ml[k],policy.waterArea10);
+      if (prior>UINT32_MAX) return StatsResult::Overflow;
+      d.um[k]=uint32_t(prior);
+      d.estimated|=lawnDepth;
+    }
+    const auto area10=k==unsigned(Stat::Collected) ?
                        policy.collectArea10 : policy.waterArea10;
     // One mL per square metre is one micrometre of depth.
-    const auto um=k==unsigned(Stat::TapFill) ? 0 : (uint64_t(delta.ml[k])*10+area10/2)/area10;
+    const auto um=k==unsigned(Stat::TapFill) ? 0 : depthUm(delta.ml[k],area10);
     if (um>UINT32_MAX-d.um[k] || delta.ml[k]>UINT32_MAX-d.ml[k]) return StatsResult::Overflow;
     d.ml[k]+=delta.ml[k];
     d.um[k]+=uint32_t(um);
@@ -211,7 +226,8 @@ StatsResult StatsHistory::totals(uint32_t today,uint32_t first,uint32_t last,Sta
       if (d.flags&DebtChanged) sum.debtUm=d.debtUm;
       for (unsigned k=0;k<statCount;++k) {
         sum.amounts[k].ml+=d.ml[k];
-        sum.amounts[k].um+=d.um[k];
+        sum.amounts[k].um+=k==unsigned(Stat::PumpOut) && !(d.estimated&lawnDepth) && legacyArea10 ?
+            depthUm(d.ml[k],legacyArea10) : d.um[k];
         if (d.estimated&(1u<<k)) sum.amounts[k].estimated=true;
       }
     }
@@ -245,6 +261,7 @@ StatsResult StatsHistory::period(uint32_t today,uint32_t day,StatsPeriod kind,St
 }
 
 uint64_t StatsView::Bar::value(Screen screen,bool depth) const {
+  if (screen==Lawn) return totals.lawnUm();
   if (screen==Tap) return totals[Stat::TapFill].ml;
   if (screen==PumpOut) return totals[Stat::PumpOut].ml;
   if (screen==Rain) return totals[Stat::Collected].um;
@@ -264,6 +281,7 @@ bool StatsView::canMove(bool older) const {
 
 void StatsView::move(bool older) {
   if (!canMove(older)) return;
+  if (screen==Lawn && period==StatsPeriod::Week) dirty=true;
   if (older && selected) --selected;
   else if (!older && selected+1<columns()) ++selected;
   else {
@@ -299,24 +317,30 @@ bool StatsView::input(bool left,bool middle,bool right) {
     }
   } else if (left) return true;
   else if (screen==Year) {
-    if (middle || right) { screen=middle ? returnScreen : Tap; dirty=true; }
+    if (middle || right) { screen=middle ? returnScreen : Lawn; dirty=true; }
   } else if (middle) {
     mode=Options;
     option=Scroll;
   } else if (right) {
-    if (screen==Water) { returnScreen=screen; dirty=true; }
+    const auto previous=screen;
     screen=Screen(unsigned(screen)+1);
+    if (screen==Year) { returnScreen=previous; dirty=true; }
   }
   return false;
 }
 
-void StatsView::refresh(uint32_t today,StatsStorage* store) {
+unsigned StatsView::targetPercent() const {
+  return targetUm ? unsigned((bars[selected].totals.lawnUm()*100+targetUm/2)/targetUm) : 0;
+}
+
+void StatsView::refresh(uint32_t today,StatsStorage* store,unsigned area10) {
+  averageAvailable=false;
   dirty=false;
   result=StatsResult::Invalid;
   const auto oldest=StatsHistory::oldest(today);
   if (!oldest) return;
   if (!store) { result=StatsResult::StorageError; return; }
-  StatsHistory history(*store);
+  StatsHistory history(*store,area10);
   if (screen==Year) {
     result=history.period(today,today,StatsPeriod::Year,detail);
     return;
@@ -358,5 +382,20 @@ void StatsView::refresh(uint32_t today,StatsStorage* store) {
     if (result!=StatsResult::Ok) return;
     bar.partial=bar.totals.partial;
   }
+  if (screen!=Lawn || period!=StatsPeriod::Week || bars[selected].outside) return;
+  // Exclude the unfinished current week. Never fill winter gaps with zeros.
+  const unsigned start=age() ? age() : 1;
+  if (start+3>=52 || start+3>weekOf(today)) return;
+  uint64_t sum=0;
+  for (unsigned ago=start;ago<start+4;++ago) {
+    StatsTotals prior;
+    const StatsTotals* t=&prior;
+    if (ago>=offset && ago-offset<columns()) t=&bars[columns()-1-(ago-offset)].totals;
+    else if (history.period(today,today-7*ago,period,prior)!=StatsResult::Ok) return;
+    if (!t->activeDays || t->partial) return;
+    sum+=t->lawnUm();
+  }
+  averageUm=(sum+2)/4;
+  averageAvailable=true;
 }
 }  // namespace pumpomat

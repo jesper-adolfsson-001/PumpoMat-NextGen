@@ -231,6 +231,15 @@ void Dashboard::statusLamp(Severity severity,bool led,bool full) {
   else d.present(141,4,11,11);
 }
 
+unsigned Dashboard::rainTenths(const Controls& c) {
+  return unsigned((c.balance.credit.depthNm()+50000)/100000);
+}
+
+void Dashboard::formatRain(char* line,unsigned size,const Controls& c) {
+  const auto depth=rainTenths(c);
+  snprintf(line,size,"%u.%u mm",depth/10,depth%10);
+}
+
 void Dashboard::render(const Navigation& nav,const Controls& c,const Watering& job,unsigned pressed,bool led,
                        uint32_t now,const Schedule& schedule) {
   const int minute=schedule.minute;
@@ -250,7 +259,7 @@ void Dashboard::render(const Navigation& nav,const Controls& c,const Watering& j
     int(nav.run.stage),nav.run.settling,int(cfg.usableMl),int(cfg.timeoutFactor),int(cfg.protection.rainMinutes),int(cfg.protection.offLitres),int(cfg.timing.fill),int(cfg.timing.drain),
     int(cfg.rain.collectArea10),int(cfg.rain.waterArea10),int(cfg.rain.retentionPermille),
     int(cfg.rain.memoryDays),int(cfg.rain.minimum10),int(cfg.rain.cap10),int(c.severity()),
-    (nav.page==Page::ClearRain || nav.page==Page::Meters) ? int(c.creditUl()/100000) : 0,
+    (nav.page==Page::ClearRain || nav.page==Page::Meters) ? int(rainTenths(c)) : 0,
     int(nav.weekRow),int(nav.day),int(w.enabled),int(w.depth),int(w.target),int(w.days),int(w.minute),
     int(cfg.screen.brightness),int(cfg.screen.minutes),int(w.rain),int(cfg.runLimit),int(schedule.today),int(schedule.last.outcome),
     int(nav.wifiScreen),int(nav.wifiRow),wifiStrength(),wifi && (nav.page==Page::Wifi || nav.page==Page::Home || nav.page==Page::Meters) ? int(wifi->revision) : 0}};
@@ -286,12 +295,12 @@ void Dashboard::render(const Navigation& nav,const Controls& c,const Watering& j
     previous=view;
     d.fillScreen(0);
     d.fillRect(0,0,160,18,nav.page==Page::Test ? teal : navy);
-    const char* titles[]={"Sprinkl","HARDWARE TEST","SETUP","RAIN PUMP-OUT","ALERT HISTORY",
+    const char* titles[]={"Sprinkl","DEV.MODE","SETUP","RAIN PUMP-OUT","ALERT HISTORY",
       "CALIBRATION","WATER NOW","REVIEW","MANUAL JOB","FLOW / TIMING","RAIN CREDIT","CLEAR RAIN","WEEKLY WATER","WATERING DAYS","WEEKLY WATER","TIMED WEEKLY","FACTORY RESET","STATS.","","WI-FI","CLEAR STATS","CLEAR STATS","NEXT WATERING"};
     const uint16_t bg=nav.page==Page::Test ? teal : navy;
     const char* title=nav.page==Page::Stats ? (stats.mode==StatsView::Options ? "CHART OPTIONS" : stats.screen==StatsView::Year ? "YEAR TO DATE" :
                       stats.screen==StatsView::Tap ? "TAP FILL" : stats.screen==StatsView::Rain ? "ESTIMATED RAIN" :
-                      stats.screen==StatsView::PumpOut ? "RAIN PUMP-OUT" : "WATERING") :
+                      stats.screen==StatsView::PumpOut ? "RAIN PUMP-OUT" : stats.screen==StatsView::Lawn ? "LAWN WATER" : "WATERING") :
                       nav.page==Page::RainEdit && nav.row==SetupRow::Minimum ? "WEEKLY WATER" :
                       nav.page==Page::Job && job.scheduled ? "WEEKLY JOB" :
                       nav.page==Page::Calibration && nav.row==SetupRow::Limit ? "WATERING LIMIT" :
@@ -441,12 +450,10 @@ void Dashboard::render(const Navigation& nav,const Controls& c,const Watering& j
       keys("Cancel","Reset","",pressed);
     } else if (nav.page==Page::ClearRain) {
       text(6,26,"Clear rain credit?",white);
-      const unsigned depth=unsigned((c.balance.credit.depthNm()+5000)/10000);
-      const unsigned volume=unsigned((c.creditUl()+50000)/100000);
-      snprintf(line,sizeof(line),"%u.%u L / %u.%02u mm",volume/10,volume%10,depth/100,depth%100);
+      formatRain(line,sizeof(line),c);
       d.fillRoundRect(4,41,152,19,3,teal);
       text(8,47,line,cyan,teal);
-      text(6,70,"Reset to 0 L / 0 mm?",white);
+      text(6,70,"Reset to 0.0 mm?",white);
       text(6,90,nav.saveFailed ? "Save failed. Try again." : "Cannot be undone",amber);
       keys("Cancel","Clear","",pressed);
     } else if (nav.page==Page::RainEdit) {
@@ -486,7 +493,7 @@ void Dashboard::render(const Navigation& nav,const Controls& c,const Watering& j
       keys(cfg.outlet ? "-1 L":"-1 s","Done",cfg.outlet ? "+1 L":"+1 s",pressed);
     } else if (nav.page==Page::Meters) {
       const char* options[]={
-        "Alerts","Weekly watering","Next watering","Clear rain meter","Calib. FlowMet./Timing","Wi-Fi","Test",
+        "Alerts","Weekly watering","Next watering","Clear rain meter","Calib. FlowMet./Timing","Wi-Fi","Dev.Mode",
         "Backlight","Screen timeout",
         "Rain retention","Rain memory","Rain cap",
         "Collect area","Water area","Minimum dose",
@@ -513,7 +520,7 @@ void Dashboard::render(const Navigation& nav,const Controls& c,const Watering& j
           value(wifi->online() ? "ONLINE" : wifi->setup() ? "SETUP" : wifi->state==WifiState::Off ? "OFF" : "OFFLINE",wifi->online() ? cyan : amber);
         if (i==SetupRow::Weekly) value(cfg.timedWeekly() ? "TIMED" : w.enabled ? "ON" : "OFF",cfg.timedWeekly() ? amber : cyan);
         if (i==SetupRow::ClearRain) {
-          snprintf(line,sizeof(line),"%u L",unsigned((c.creditUl()+500000)/1000000));
+          formatRain(line,sizeof(line),c);
           value(line,cyan);
         }
         if (i==SetupRow::Save && nav.saveFailed) value("FAILED",amber);
