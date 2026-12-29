@@ -14,6 +14,12 @@ Download **sil-results** from the summary or under **Artifacts** within 14 days.
 
 Local builds still use `.\build.ps1 -Release -Test` independently of GitHub Actions.
 
+### ESP32 size checks
+
+Open `build/firmware-size/summary.md` after a build or see **ESP32 firmware size** on the Actions run. The **firmware-size** artifact includes the summary and `firmware-size.json` with section totals and ranked symbols and objects. The report compares each binary with the smaller of its two OTA slots. Overflow fails the build. The 64 KiB reserve is advisory.
+
+Follow the [optimization plan](OPTIMIZATION-PLAN.md) for before-and-after measurements. Static RAM figures exclude dynamic allocations such as task stacks.
+
 ## Milestone releases
 
 Use **Actions → Build firmware and test simulator → Run workflow** on main to preview the [release packages](RELEASES.md). Download **milestone-assets** within 14 days. A manual run never publishes a release.

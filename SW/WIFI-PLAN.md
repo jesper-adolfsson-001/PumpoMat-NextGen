@@ -108,6 +108,8 @@ The [self-contained page](lib/PumpoMat/src/WifiPortalPage.h) needs no internet c
 | POST /connect | Submit one trial as JSON with `ssid` and `password` |
 | POST /cancel | Cancel the session and resume the saved connection |
 
+The [`wifi_portal_json` test](tests/portal_json_tests.cpp) exercises the ESP32 portal codec on the host. It checks escaped and Unicode credentials, byte limits, malformed input, full scans, duplicate filtering, failed output writes and status fields. Qt independently decodes the generated responses. The ESP32 accepts a flat JSON object with exactly one `ssid` and one `password` string, up to 768 bytes in total. Use an empty password for open networks.
+
 The `wifi_portal` CTest checks session access, isolation from controller commands, rescanning, hidden networks, validation, duplicate submission, authentication, DHCP, success and cancellation. For the optional browser check, run `build\Release\portal_tests.exe --browser` from SW with Node.js, the Playwright package and Edge available. It uses a fresh virtual radio and an isolated browser, captures phone-width screenshots in the working directory and requires no physical Wi-Fi.
 
 ## WiFi 5 verification

@@ -57,6 +57,18 @@ jobs:
               throw "Missing or empty build output $file"
             }
           }
+      - name: Summarize ESP32 firmware size
+        run: |
+          Get-Content -Raw build/ci/firmware-size/summary.md | Add-Content -Encoding utf8 $env:GITHUB_STEP_SUMMARY
+      - name: Save firmware size rankings
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: firmware-size
+          retention-days: 14
+          if-no-files-found: error
+          path: |
+            SW/build/ci/firmware-size/firmware-size.json
+            SW/build/ci/firmware-size/summary.md
       - name: Run native SIL and Python regressions
         id: tests
         working-directory: SW/build/ci
@@ -64,7 +76,7 @@ jobs:
           ctest -C Release --no-tests=error --output-on-failure --output-log ctest.log --output-junit results.xml
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           [xml]$results = Get-Content -Raw results.xml
-          foreach ($required in 'sil_runtime', 'virtual_controller', 'gui_test_runner', 'python_scenarios', 'statistics_storage', 'statistics_recovery') {
+          foreach ($required in 'firmware_size_tests', 'cloud_exchange', 'wifi_portal_json', 'sil_runtime', 'virtual_controller', 'gui_test_runner', 'python_scenarios', 'statistics_storage', 'statistics_recovery') {
             if ($required -notin $results.testsuite.testcase.name) {
               throw "CTest did not run $required"
             }

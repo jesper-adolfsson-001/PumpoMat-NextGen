@@ -241,7 +241,7 @@ void Dashboard::formatRain(char* line,unsigned size,const Controls& c) {
 }
 
 void Dashboard::render(const Navigation& nav,const Controls& c,const Watering& job,unsigned pressed,bool led,
-                       uint32_t now,const Schedule& schedule) {
+                       uint32_t now,const Schedule& schedule,const DosePreview& dose) {
   const int minute=schedule.minute;
   const auto& f=c.flow;
   const bool calibrating=nav.page==Page::Wizard;
@@ -270,7 +270,7 @@ void Dashboard::render(const Navigation& nav,const Controls& c,const Watering& j
       previous=view;
       lastHome=now;
       initialized=true;
-      home(c,job,nav.testing(),pressed,schedule,now,redraw);
+      home(c,job,nav.testing(),pressed,schedule,dose,now,redraw);
     }
     statusLamp(c.severity(),led,redraw);
     if (redraw) d.present(0,0,160,128);
@@ -321,7 +321,7 @@ void Dashboard::render(const Navigation& nav,const Controls& c,const Watering& j
     } else if (nav.page==Page::Stats) {
       statsPanel(stats,pressed,minute>=0);
     } else if (nav.page==Page::NextWatering) {
-      nextWatering(c,schedule,nav.draft!=f.settings,pressed);
+      nextWatering(c,schedule,dose,nav.draft!=f.settings,pressed);
     } else if (nav.weeklyPage()) weeklyPanel(nav,pressed);
     else if (calibrating) wizard(nav,c,pressed);
     else if (manual) watering(nav,c,job,pressed);

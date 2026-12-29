@@ -61,7 +61,7 @@ class Dashboard {
   ForecastUi* provider=nullptr;
   void invalidate() { initialized=false; }
   void render(const Navigation&,const Controls&,const Watering&,unsigned pressed,bool led,
-              uint32_t now,const Schedule&);
+              uint32_t now,const Schedule&,const DosePreview&);
  private:
   Display& d;
   // Compare small display fields, without padding bytes or redraws for every pulse.
@@ -75,13 +75,13 @@ class Dashboard {
   static void formatRain(char* line,unsigned size,const Controls&);
   void statusLamp(Severity severity,bool led,bool full);
   void scheduleLine(char* line,int y,uint16_t color);
-  void home(const Controls&,const Watering&,bool testing,unsigned pressed,const Schedule&,uint32_t now,bool full);
+  void home(const Controls&,const Watering&,bool testing,unsigned pressed,const Schedule&,const DosePreview&,uint32_t now,bool full);
   int wifiStrength() const;
   void wifiRing(int y);
   void wifiPanel(const Navigation&,unsigned pressed);
   void weatherPanel(const Navigation&,unsigned pressed);
   void statsPanel(const StatsView&,unsigned pressed,bool clockValid);
-  void nextWatering(const Controls&,const Schedule&,bool draft,unsigned pressed);
+  void nextWatering(const Controls&,const Schedule&,const DosePreview&,bool draft,unsigned pressed);
   void weeklyPanel(const Navigation&,unsigned pressed);
   void delivery(const Watering&,const MeterSettings&);
   void wizard(const Navigation&,const Controls&,unsigned pressed);

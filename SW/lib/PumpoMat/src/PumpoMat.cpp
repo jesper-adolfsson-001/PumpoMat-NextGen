@@ -75,6 +75,8 @@ void Application::setup() {
   updateAlertClock();
   control.alerts.observe(Alert::Save,control.storageError(),hal.millis());
   control.update();
+  // A simulator can boot with a valid clock before the first publication.
+  if (network) network->forecast=schedule.preview(cfg,control.balance);
   refresh();
 }
 
@@ -158,7 +160,7 @@ bool Application::persist(const MeterSettings& settings,const CalibrationResult&
   if (ok) {
     if (reset==Reset::Factory || settings.weather!=control.flow.settings.weather) {
       ++weatherGeneration;
-      weather=RainForecast{};
+      replaceForecast(RainForecast{});
       weatherPolicy=settings.weather.policy();
     }
     manualLitres=record.manualLitres;
@@ -683,6 +685,7 @@ void Application::finishSchedule() {
   if (missedWhileRunning.day) {
     // The skipped date still guards against a second start after a clock reset.
     last=missedWhileRunning;
+    forecastDirty=true;
     missedWhileRunning=Occurrence{};
   }
 }
@@ -714,8 +717,12 @@ void Application::updateCalendar() {
   const auto now=hal.millis();
   const auto utc=network->utc;
   if (lastUtc!=utc || lastZone!=network->stockholm) {
-    // A cached forecast can expire between minute boundaries.
-    if (weatherPolicy.enabled) forecastDirty=true;
+    // Only Home slides with every second. A fixed future start changes on
+    // clock corrections, minute changes, forecast expiry or new inputs.
+    if (weatherPolicy.enabled) {
+      if (utc<=0 || utc-1!=lastUtc || lastZone!=network->stockholm) forecastDirty=true;
+      currentRain(utc);
+    }
     lastUtc=utc;
     lastZone=network->stockholm;
     clockChanged=now;
@@ -757,6 +764,18 @@ void Application::updateAlertClock() {
   control.alerts.observe(Alert::Clock,weekly.enabled && clockLost,now);
 }
 
+const ForecastResult& Application::currentRain(int64_t utc) {
+  // The current window slides every second. A replacement in the same
+  // second also invalidates it. Never reuse it for a scheduled start.
+  if (!homeUtc || homeUtc!=utc) {
+    const auto value=weather.evaluate(weatherPolicy,utc,utc);
+    if (value.status!=schedule.homeRain.status) forecastDirty=true;
+    schedule.homeRain=value;
+    homeUtc=utc;
+  }
+  return schedule.homeRain;
+}
+
 ForecastResult Application::rainForStart(unsigned day,unsigned minute) const {
   if (!weatherPolicy.enabled) return {ForecastResult::Status::Disabled,0};
   if (!network || !day || schedule.minute<0) return {ForecastResult::Status::InvalidClock,0};
@@ -774,6 +793,7 @@ void Application::tickSchedule(bool idle) {
   auto& last=running ? missedWhileRunning : schedule.last;
   last=Occurrence{};
   last.day=schedule.today;
+  forecastDirty=true;
   last.minute=w.minute;
   last.area10=cfg.rain.waterArea10;
   last.nominal=w.dose(Schedule::weekday(last.day),cfg.rain.waterArea10);
@@ -829,6 +849,7 @@ void Application::tickSchedule(bool idle) {
   if (!job.active()) {
     skipped();
     control.balance=before;
+    forecastDirty=true;
     savedMl=0;
     last.deducted=0;
     finishSchedule();
@@ -870,7 +891,7 @@ void Application::publish() {
   n.rainCreditMl=unsigned(control.creditUl()/1000);
   if (forecastDirty) {
     const auto& weekly=control.flow.settings.weekly;
-    schedule.homeRain=weather.evaluate(weatherPolicy,n.utc,n.utc);
+    currentRain(n.utc);
     const auto next=rainForStart(schedule.next(weekly),weekly.minute);
     if (next.status!=schedule.nextRain.status || next.rainUm!=schedule.nextRain.rainUm)
       dashboard.invalidate();
@@ -907,7 +928,11 @@ void Application::refresh() {
     hal.setBacklight(target);
     brightness=target;
   }
-  if (!asleep) dashboard.render(nav,control,job,waking ? 0 : keys.pressed,light.on,now,schedule);
+  if (!asleep) {
+    static const DosePreview noClock{};
+    dashboard.render(nav,control,job,waking ? 0 : keys.pressed,light.on,now,schedule,
+                     network ? network->forecast : noClock);
+  }
 }
 
 void Application::loop() {

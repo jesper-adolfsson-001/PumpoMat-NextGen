@@ -1,3 +1,4 @@
+#include "ForecastMetrics.h"
 #include "Dashboard.h"
 #include <stdio.h>
 #include <string.h>
@@ -98,9 +99,11 @@ void Dashboard::scheduleLine(char* line,int y,uint16_t color) {
   }
 }
 
-void Dashboard::nextWatering(const Controls& c,const Schedule& schedule,bool draft,unsigned pressed) {
+void Dashboard::nextWatering(const Controls& c,const Schedule& schedule,const DosePreview& dose,bool draft,unsigned pressed) {
+#ifdef PUMPOMAT_SIL
+  ForecastFrameTimer timer;
+#endif
   const auto& cfg=c.flow.settings;
-  const auto dose=schedule.preview(cfg,c.balance);
   using Reason=ScheduledDose::Outcome;
   keys("Back","",draft ? "" : "Home",pressed);
   if (!dose.day || dose.outcome==Reason::Invalid) {
@@ -182,7 +185,10 @@ void Dashboard::nextWatering(const Controls& c,const Schedule& schedule,bool dra
   row(101,"Carry",dose.carryUl,dose.carryUl ? amber : muted);
 }
 
-void Dashboard::home(const Controls& c,const Watering& job,bool testing,unsigned pressed,const Schedule& schedule,uint32_t now,bool full) {
+void Dashboard::home(const Controls& c,const Watering& job,bool testing,unsigned pressed,const Schedule& schedule,const DosePreview& dose,uint32_t now,bool full) {
+#ifdef PUMPOMAT_SIL
+  ForecastFrameTimer timer;
+#endif
   const int minute=schedule.minute;
   char line[40];
   if (full) {
@@ -315,10 +321,10 @@ void Dashboard::home(const Controls& c,const Watering& job,bool testing,unsigned
                !schedule.last.day && !c.flow.settings.weekly.enabled) {
       text(5,83,"Offline  Setup > Wi-Fi",aqua);
     } else {
-      schedule.describe(line,sizeof(line),false,c.flow.settings,c.balance);
+      schedule.describe(line,sizeof(line),c.flow.settings,nullptr);
       scheduleLine(line,83,muted);
     }
-    schedule.describe(line,sizeof(line),true,c.flow.settings,c.balance);
+    schedule.describe(line,sizeof(line),c.flow.settings,&dose);
     scheduleLine(line,99,white);
   }
   if (!full) d.present(0,26,160,rows ? 86 : 51);

@@ -1,5 +1,6 @@
 #include <QDialog>
 #include "Window.h"
+#include "ForecastMetrics.h"
 #include "StatsFiles.h"
 #include <QApplication>
 #include <QSettings>
@@ -249,6 +250,34 @@ static void nextWateringPanel() {
   }
 }
 
+static void forecastWorkload() {
+  constexpr int64_t monday=1736139600;
+  for (bool enabled:{false,true}) {
+    Panel lcd;
+    Runtime r(&lcd);
+    MeterRecord rec;
+    rec.weekly.enabled=1;
+    rec.weather.enabled=enabled;
+    rec.weather.latitude=rec.weather.longitude=0;
+    unsigned writes=0;
+    r.configureMeters(rec,[&](const MeterRecord&){++writes; return true;});
+    r.network().stockholm=false;
+    r.setClock(monday-60,true);
+    r.forecast.configure({{monday,2000,0,80}});
+    r.advance(4300000);
+    pumpomat::ForecastMetrics metrics;
+    pumpomat::ForecastMetrics::active()=&metrics;
+    r.advance(20000000);
+    pumpomat::ForecastMetrics::active()=nullptr;
+    CHECK(r.network().forecast.requestLitres==(enabled ? 420u : 700u));
+    CHECK(!writes && !r.savedStats().writes && metrics.frames>100);
+    // Only the controller publishes previews. Display redraws never plan a dose.
+    CHECK(metrics.previews==0 && metrics.evaluations==(enabled ? 20u : 0u));
+    std::printf("Forecast workload enabled=%d evaluations=%u previews=%u frames=%u render_ns=%lld\n",
+                int(enabled),metrics.evaluations,metrics.previews,metrics.frames,metrics.renderNs);
+  }
+}
+
 static void forecastPanels() {
   constexpr int64_t monday=1736139600;
   struct Case {
@@ -322,6 +351,7 @@ int main(int argc, char** argv) {
   QApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
   QApplication app(argc, argv);
   nextWateringPanel();
+  forecastWorkload();
   forecastPanels();
   weatherPersistence();
   rainEditorPersistence();

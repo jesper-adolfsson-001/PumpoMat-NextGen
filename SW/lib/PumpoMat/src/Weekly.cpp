@@ -1,3 +1,4 @@
+#include "ForecastMetrics.h"
 #include "Weekly.h"
 #include "Watering.h"
 #include <stdio.h>
@@ -87,6 +88,9 @@ const char* DosePreview::status() const {
 }
 
 DosePreview Schedule::preview(const MeterSettings& cfg,const WateringBalance& balance) const {
+#ifdef PUMPOMAT_SIL
+  if (auto* metrics=ForecastMetrics::active()) ++metrics->previews;
+#endif
   DosePreview result;
   if (!cfg.weekly.enabled) return result;
   result.day=next(cfg.weekly);
@@ -102,10 +106,9 @@ DosePreview Schedule::preview(const MeterSettings& cfg,const WateringBalance& ba
   return result;
 }
 
-void Schedule::describe(char* line,unsigned size,bool upcoming,const MeterSettings& cfg,const WateringBalance& balance) const {
+void Schedule::describe(char* line,unsigned size,const MeterSettings& cfg,const DosePreview* upcoming) const {
   const auto& w=cfg.weekly;
-  const auto dose=upcoming ? preview(cfg,balance) : DosePreview{};
-  const unsigned day=upcoming ? dose.day : last.day;
+  const unsigned day=upcoming ? upcoming->day : last.day;
   if (!day) {
     if (!upcoming) snprintf(line,size,"Lst: --");
     else snprintf(line,size,"Nxt: %s",!w.enabled ? "--" : minute<0 ? "Waiting for time" : "Check clock");
@@ -122,6 +125,7 @@ void Schedule::describe(char* line,unsigned size,bool upcoming,const MeterSettin
   }
   unsigned ml=last.deliveredMl;
   if (upcoming) {
+    const auto& dose=*upcoming;
     using Reason=ScheduledDose::Outcome;
     if (dose.outcome==Reason::Limited) {
       snprintf(line,size,"Nxt %s %02u:%02u Max %u L",name(day),time/60,time%60,dose.requestLitres);

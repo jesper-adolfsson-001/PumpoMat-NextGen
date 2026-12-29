@@ -1,4 +1,5 @@
 #include "Stats.h"
+#include "Calendar.h"
 #include "Hal.h"
 #include <string.h>
 
@@ -19,40 +20,6 @@ struct Day {
   uint32_t ml[statCount]={}, um[statCount]={};
   uint32_t debtUm=0;
   uint8_t present=0, estimated=0, flags=0;
-};
-struct CalendarYear {
-  unsigned year=1970;
-  uint32_t first=0,length=0;
-  explicit CalendarYear(uint32_t day) {
-    for (;;) {
-      length=(year%4==0 && (year%100!=0 || year%400==0)) ? 366 : 365;
-      if (day<first+length) break;
-      first+=length;
-      ++year;
-    }
-  }
-};
-struct CalendarMonth {
-  unsigned year,month=1;
-  uint32_t first,length;
-  unsigned days() const {
-    static const uint8_t sizes[]={31,28,31,30,31,30,31,31,30,31,30,31};
-    return sizes[month-1]+(month==2 && year%4==0 && (year%100!=0 || year%400==0));
-  }
-  explicit CalendarMonth(uint32_t day) {
-    const CalendarYear y(day);
-    year=y.year;
-    first=y.first;
-    while (day>=first+days()) { first+=days(); ++month; }
-    length=days();
-  }
-  void back(unsigned n) {
-    while (n--) {
-      if (--month==0) { month=12; --year; }
-      length=days();
-      first-=length;
-    }
-  }
 };
 struct Week { Day days[7]; uint32_t receipt=0; };
 

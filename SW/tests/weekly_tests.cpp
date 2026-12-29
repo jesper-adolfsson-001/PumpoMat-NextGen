@@ -474,7 +474,8 @@ void scheduleDepth() {
   pumpomat::WateringBalance forecast;
   forecast.credit.add(s.today,cfg.rain.depthNm(6000000));
   cfg.rain.minimum10=0;
-  s.describe(line,sizeof(line),true,cfg,forecast);
+  const auto nextDose=s.preview(cfg,forecast);
+  s.describe(line,sizeof(line),cfg,&nextDose);
   CHECK(std::strstr(line,"Nxt Mon 05:00 694 L / 4.96 mm"));
   s.last.day=s.today;
   s.last.minute=300;
@@ -482,7 +483,7 @@ void scheduleDepth() {
   s.last.deliveredMl=694004;
   s.last.area10=1400;
   cfg.rain.waterArea10=700;
-  s.describe(line,sizeof(line),false,cfg,{});
+  s.describe(line,sizeof(line),cfg,nullptr);
   CHECK(std::strstr(line,"Lst Mon 05:00 694 L / 4.96 mm"));
 }
 

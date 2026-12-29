@@ -40,6 +40,26 @@ target_compile_definitions(pumpomat PUBLIC PUMPOMAT_SIL)
 add_dependencies(pumpomat esp32_check)
 
 enable_testing()
+
+# The size reporter is independent of Qt and uses the installed ESP32 tools.
+set(sil_python "${PROJECT_SOURCE_DIR}/.venv/Scripts/python.exe")
+if(NOT EXISTS "${sil_python}")
+  find_package(Python3 3.10 QUIET COMPONENTS Interpreter)
+  set(sil_python "${Python3_EXECUTABLE}")
+endif()
+if(sil_python)
+  add_custom_target(firmware_size ALL
+    COMMAND "${sil_python}" tools/firmware_size.py --pio "${PIO}"
+            --out "${CMAKE_BINARY_DIR}/firmware-size"
+    WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}"
+    VERBATIM)
+  add_dependencies(firmware_size esp32_check)
+  add_test(NAME firmware_size_tests
+    COMMAND "${sil_python}" "${PROJECT_SOURCE_DIR}/tools/test_firmware_size.py")
+else()
+  message(STATUS "Firmware size reporting requires Python 3.10 or newer")
+endif()
+
 add_executable(controller_tests tests/controller_tests.cpp)
 target_link_libraries(controller_tests PRIVATE pumpomat)
 add_test(NAME controller COMMAND controller_tests)
@@ -52,6 +72,11 @@ add_library(sil_runtime STATIC targets/sil/Runtime.cpp targets/sil/VirtualForeca
 target_include_directories(sil_runtime PUBLIC targets/sil simulation/hardware simulation/physics)
 target_compile_features(sil_runtime PUBLIC cxx_std_17)
 target_link_libraries(sil_runtime PUBLIC pumpomat)
+
+add_executable(cloud_exchange_tests tests/cloud_exchange_tests.cpp)
+target_include_directories(cloud_exchange_tests PRIVATE tests/fake_idf src)
+target_link_libraries(cloud_exchange_tests PRIVATE sil_runtime)
+add_test(NAME cloud_exchange COMMAND cloud_exchange_tests)
 
 add_executable(virtual_wifi_tests tests/virtual_wifi_tests.cpp)
 target_link_libraries(virtual_wifi_tests PRIVATE sil_runtime)
@@ -166,6 +191,13 @@ if(TARGET sil_panel)
   add_test(NAME script_engine COMMAND engine_tests "$<TARGET_FILE:pumpomat_engine>")
   set_tests_properties(script_engine PROPERTIES TIMEOUT 30)
 
+  # Use the host ArduinoJson configuration without the panel's Arduino shim.
+  add_executable(portal_json_tests tests/portal_json_tests.cpp)
+  target_include_directories(portal_json_tests PRIVATE "${PROJECT_SOURCE_DIR}/.pio/libdeps/watercontroller/ArduinoJson/src")
+  target_link_libraries(portal_json_tests PRIVATE pumpomat Qt6::Core)
+  add_dependencies(portal_json_tests pumpomat_engine)
+  add_test(NAME wifi_portal_json COMMAND portal_json_tests)
+
   add_executable(stats_tests tests/stats_tests.cpp)
   target_include_directories(stats_tests PRIVATE desktop)
   target_link_libraries(stats_tests PRIVATE sil_runtime Qt6::Core)
@@ -178,12 +210,6 @@ if(TARGET sil_panel)
   add_test(NAME statistics_recovery COMMAND stats_verification)
   set_tests_properties(statistics_storage statistics_recovery PROPERTIES TIMEOUT 30)
 
-  # A local uv/venv installation opts this build into Python scenarios.
-  set(sil_python "${PROJECT_SOURCE_DIR}/.venv/Scripts/python.exe")
-  if(NOT EXISTS "${sil_python}")
-    find_package(Python3 3.10 QUIET COMPONENTS Interpreter)
-    set(sil_python "${Python3_EXECUTABLE}")
-  endif()
   execute_process(COMMAND "${sil_python}" -c "import pytest"
     RESULT_VARIABLE pytest_check ERROR_QUIET)
   if(TARGET controller_ui)

@@ -141,6 +141,16 @@ Older builds used `PM_SSID` and `PM_PASSWORD`. These are ignored. Provision once
 
 Phone setup and SNTP work without a dashboard key. For the optional dashboard, copy [NetworkConfig.example.h](src/NetworkConfig.example.h) to the Git-ignored `src/NetworkConfig.h`, set a unique `PM_DEVICE_KEY` of at least 16 characters and rebuild. Use port 80 at the TFT address on a trusted isolated LAN. The dashboard uses plain HTTP. Keep verbose HTTP logging disabled to avoid recording form data. Set `PM_NTP` to change the time server. A configured HTTPS URL, bearer token and trusted CA PEM also enable the 30-second cloud exchange once the clock is valid. Only the firmware loop applies commands.
 
+### ESP32 cloud exchange
+
+Cloud and weather requests run sequentially on the outbound worker. Both use the ESP-IDF TLS transport. Each cloud POST opens its own connection to the configured hostname and uses only `PM_CLOUD_CA`. The weather request uses its own trust bundle and receives no cloud token.
+
+Configure an HTTPS endpoint with a DNS hostname, optional numeric port and optional path and query. URL credentials, fragments, literal IPv6 hosts and whitespace are unsupported. The [cloud POST](src/CloudPost.h) reuses one 2,049-byte buffer for the outgoing and incoming header blocks. Keep each block within 2,048 bytes including the request or status line and final blank line. The status JSON is sent separately. The device ignores response bodies and never follows redirects.
+
+Return a single command of at most 63 bytes in a complete HTTP/1.0 or HTTP/1.1 200 response. Missing or duplicate commands, 204 responses and replies arriving after a Wi-Fi session change or the five-second deadline cause no action. The controller still checks allowed paths and interlocks. A cloud command cannot start a manual watering dose.
+
+[Cloud SIL tests](tests/cloud_exchange_tests.cpp) replace the ESP-IDF socket and clock with test doubles. Run the real certificate, hostname, connection loss and heap checks on the device before deployment.
+
 ### ESP32 weather
 
 Forecasting starts disabled. Connect to Wi-Fi, wait for a valid clock, enter the location in [Setup → Open-Meteo](PHASE-A.md#open-meteo), enable **Use forecast** and save. The device sends the saved coordinates directly to **api.open-meteo.com** over HTTPS. Neither the dashboard key nor the optional cloud service is needed. Saving the setting off stops future requests. **Forget location** and save to remove the coordinates.

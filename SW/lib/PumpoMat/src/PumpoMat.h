@@ -9,15 +9,16 @@ class Application {
  public:
   explicit Application(Hal& target, Network* net=nullptr)
     : hal(target), control(target), dashboard(target.display()), network(net) {}
-  void attachNetwork(Network& net) { network=&net; }
+  void attachNetwork(Network& net) { network=&net; forecastDirty=true; }
   // A request captures the revision before leaving the controller thread.
   unsigned weatherRevision() const { return weatherGeneration; }
   bool acceptRainForecast(unsigned revision,const RainForecast& snapshot) {
     if (revision!=weatherGeneration || !weatherPolicy.enabled) return false;
-    weather=snapshot;
-    forecastDirty=true;
+    replaceForecast(snapshot);
     return true;
   }
+  // Refresh and publication run on the controller thread, in that order.
+  const ForecastResult& currentRain(int64_t utc);
   const MeterSettings& forecastSettings() const { return control.flow.settings; }
   unsigned lastWateringDay() const { return schedule.last.day; }
   void forecastStatusChanged() { if (nav.page==Page::Weather || nav.page==Page::NextWatering) dashboard.invalidate(); }
@@ -25,8 +26,7 @@ class Application {
   // Synthetic tests may supply a policy without configuring a real location.
   void setRainForecast(const ForecastPolicy& policy,const RainForecast& snapshot) {
     weatherPolicy=policy;
-    weather=snapshot;
-    forecastDirty=true;
+    replaceForecast(snapshot);
   }
 #endif
   void setup();
@@ -57,6 +57,12 @@ class Application {
   ForecastPolicy weatherPolicy;
   unsigned weatherGeneration=0;
   RainForecast weather;
+  int64_t homeUtc=0;
+  void replaceForecast(const RainForecast& snapshot) {
+    weather=snapshot;
+    homeUtc=0;
+    forecastDirty=true;
+  }
   ForecastResult rainForStart(unsigned day,unsigned minute) const;
   bool forecastDirty=true;
   StatsClaim claim;

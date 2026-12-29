@@ -1,3 +1,4 @@
+#include "ForecastMetrics.h"
 #include "RainForecast.h"
 
 namespace pumpomat {
@@ -21,6 +22,9 @@ bool RainForecast::append(int64_t endUtc,int32_t rainUm,int32_t showersUm,int po
 }
 
 ForecastResult RainForecast::evaluate(const ForecastPolicy& policy,int64_t nowUtc,int64_t startUtc) const {
+#ifdef PUMPOMAT_SIL
+  if (auto* metrics=ForecastMetrics::active()) ++metrics->evaluations;
+#endif
   using Status=ForecastResult::Status;
   if (!policy.enabled) return {Status::Disabled,0};
   if (!policy.valid()) return {Status::InvalidPolicy,0};

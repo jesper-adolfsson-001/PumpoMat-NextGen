@@ -47,7 +47,7 @@ void ForecastRefresh::receive(uint64_t id,const RainForecast& response,
 void ForecastRefresh::clearCache() {
   waiting=false;
   problem=nullptr;
-  cache=RainForecast{};
+  pending=RainForecast{};
   busy=false;
   ui.updated=updated=nextRefresh=prefetched=0;
   retries=0;
@@ -79,7 +79,7 @@ void ForecastRefresh::tick(Application& app,const Network& n,
     switching=false;
     clearCache();
     revision=app.weatherRevision();
-    if (configured) app.acceptRainForecast(revision,cache);
+    if (configured) app.acceptRainForecast(revision,pending);
   }
   const bool manual=ui.refresh;
   ui.refresh=changed=false;
@@ -115,7 +115,6 @@ void ForecastRefresh::tick(Application& app,const Network& n,
     if (online && !failedRequest && pending.evaluate(settings.weather.policy(),now,now).ready()
         && app.acceptRainForecast(revision,pending)) {
       problem=nullptr;
-      cache=pending;
       updated=started;
       ++successes;
       retries=0;
@@ -129,7 +128,7 @@ void ForecastRefresh::tick(Application& app,const Network& n,
       else { retries=0; nextRefresh=now+interval; }
     }
   }
-  const auto value=cache.evaluate(settings.weather.policy(),now,now);
+  const auto& value=app.currentRain(now);
   rainUm=value.ready() ? int64_t(value.rainUm) : -1;
   ui.state=!online ? "Offline" : busy ? "Fetching" : problem ? problem : retries ? "Retry pending" :
            updated && !value.ready() ? "Stale" : value.ready() ? (external ? "Open-Meteo" : "Simulated") : "Unavailable";

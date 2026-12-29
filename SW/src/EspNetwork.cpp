@@ -6,8 +6,9 @@
 #include <esp_timer.h>
 #include <esp_sntp.h>
 #include <WebServer.h>
-#include <WiFiClientSecure.h>
-#include <HTTPClient.h>
+#include "CloudPost.h"
+#include <memory>
+#include <new>
 #include <Network.h>
 #ifdef PM_NETWORK_CHECK
 // Link the network-enabled image without reading any private settings.
@@ -24,8 +25,11 @@
 
 namespace {
 using namespace pumpomat;
+const bool cloudEnabled=strlen(PM_DEVICE_KEY)>=16 && !strncmp(PM_CLOUD_URL,"https://",8) &&
+                        strlen(PM_CLOUD_TOKEN) && strlen(PM_CLOUD_CA);
 WifiMailbox mailbox;
-std::atomic<bool> synced{false},connected{false};
+std::atomic<bool> synced{false};
+cloud::Link connected;
 EspWifi radio;
 EspWifiStorage storage;
 WifiManager manager(radio,storage);
@@ -33,7 +37,6 @@ WifiManager manager(radio,storage);
 // runs under the lock or on the controller task.
 portMUX_TYPE guard = portMUX_INITIALIZER_UNLOCKED;
 Network snapshot;
-bool active = false;
 
 Network latest() {
   portENTER_CRITICAL(&guard);
@@ -88,7 +91,7 @@ void serve(void*) {
     const auto action=mailbox.action();
     portEXIT_CRITICAL(&guard);
     const auto now=millis();
-    if (action!=WifiAction::None) connected=false;
+    if (action!=WifiAction::None) connected.set(false,cloudEnabled);
     switch (action) {
       case WifiAction::Renew: manager.cancel(now); manager.startSetup(now); break;
       case WifiAction::Setup: manager.startSetup(now); break;
@@ -110,7 +113,7 @@ void serve(void*) {
       sntp_stop();
       synced=false;
     }
-    connected=online;
+    connected.set(online,cloudEnabled);
     if (action!=WifiAction::None || displayed!=manager.state() || now-lastDisplay>=250 || !lastDisplay) {
       auto ui=radio.display(manager,synced);
       displayed=ui.state;
@@ -135,29 +138,19 @@ void serve(void*) {
 }
 
 void exchange() {
-  Network data = latest();
-  if (!data.ready || !data.utc || !connected) return;
-  WiFiClientSecure socket;
-  socket.setCACert(PM_CLOUD_CA);
-  HTTPClient client;
-  if (!client.begin(socket,PM_CLOUD_URL)) return;
-  client.setTimeout(5000);
-  client.addHeader("Content-Type","application/json");
-  client.addHeader("Authorization",String("Bearer ")+PM_CLOUD_TOKEN);
-  const char* headers[] = {"X-PumpoMat-Command"};
-  client.collectHeaders(headers,1);
-  char body[pumpomat::Network::statusBytes];
+  cloud::Stream stream(connected);
+  Network data=latest();
+  if (!data.ready || !data.utc || !stream.remaining()) return;
+  std::unique_ptr<cloud::Buffer> buffer(new(std::nothrow) cloud::Buffer);
+  if (!buffer) return;
+  char body[Network::statusBytes];
   data.status(body,sizeof(body));
-  int code = client.POST(String(body));
-  if (code==200 && client.hasHeader(headers[0]) && connected)
-    submit(client.header(headers[0]).c_str());
-  client.end();
+  const auto action=cloud::post(stream,*buffer,PM_CLOUD_URL,PM_CLOUD_CA,PM_CLOUD_TOKEN,body);
+  if (action && stream.remaining()) submit(action);
 }
 
 // Share one outbound task so cloud and weather never allocate TLS sessions
 // concurrently. The HTTP server, Wi-Fi manager and controller stay independent.
-const bool cloudEnabled=strlen(PM_DEVICE_KEY)>=16 && !strncmp(PM_CLOUD_URL,"https://",8) &&
-                        strlen(PM_CLOUD_TOKEN) && strlen(PM_CLOUD_CA);
 QueueHandle_t requests=nullptr,replies=nullptr;
 TaskHandle_t worker=nullptr;
 uint64_t wanted=0;
@@ -195,9 +188,9 @@ bool currentRequest(const WeatherRequest& request) {
 }
 
 bool beginNetwork() {
-  active = xTaskCreate(serve,"web",14336,nullptr,1,nullptr)==pdPASS;
-  if (active && cloudEnabled) ensureWorker();
-  return active;
+  if (xTaskCreate(serve,"web",14336,nullptr,1,nullptr)!=pdPASS) return false;
+  if (cloudEnabled) ensureWorker();
+  return true;
 }
 
 void pollForecast(pumpomat::Application& app,const pumpomat::Network& net,

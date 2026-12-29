@@ -1,4 +1,5 @@
 #include "Alerts.h"
+#include "Calendar.h"
 #include <stdio.h>
 
 namespace pumpomat {
@@ -19,15 +20,9 @@ void AlertEntry::formatTime(char* line,unsigned size) const {
     return;
   }
   // Avoid host timezone and time_t width differences on the two targets.
-  unsigned days=local/86400,year=1970,month=0;
-  auto leap=[](unsigned y){return y%4==0 && (y%100!=0 || y%400==0);};
-  while (days>=365u+leap(year)) {
-    days-=365u+leap(year);
-    ++year;
-  }
-  const unsigned lengths[]={31,28u+leap(year),31,30,31,30,31,31,30,31,30,31};
-  while (days>=lengths[month]) days-=lengths[month++];
-  snprintf(line,size,"%04u-%02u-%02u %02u:%02u:%02u",year,month+1,days+1,
+  const unsigned day=local/86400;
+  const CalendarMonth date(day);
+  snprintf(line,size,"%04u-%02u-%02u %02u:%02u:%02u",date.year,date.month,unsigned(day-date.first+1),
            unsigned(local/3600%24),unsigned(local/60%60),unsigned(local%60));
 }
 

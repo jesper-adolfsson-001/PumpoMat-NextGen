@@ -100,6 +100,31 @@ void alertIds() {
   CHECK(status.find("E14 E15")!=std::string::npos && status.back()=='}');
 }
 
+void calendarBoundaries() {
+  char line[40];
+  AlertEntry event{Alert::Outlet,0,true,951782400u};
+  event.formatTime(line,sizeof(line));
+  CHECK(std::string(line)=="2000-02-29 00:00:00");
+  event.local=4107542399u;
+  event.formatTime(line,sizeof(line));
+  CHECK(std::string(line)=="2100-02-28 23:59:59");
+  ++event.local;
+  event.formatTime(line,sizeof(line));
+  CHECK(std::string(line)=="2100-03-01 00:00:00");
+
+  Network clock;
+  for (auto march : {1711843200LL,4109875200LL}) { // Last Sunday in March 2024 and 2100.
+    clock.utc=march+3599;
+    CHECK(clock.offsetMinutes()==60);
+    ++clock.utc;
+    CHECK(clock.offsetMinutes()==120);
+  }
+  clock.utc=1729987200LL+3599; // Last Sunday in October 2024.
+  CHECK(clock.offsetMinutes()==120);
+  ++clock.utc;
+  CHECK(clock.offsetMinutes()==60);
+}
+
 void alertStorage() {
   struct Store : TestBoard {
     AlertSnapshot stored;
@@ -476,6 +501,7 @@ void doseDisplay() {
 }
 
 int main() {
+  calendarBoundaries();
   weatherSettings();
   alertIds();
   alertStorage();

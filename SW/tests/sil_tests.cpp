@@ -549,6 +549,43 @@ static void stalledWeather() {
   }
 }
 
+static void forecastWindows() {
+  constexpr int64_t monday=1736139600;
+  constexpr auto fetched=monday-6*3600-30;
+  MeterRecord rec;
+  rec.weekly.enabled=rec.weather.enabled=1;
+  rec.weather.latitude=rec.weather.longitude=0;
+  Runtime r;
+  r.configureMeters(rec);
+  r.network().stockholm=false;
+  r.setClock(fetched,false);
+  auto& source=r.forecast;
+  source.useLive();
+  r.advance(4200000);
+  // Replace the snapshot without advancing UTC. The current and scheduled
+  // windows overlap but the first rainy hour precedes the scheduled start.
+  for (int rain:{1000,2000}) {
+    source.request();
+    r.advance(20000);
+    CHECK(source.ticket());
+    pumpomat::RainForecast data(fetched);
+    for (unsigned i=0;i<60;++i) {
+      const auto end=monday+(int(i)-6)*3600;
+      CHECK(data.append(end,i==1 ? 500 : i==7 ? rain : 0,0,90));
+    }
+    source.receive(source.ticket(),data,fetched,nullptr);
+    r.advance(20000);
+    CHECK(source.rainUm==rain+500 && r.network().forecast.forecastUl==uint64_t(rain)*140000);
+  }
+  source.routerOnline=false;
+  r.setClock(monday-30,false);
+  r.advance(20000);
+  CHECK(source.rainUm==2000 && r.network().forecast.requestLitres==420);
+  r.setClock(monday-29,false); // Expires inside the same local minute.
+  r.advance(20000);
+  CHECK(source.rainUm==-1 && r.network().forecast.requestLitres==700);
+}
+
 static void forecastRefresh() {
   MeterRecord rec;
   rec.weather.enabled=rec.weekly.enabled=1;
@@ -608,6 +645,7 @@ static void forecastRefresh() {
 }
 
 int main() {
+  forecastWindows();
   forecastRefresh();
   stalledWeather();
   frontPanelAndProtection();

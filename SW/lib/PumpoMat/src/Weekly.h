@@ -22,6 +22,6 @@ struct Schedule {
   bool due(const Weekly&) const;
   unsigned next(const Weekly&) const;
   DosePreview preview(const MeterSettings&,const WateringBalance&) const;
-  void describe(char* line,unsigned size,bool upcoming,const MeterSettings&,const WateringBalance& balance) const;
+  void describe(char* line,unsigned size,const MeterSettings&,const DosePreview* upcoming) const;
 };
 }

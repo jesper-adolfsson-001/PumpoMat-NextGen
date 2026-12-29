@@ -1,4 +1,5 @@
 #include "Network.h"
+#include "Calendar.h"
 #include "Alerts.h"
 #include "Watering.h"
 #include <stdio.h>
@@ -8,15 +9,9 @@ namespace pumpomat {
 static int stockholmOffset(int64_t utc) {
   // EU daylight saving starts and ends at 01:00 UTC on the last
   // Sunday of March and October. No dependence on the host timezone.
-  int64_t jan = 0;
-  int year = 1970;
-  auto leap = [](int y){return y%4==0 && (y%100!=0 || y%400==0);};
-  while (utc/86400 >= jan + 365 + leap(year)) {
-    jan += 365 + leap(year);
-    ++year;
-  }
+  const CalendarYear year{uint32_t(utc/86400)};
   auto sunday = [](int64_t day){ return (day-(day+4)%7)*86400 + 3600; };
-  const auto march = jan + 89 + leap(year);
+  const auto march = int64_t(year.first) + 89 + (year.length==366);
   return utc>=sunday(march) && utc<sunday(march+214) ? 120 : 60;
 }
 

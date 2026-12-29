@@ -31,7 +31,6 @@ class ForecastRefresh {
   uint64_t completeUs=0;
   bool failedRequest=false;
  private:
-  RainForecast cache;
   unsigned revision=0,retries=0;
   int64_t lastUtc=0,prefetched=0,started=0;
   uint64_t launched=0;

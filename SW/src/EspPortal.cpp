@@ -1,17 +1,10 @@
 #include "EspWifi.h"
 #include <WifiPortalPage.h>
-#include <cJSON.h>
+#include "PortalJson.h"
 
 using namespace pumpomat;
 
 namespace {
-void reply(WebServer& server,cJSON* value) {
-  char* json=cJSON_PrintUnformatted(value);
-  server.send(json?200:503,"application/json",json?json:"{}");
-  cJSON_free(json);
-  cJSON_Delete(value);
-}
-
 const char* problem(WifiError error) {
   switch (error) {
     case WifiError::Rejected: return "password";
@@ -23,21 +16,6 @@ const char* problem(WifiError error) {
     default: return "failed";
   }
 }
-
-bool credentials(const String& body,WifiCredentials& network) {
-  if (body.length()>768 || body.indexOf("\\u0000")>=0) return false;
-  auto obj=cJSON_ParseWithOpts(body.c_str(),nullptr,true);
-  auto name=cJSON_GetObjectItemCaseSensitive(obj,"ssid");
-  auto pass=cJSON_GetObjectItemCaseSensitive(obj,"password");
-  if (cJSON_IsString(name) && cJSON_IsString(pass) &&
-      strlen(name->valuestring)<sizeof(network.ssid) &&
-      strlen(pass->valuestring)<sizeof(network.password)) {
-    strcpy(network.ssid,name->valuestring);
-    strcpy(network.password,pass->valuestring);
-  }
-  cJSON_Delete(obj);
-  return network.valid();
-}
 }
 
 void EspWifi::scan(WebServer& server) {
@@ -47,27 +25,14 @@ void EspWifi::scan(WebServer& server) {
   }
   if (scanning && scanCount<0)
     return server.send(200,"application/json","{\"scanning\":true}");
-  auto list=cJSON_CreateArray();
-  wifi_ap_record_t records[16];
-  uint16_t count=16;
-  if (scanning && esp_wifi_scan_get_ap_records(&count,records)==ESP_OK) {
-    for (unsigned i=0;i<count;++i) {
-      auto& ap=records[i];
-      if (!ap.ssid[0]) continue;
-      bool duplicate=false;
-      for (unsigned j=0;j<i;++j)
-        if (!strcmp((char*)records[j].ssid,(char*)ap.ssid) && records[j].authmode==ap.authmode)
-          duplicate=true;
-      if (duplicate) continue;
-      auto item=cJSON_CreateObject();
-      cJSON_AddStringToObject(item,"ssid",(char*)ap.ssid);
-      cJSON_AddNumberToObject(item,"signal",ap.rssi);
-      cJSON_AddBoolToObject(item,"locked",ap.authmode!=WIFI_AUTH_OPEN);
-      cJSON_AddItemToArray(list,item);
-    }
-  }
+  wifi_ap_record_t records[portal::maxNetworks];
+  uint16_t count=portal::maxNetworks;
+  if (!scanning || esp_wifi_scan_get_ap_records(&count,records)!=ESP_OK) count=0;
   scanning=false;
-  reply(server,list);
+  String list;
+  if (!portal::scan(records,count,WIFI_AUTH_OPEN,list))
+    return server.send(503,"application/json","{}");
+  server.send(200,"application/json",list);
 }
 
 void EspWifi::portal(WebServer& server,WifiManager& manager) {
@@ -89,17 +54,15 @@ void EspWifi::portal(WebServer& server,WifiManager& manager) {
   }
   if (!local || server.header("X-Setup-Key")!=key) return deny();
   if (get && path=="/status") {
-    auto obj=cJSON_CreateObject();
     const bool testing=manager.state()==WifiState::Testing;
     const char* state=finishing?"connected":!testing?"ready":
                       link()==WifiLink::WaitingForIp?"dhcp":"joining";
-    cJSON_AddStringToObject(obj,"state",state);
-    cJSON_AddStringToObject(obj,"error",problem(manager.error()));
-    cJSON_AddStringToObject(obj,"ssid",target);
-    cJSON_AddNumberToObject(obj,"seconds",(manager.setupRemaining(millis())+999)/1000);
-    cJSON_AddBoolToObject(obj,"simulated",false);
-    if (finishing) cJSON_AddStringToObject(obj,"address",address().toString().c_str());
-    return reply(server,obj);
+    portal::Response reply;
+    const String ip=finishing ? address().toString() : String();
+    if (!reply.status(state,problem(manager.error()),target,(manager.setupRemaining(millis())+999)/1000,
+                      finishing ? ip.c_str() : nullptr))
+      return server.send(503,"application/json","{}");
+    return server.send(200,"application/json",reply.bytes);
   }
   if (finishing || !manager.setupRemaining(millis())) return deny();
   if (get && path=="/scan") {
@@ -115,7 +78,9 @@ void EspWifi::portal(WebServer& server,WifiManager& manager) {
   }
   if (path=="/connect") {
     WifiCredentials network;
-    if (!credentials(server.arg("plain"),network)) return server.send(400,"application/json","{}");
+    const auto& body=server.arg("plain");
+    if (!portal::credentials(body.c_str(),body.length(),network))
+      return server.send(400,"application/json","{}");
     return server.send(manager.submit(network,millis())?202:409,"application/json","{}");
   }
   deny();
