@@ -262,7 +262,17 @@ void StatsView::move(bool older) {
   }
 }
 
-bool StatsView::input(bool left,bool middle,bool right) {
+bool StatsView::input(bool left,bool middle,bool right,bool forecastReady) {
+  if (screen==Forecast) {
+    if (mode==Browse) {
+      if (middle) mode=Chart;
+      else if (left && forecastIndex) --forecastIndex;
+      else if (right && forecastIndex+1<forecastCount) ++forecastIndex;
+    } else if (left) return true;
+    else if (middle && forecastReady) mode=Browse;
+    else if (right) { screen=Lawn; dirty=true; }
+    return false;
+  }
   if (mode==Browse) {
     if (middle) mode=Chart;
     else if (left || right) move(left);
@@ -284,7 +294,7 @@ bool StatsView::input(bool left,bool middle,bool right) {
     }
   } else if (left) return true;
   else if (screen==Year) {
-    if (middle || right) { screen=middle ? returnScreen : Lawn; dirty=true; }
+    if (middle || right) { screen=middle ? returnScreen : (forecastCount ? Forecast : Lawn); forecastIndex=0; dirty=true; }
   } else if (middle) {
     mode=Options;
     option=Scroll;

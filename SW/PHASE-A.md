@@ -9,12 +9,14 @@ After the Sprinkl splash, release any held buttons. The left, centre and right b
 | Page | Left | Centre | Right |
 |---|---|---|---|
 | Home | [Water](PHASE-B.md) | Setup | Stats. |
+| Stats. · Rain Forecast (when enabled) | Home | Browse | Lawn |
+| Stats. · Forecast Browse | Prev | Done | Next |
 | Stats. · Lawn Water | Home | Options | Rain |
 | Stats. · Estimated rain | Home | Options | Water |
 | Stats. · Watering | Home | Options | Tap fill |
 | Stats. · Tap fill | Home | Options | Pump-out |
 | Stats. · Rain pump-out | Home | Options | YTD |
-| Stats. · Year to date | Home | Chart | Lawn |
+| Stats. · Year to date | Home | Chart | Forecast or Lawn |
 | Chart options | Done | Next | Browse, Change or Go |
 | Browse history | Older | Done | Newer |
 | Alerts | Back | Previous, Clear or Ack | Next |
@@ -31,7 +33,9 @@ After the Sprinkl splash, release any held buttons. The left, centre and right b
 
 **Sprinkl Home** shows the local weekday and clock, tank, inlet and outlet rates, rain credit and the last and next weekly events. The round status light on Home and every menu follows the physical LED. Each two-second cycle shows one long green flash for normal operation, two short yellow flashes for a warning or three short red flashes for an error. The light dims between flashes and the Wi-Fi ring stays steady. Open **Setup → Alerts** for the cause.
 
-Open **Stats.** to see **Lawn Water**. The right key cycles through **Estimated Rain**, **Watering**, **Tap Fill**, **Rain Pump-Out** and **YTD**, then returns to Lawn Water. The rain chart uses the collection area at the time of discharge. A 300 L automatic pump-out from a 30 m² collector represents 10 mm of estimated rain. The extra 2.14 mm applied over a 140 m² lawn also appears on Lawn Water.
+With Open-Meteo enabled, **Stats.** opens **Rain Forecast**. The forecast clock and labels use local time at the saved coordinates once a live forecast arrives. Simulated replays use the controller clock. Changing the location leaves the watering schedule and history clock unchanged. Each bar covers six hours, starting with the next six hours. Bright cyan counts toward Home's forecast and dark cyan falls below the POP threshold. The yellow line shows the highest hourly precipitation probability in each block on the right-hand scale. The labels below the bars show local start hours and vertical lines mark a new day. **Browse** shows the exact interval, total and qualifying amounts, and peak POP. **Done** returns to the graph. **Lawn** opens the history charts.
+
+With forecasting off, **Stats.** opens **Lawn Water**. The right key cycles through **Estimated Rain**, **Watering**, **Tap Fill**, **Rain Pump-Out** and **YTD**, then returns to the first screen. The rain chart uses the collection area at the time of discharge. A 300 L automatic pump-out from a 30 m² collector represents 10 mm of estimated rain. The extra 2.14 mm applied over a 140 m² lawn also appears on Lawn Water.
 
 **Lawn Water** stacks estimated rain (blue), pump-out irrigation (green), scheduled delivery (orange) and manual watering (purple). The total is always in mm. Select **Options → Period → Weekly** for the dashed target line and percentage of the current weekly goal. The four-week average uses completed weeks. A dash indicates insufficient history or a gap. See the [worked example](WATERING-PLAN.md#watering-9--lawn-water).
 

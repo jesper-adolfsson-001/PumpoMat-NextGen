@@ -12,6 +12,62 @@ constexpr int64_t h=3600, start=1736139600; // 2025-01-06 05:00 UTC
 static_assert(start%h==0,"Use a UTC hour boundary");
 static_assert(sizeof(RainForecast)<=576,"Keep the ESP32 snapshot bounded");
 
+void locationTime() {
+  constexpr int64_t spring=1743296400; // 2025-03-30 01:00 UTC
+  RainForecast sweden(spring-h);
+  sweden.setZone(60,"Europe/Stockholm");
+  CHECK(sweden.localTime(spring-1)==spring-1+h);
+  CHECK(sweden.localTime(spring)==spring+2*h);
+  constexpr int64_t fall=1762063200; // 2025-11-02 06:00 UTC
+  RainForecast ny(fall-2*h);
+  ny.setZone(-240,"America/New_York");
+  CHECK(ny.localTime(fall-1)==fall-1-4*h);
+  CHECK(ny.localTime(fall)==fall-5*h);
+  RainForecast after(fall);
+  after.setZone(-300,"America/New_York");
+  CHECK(after.localTime(fall)==fall-5*h);
+  RainForecast fixed(start);
+  CHECK(!fixed.hasZone());
+  fixed.setZone(345,"Asia/Kathmandu");
+  CHECK(fixed.localTime(start)==start+20700);
+  fixed.setZone(-210,"Unknown/Location");
+  CHECK(fixed.localTime(start)==start-12600);
+  fixed.setZone(0,"Etc/UTC");
+  CHECK(fixed.hasZone() && fixed.localTime(start)==start);
+}
+
+void chart() {
+  RainForecast f(start);
+  ForecastPolicy p;
+  ForecastChart c;
+  const auto now=start+h/2;
+  CHECK(f.chart(p,now,c)==Status::Disabled);
+  p.enabled=true;
+  CHECK(f.chart(p,now,c)==Status::Missing);
+  CHECK(f.append(start+h,2000,0,29));
+  CHECK(f.chart(p,now,c)==Status::Incomplete);
+  CHECK(f.append(start+2*h,1000,500,30));
+  for (int i=3;i<=97;++i) CHECK(f.append(start+i*h,i==7 ? 2000 : 0,0,i==7 ? 90 : 0));
+  for (unsigned hours:{6u,12u,48u,96u}) {
+    p.hours=hours;
+    CHECK(f.chart(p,now,c)==Status::Ready && c.count==hours/6 && c.ageMinutes==30);
+    CHECK(c.blocks[0].totalUm==3500 && c.blocks[0].eligibleUm==2500 && c.blocks[0].peakPop==90);
+    if (hours>6) {
+      CHECK(c.blocks[1].totalUm==1000 && c.blocks[1].eligibleUm==1000 && c.blocks[1].peakPop==90);
+      CHECK(c.totalUm==4500);
+    }
+    uint64_t counted=0;
+    for (unsigned i=0;i<c.count;++i) counted+=c.blocks[i].eligibleUm;
+    CHECK(counted==f.evaluate(p,now,now).rainUm);
+  }
+  p.minimumPop=100;
+  CHECK(f.chart(p,now,c)==Status::Ready && c.blocks[0].eligibleUm==0 && c.totalUm==4500);
+  p.minimumPop=0;
+  CHECK(f.chart(p,now,c)==Status::Ready && c.blocks[0].eligibleUm==3500);
+  CHECK(f.chart(p,start+7*h,c)==Status::Stale);
+  CHECK(f.chart(p,0,c)==Status::InvalidClock);
+}
+
 void filter() {
   RainForecast f(start);
   ForecastPolicy p;
@@ -107,6 +163,8 @@ void malformed() {
 }
 
 int main() {
+  locationTime();
+  chart();
   filter();
   edges();
   maxWindow();

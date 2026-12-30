@@ -288,9 +288,10 @@ void Dashboard::home(const Controls& c,const Watering& job,bool testing,unsigned
     else snprintf(predicted,sizeof(predicted),"%u.%u",unsigned(tenths/10),unsigned(tenths%10));
     snprintf(line,sizeof(line),"%u.%u",credit/10,credit%10);
     const int left=int(strlen(line)),right=int(strlen(predicted));
-    // Use the cloud's space only when both amounts are unusually wide.
+    // Center between the cloud and the screen edge. For wider readings,
+    // keep the unit on screen by expanding left into the cloud's space.
     const int width=6*(left+right+4);
-    const int x=width>72 ? 158-width : 86;
+    const int x=width>72 ? 158-width : 86+(72-width)/2;
     if (x<85) d.fillRect(68,60,92,15,0);
     text(x,64,line,lime);
     text(x+6*left,64,"/",muted);

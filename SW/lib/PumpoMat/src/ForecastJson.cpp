@@ -1,6 +1,7 @@
 #include "ForecastJson.h"
 #include <ArduinoJson.h>
 #include <math.h>
+#include <string.h>
 #include <initializer_list>
 
 namespace pumpomat {
@@ -14,6 +15,42 @@ bool depth(JsonVariantConst value,int32_t& um) {
 }
 }
 
+namespace {
+struct Zone { const char* names; uint16_t first,count; };
+#include "ForecastZones.inc"
+}
+
+void RainForecast::setZone(int offsetMinutes,const char* name) {
+  offset=offsetMinutes;
+  transition=0;
+  shift=0;
+  // The provider offset is authoritative at fetch time, including for
+  // unknown zone names. Only look for a change within this snapshot.
+  if (!name || !*name || strchr(name,'|')) return;
+  const size_t length=strlen(name);
+  for (const auto& zone:zones) {
+    const char* pos=zone.names+1;
+    while ((pos=strstr(pos,name))) {
+      if (pos[-1]=='|' && pos[length]=='|') {
+        for (unsigned i=zone.first;i<zone.first+zone.count;++i) {
+          // High 24 bits are minutes since epochMinute. Low byte is a
+          // signed change in quarter hours (including Lord Howe's 30 min).
+          const auto value=changes[i];
+          const auto instant=(epochMinute+(value>>8))*60;
+          if (instant<=fetched) continue;
+          if (instant-fetched<=capacity*3600) {
+            transition=instant;
+            shift=int8_t(value & 255)*15;
+          }
+          break;
+        }
+        return;
+      }
+      ++pos;
+    }
+  }
+}
+
 bool parseForecast(const char* bytes,size_t length,int64_t received,RainForecast& result) {
   constexpr unsigned count=RainForecast::capacity;
   // Fixed arena sized for four hourly arrays, metadata, keys and unit strings.
@@ -22,6 +59,7 @@ bool parseForecast(const char* bytes,size_t length,int64_t received,RainForecast
   filter["latitude"]=true;
   filter["longitude"]=true;
   filter["utc_offset_seconds"]=true;
+  filter["timezone"]=true;
   for (const char* key:{"time","rain","showers","precipitation_probability"}) {
     filter["hourly_units"][key]=true;
     filter["hourly"][key]=true;
@@ -36,7 +74,7 @@ bool parseForecast(const char* bytes,size_t length,int64_t received,RainForecast
   const JsonObjectConst hourly=root["hourly"];
   if (!root["latitude"].is<double>() || !root["longitude"].is<double>() ||
       !(fabs(root["latitude"].as<double>())<=90 && fabs(root["longitude"].as<double>())<=180) ||
-      !root["utc_offset_seconds"].is<int>() || root["utc_offset_seconds"].as<int>()!=0 ||
+      !root["utc_offset_seconds"].is<int>() ||
       units["time"]!="unixtime" || units["rain"]!="mm" || units["showers"]!="mm" ||
       units["precipitation_probability"]!="%") return false;
   const JsonArrayConst times=hourly["time"],rain=hourly["rain"],showers=hourly["showers"];
@@ -46,7 +84,10 @@ bool parseForecast(const char* bytes,size_t length,int64_t received,RainForecast
   // Accept an hour boundary during retrieval. append checks the entire grid.
   const int64_t first=times[0].as<int64_t>(),hour=received/3600*3600;
   if (received<=0 || first<hour-3600 || first>hour+3600) return false;
+  const int offset=root["utc_offset_seconds"];
+  if (offset < -12*3600 || offset > 14*3600 || offset%60) return false;
   RainForecast candidate(received);
+  candidate.setZone(offset/60,root["timezone"].as<const char*>());
   auto a=rain.begin(),b=showers.begin(),p=pop.begin();
   for (JsonVariantConst t:times) {
     int32_t r,s;

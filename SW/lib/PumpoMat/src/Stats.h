@@ -75,7 +75,8 @@ class StatsHistory {
 };
 // A compact snapshot keeps file reads out of the display refresh path.
 struct StatsView {
-  enum Screen { Lawn, Rain, Water, Tap, PumpOut, Year };
+  enum Screen { Lawn, Rain, Water, Tap, PumpOut, Year, Forecast };
+  uint8_t forecastCount=0,forecastIndex=0;
   enum Mode { Chart, Options, Browse };
   enum Option { Scroll, Period, Latest, Summary, Units, OptionCount };
   struct Bar {
@@ -98,7 +99,7 @@ struct StatsView {
   bool canMove(bool older) const;
   void move(bool older);
   void latest();
-  bool input(bool left,bool middle,bool right); // true returns Home
+  bool input(bool left,bool middle,bool right,bool forecastReady=true); // true returns Home
   uint64_t targetUm=0,averageUm=0;
   bool averageAvailable=false;
   unsigned targetPercent() const;

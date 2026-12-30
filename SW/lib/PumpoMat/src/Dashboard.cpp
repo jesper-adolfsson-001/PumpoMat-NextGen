@@ -1,4 +1,5 @@
 #include "Dashboard.h"
+#include "Network.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -241,7 +242,9 @@ void Dashboard::formatRain(char* line,unsigned size,const Controls& c) {
 }
 
 void Dashboard::render(const Navigation& nav,const Controls& c,const Watering& job,unsigned pressed,bool led,
-                       uint32_t now,const Schedule& schedule,const DosePreview& dose) {
+                       uint32_t now,const Schedule& schedule,const RainForecast& weather,const Network* network) {
+  static const DosePreview noClock{};
+  const auto& dose=network ? network->forecast : noClock;
   const int minute=schedule.minute;
   const auto& f=c.flow;
   const bool calibrating=nav.page==Page::Wizard;
@@ -298,7 +301,7 @@ void Dashboard::render(const Navigation& nav,const Controls& c,const Watering& j
     const char* titles[]={"Sprinkl","DEV.MODE","SETUP","RAIN PUMP-OUT","ALERT HISTORY",
       "CALIBRATION","WATER NOW","REVIEW","MANUAL JOB","FLOW / TIMING","RAIN CREDIT","CLEAR RAIN","WEEKLY WATER","WATERING DAYS","WEEKLY WATER","TIMED WEEKLY","FACTORY RESET","STATS.","","WI-FI","CLEAR STATS","CLEAR STATS","NEXT WATERING","OPEN-METEO"};
     const uint16_t bg=nav.page==Page::Test ? teal : navy;
-    const char* title=nav.page==Page::Stats ? (stats.mode==StatsView::Options ? "CHART OPTIONS" : stats.screen==StatsView::Year ? "YEAR TO DATE" :
+    const char* title=nav.page==Page::Stats ? (stats.screen==StatsView::Forecast ? "RAIN FORECAST" : stats.mode==StatsView::Options ? "CHART OPTIONS" : stats.screen==StatsView::Year ? "YEAR TO DATE" :
                       stats.screen==StatsView::Tap ? "TAP FILL" : stats.screen==StatsView::Rain ? "ESTIMATED RAIN" :
                       stats.screen==StatsView::PumpOut ? "RAIN PUMP-OUT" : stats.screen==StatsView::Lawn ? "LAWN WATER" : "WATERING") :
                       nav.page==Page::RainEdit && nav.row==SetupRow::Minimum ? "WEEKLY WATER" :
@@ -311,7 +314,10 @@ void Dashboard::render(const Navigation& nav,const Controls& c,const Watering& j
                       nav.page==Page::Calibration && nav.row==SetupRow::Brightness ? "BACKLIGHT" :
                       titles[unsigned(nav.page)];
     text(5,5,title,white,bg);
-    if (minute>=0) snprintf(line,sizeof(line),"%02d:%02d",minute/60,minute%60);
+    const bool forecast=nav.page==Page::Stats && stats.screen==StatsView::Forecast;
+    const int displayMinute=forecast && minute>=0 && network && weather.hasZone()
+        ? int(weather.localTime(network->utc)/60%1440) : minute;
+    if (displayMinute>=0) snprintf(line,sizeof(line),"%02d:%02d",displayMinute/60,displayMinute%60);
     else strcpy(line,"--:--");
     text(102,5,line,muted,bg);
     if (nav.page==Page::Weather) {
@@ -319,7 +325,9 @@ void Dashboard::render(const Navigation& nav,const Controls& c,const Watering& j
     } else if (nav.page==Page::Wifi) {
       wifiPanel(nav,pressed);
     } else if (nav.page==Page::Stats) {
-      statsPanel(stats,pressed,minute>=0);
+      if (stats.screen==StatsView::Forecast)
+        forecastPanel(weather,f.settings.weather.policy(),minute>=0 ? network : nullptr,pressed);
+      else statsPanel(stats,pressed,minute>=0);
     } else if (nav.page==Page::NextWatering) {
       nextWatering(c,schedule,dose,nav.draft!=f.settings,pressed);
     } else if (nav.weeklyPage()) weeklyPanel(nav,pressed);

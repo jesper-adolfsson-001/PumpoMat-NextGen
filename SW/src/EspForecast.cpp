@@ -47,7 +47,7 @@ void fetchWeather(const WeatherRequest& request,WeatherReply& reply) {
   char query[224];
   const int size=snprintf(query,sizeof(query),
       "latitude=%.6f&longitude=%.6f&hourly=rain,showers,precipitation_probability"
-      "&timeformat=unixtime&timezone=GMT&precipitation_unit=mm&forecast_hours=%u",
+      "&timeformat=unixtime&timezone=auto&precipitation_unit=mm&forecast_hours=%u",
       request.latitude/1e6,request.longitude/1e6,pumpomat::RainForecast::capacity);
   if (size<=0 || size>=int(sizeof(query))) { reply.error="Bad request"; return; }
   esp_http_client_config_t cfg{};

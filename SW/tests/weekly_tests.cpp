@@ -217,6 +217,7 @@ void forecastDispatch() {
 
   pumpomat::Network clock;
   clock.utc=1743296340; // Stockholm skips 02:30 in March.
+  CHECK(clock.localTime(clock.utc+60)-clock.localTime(clock.utc)==3660);
   CHECK(!clock.startUtc(unsigned(clock.utc/day),150));
   clock.utc=1761438599; // First 02:30 in October.
   CHECK(clock.startUtc(unsigned(clock.utc/day),150)==1761438600);

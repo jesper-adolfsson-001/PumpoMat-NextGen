@@ -72,7 +72,7 @@ def result(sil):
 # Expected result
 #   Only rain plus showers qualify. Invalid responses preserve the last usable forecast.
 @pytest.mark.parametrize("fault", ["missing", "length", "null", "units", "gap", "probability",
-                                   "negative", "location", "oversize", "timeout", "429", "503"])
+                                   "negative", "location", "offset", "oversize", "timeout", "429", "503"])
 def test_live_weather_cache(sil: Session, weather_server, fault):
     server = weather_server
     first = result(sil)
@@ -95,6 +95,8 @@ def test_live_weather_cache(sil: Session, weather_server, fault):
         data["rain"][10] = -1
     elif fault == "location":
         server.response["latitude"] = 100
+    elif fault == "offset":
+        server.response["utc_offset_seconds"] = 15 * 3600
     elif fault == "oversize":
         error, server.response = "Too large", "x" * 40000
     elif fault == "timeout":

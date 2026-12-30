@@ -307,7 +307,7 @@ void Application::navigate(unsigned edges,unsigned step) {
     return;
   }
   if (nav.page==Page::Stats) {
-    if (dashboard.stats.input(left,middle,right)) nav=Navigation{};
+    if (dashboard.stats.input(left,middle,right,schedule.minute>=0 && schedule.homeRain.ready())) nav=Navigation{};
     dashboard.invalidate();
     return;
   }
@@ -581,7 +581,9 @@ void Application::navigate(unsigned edges,unsigned step) {
     nav.draft=control.flow.settings;
   } else if (right) {
     nav.page=Page::Stats;
-    dashboard.stats.screen=StatsView::Lawn;
+    dashboard.stats.forecastCount=weatherPolicy.enabled ? weatherPolicy.hours/ForecastChart::hours : 0;
+    dashboard.stats.forecastIndex=0;
+    dashboard.stats.screen=dashboard.stats.forecastCount ? StatsView::Forecast : StatsView::Lawn;
     dashboard.stats.mode=StatsView::Chart;
     dashboard.stats.latest();
   }
@@ -892,6 +894,10 @@ void Application::publish() {
   if (forecastDirty) {
     const auto& weekly=control.flow.settings.weekly;
     currentRain(n.utc);
+    if (nav.page==Page::Stats && dashboard.stats.screen==StatsView::Forecast) {
+      if (!schedule.homeRain.ready()) dashboard.stats.mode=StatsView::Chart;
+      dashboard.invalidate();
+    }
     const auto next=rainForStart(schedule.next(weekly),weekly.minute);
     if (next.status!=schedule.nextRain.status || next.rainUm!=schedule.nextRain.rainUm)
       dashboard.invalidate();
@@ -929,9 +935,8 @@ void Application::refresh() {
     brightness=target;
   }
   if (!asleep) {
-    static const DosePreview noClock{};
     dashboard.render(nav,control,job,waking ? 0 : keys.pressed,light.on,now,schedule,
-                     network ? network->forecast : noClock);
+                     weather,network);
   }
 }
 
@@ -1079,7 +1084,7 @@ void Application::loop() {
   if (!control.active() && !job.active() && !nav.run.active()) {
     const auto queued=pendingCount;
     flushStats(hal.millis());
-    if (nav.page==Page::Stats) {
+    if (nav.page==Page::Stats && dashboard.stats.screen!=StatsView::Forecast) {
       auto& stats=dashboard.stats;
       if (!viewingStats || previousDay!=eventDay() || queued!=pendingCount) stats.dirty=true;
       if (stats.dirty && stats.mode!=StatsView::Options) {

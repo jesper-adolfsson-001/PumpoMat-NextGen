@@ -1,4 +1,5 @@
 #include "Dashboard.h"
+#include "Network.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -17,6 +18,115 @@ void quantity(char* value,size_t size,uint64_t amount,bool estimated,bool depth)
   if (end[-1]=='.') --end;
   strcpy(end,depth ? " mm" : " L");
 }
+}
+
+namespace {
+void millimetres(char (&s)[12],uint64_t um) {
+  const auto tenth=(um+50)/100;
+  if (um && !tenth) strcpy(s,"<0.1");
+  else if (tenth>9999) strcpy(s,">999");
+  else snprintf(s,sizeof(s),"%u.%u",unsigned(tenth/10),unsigned(tenth%10));
+}
+}
+
+void Dashboard::forecastPanel(const RainForecast& weather,const ForecastPolicy& policy,
+                              const Network* clock,unsigned pressed) {
+  using Status=ForecastResult::Status;
+  ForecastChart data;
+  const auto status=weather.chart(policy,clock ? clock->utc : 0,data);
+  if (status!=Status::Ready) {
+    const char* reason=status==Status::InvalidClock ? "Clock unavailable" :
+                       status==Status::Stale ? "Forecast stale" :
+                       status==Status::Missing ? "No forecast yet" :
+                       status==Status::Incomplete ? "Incomplete forecast" : "Invalid forecast";
+    text(6,46,reason,amber);
+    if (provider) text(6,65,provider->state,muted);
+    keys("Home","","Lawn",pressed);
+    return;
+  }
+  constexpr uint16_t low=0x0350,yellow=0xffe0;
+  constexpr int left=25,width=112,base=94;
+  constexpr int seconds=ForecastChart::hours*3600;
+  const bool browse=stats.mode==StatsView::Browse;
+  const unsigned index=stats.forecastIndex;
+  const int top=browse ? 60 : 47,height=base-top;
+  auto local=[&](unsigned i){
+    const auto instant=clock->utc+i*seconds;
+    return weather.hasZone() ? weather.localTime(instant) : clock->localTime(instant);
+  };
+  char line[48],mm[12];
+  if (browse) {
+    const auto& block=data.blocks[index];
+    const auto a=local(index),b=local(index+1);
+    snprintf(line,sizeof(line),"%s %02u:%02u - %s %02u:%02u",Schedule::name(unsigned(a/86400)),
+             unsigned(a/3600%24),unsigned(a/60%60),Schedule::name(unsigned(b/86400)),
+             unsigned(b/3600%24),unsigned(b/60%60));
+    text(16,21,line,white);
+    millimetres(mm,block.totalUm);
+    snprintf(line,sizeof(line),"Rain %s mm",mm);
+    text(4,34,line,white);
+    snprintf(line,sizeof(line),"Peak %u%%",block.peakPop);
+    text(98,34,line,yellow);
+    millimetres(mm,block.eligibleUm);
+    snprintf(line,sizeof(line),"Counts %s mm (>= %u%%)",mm,policy.minimumPop);
+    text(4,46,line,cyan);
+    keys(index ? "Prev" : "","Done",index+1<data.count ? "Next" : "",pressed);
+  } else {
+    millimetres(mm,data.totalUm);
+    snprintf(line,sizeof(line),"%uh  %s mm",policy.hours,mm);
+    text(4,21,line,white);
+    const bool offline=provider && !strcmp(provider->state,"Offline");
+    snprintf(line,sizeof(line),offline ? "Off %um" : "%um ago",data.ageMinutes);
+    text(157-int(strlen(line))*6,21,line,offline ? amber : muted);
+    d.fillRect(4,34,6,6,cyan);
+    text(13,33,"Counts",white);
+    d.fillRect(55,34,6,6,low);
+    text(64,33,"Low POP",white);
+    d.drawFastHLine(111,37,10,yellow);
+    d.fillCircle(116,37,2,yellow);
+    text(124,33,"Peak%",yellow);
+    keys("Home","Browse","Lawn",pressed);
+  }
+
+  uint64_t scale=1000;
+  for (unsigned i=0;i<data.count;++i)
+    if (data.blocks[i].totalUm>scale) scale=(data.blocks[i].totalUm+999)/1000*1000;
+  if (scale>999000) strcpy(line,">999");
+  else snprintf(line,sizeof(line),"%u",unsigned(scale/1000));
+  text(left-2-int(strlen(line))*6,top-3,line,cyan);
+  text(10,base-height/2-3,"mm",cyan);
+  text(16,base-3,"0",cyan);
+  text(140,top-3,"100",yellow);
+  text(146,base-height/2-3,"50",yellow);
+  text(152,base-3,"0",yellow);
+  auto edge=[&](unsigned i){ return left+int(i*width/data.count); };
+  if (browse) d.fillRect(edge(index),top,edge(index+1)-edge(index),height,highlight);
+  for (int j=0;j<=2;++j) d.drawFastHLine(left,base-height*j/2,width,grid);
+  for (unsigned i=0;i<data.count;++i) {
+    const auto& block=data.blocks[i];
+    const int x=edge(i),w=edge(i+1)-x,mid=x+w/2;
+    if (i && local(i)/86400!=local(i-1)/86400) d.drawLine(x,top,x,base,muted);
+    const int inset=w>28 ? w/4 : 1;
+    int bright=int(block.eligibleUm*height/scale);
+    if (block.eligibleUm && !bright) bright=1;
+    int total=int(block.totalUm*height/scale);
+    if (block.totalUm>block.eligibleUm && total<=bright) total=bright+1;
+    if (total>bright) d.fillRect(x+inset,base-total,w-2*inset,total-bright,low);
+    if (bright) d.fillRect(x+inset,base-bright,w-2*inset,bright,cyan);
+    if (data.count<=8 || i%2==0) {
+      snprintf(line,sizeof(line),"%02u",unsigned(local(i)/3600%24));
+      text(mid-6,101,line,muted);
+    }
+    if (browse && index==i) d.drawFastHLine(x,98,w,white);
+  }
+  int lastX=0,lastY=0;
+  for (unsigned i=0;i<data.count;++i) {
+    const int x=(edge(i)+edge(i+1))/2,y=base-int(data.blocks[i].peakPop*height+50)/100;
+    if (i) d.drawLine(lastX,lastY,x,y,yellow);
+    d.fillCircle(x,y,1,yellow);
+    lastX=x;
+    lastY=y;
+  }
 }
 
 void Dashboard::statsPanel(const StatsView& view,unsigned pressed,bool clockValid) {
@@ -43,7 +153,7 @@ void Dashboard::statsPanel(const StatsView& view,unsigned pressed,bool clockVali
   if (view.mode==V::Browse)
     keys(view.canMove(true) ? "Older" : "","Done",view.canMove(false) ? "Newer" : "",pressed);
   else {
-    const char* next[]={"Rain","Water","Tap fill","Pump-out","YTD","Lawn"};
+    const char* next[]={"Rain","Water","Tap fill","Pump-out","YTD",view.forecastCount ? "Forecast" : "Lawn"};
     keys("Home",year ? "Chart" : "Options",next[view.screen],pressed);
   }
   if (!clockValid || view.result!=StatsResult::Ok) {

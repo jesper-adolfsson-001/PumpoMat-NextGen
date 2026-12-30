@@ -250,6 +250,129 @@ static void nextWateringPanel() {
   }
 }
 
+static void forecastLocalTime() {
+  Panel lcd;
+  Runtime r(&lcd);
+  MeterRecord rec;
+  rec.weather.enabled=1;
+  rec.weather.latitude=rec.weather.longitude=0;
+  r.configureMeters(rec);
+  constexpr int64_t now=1736139600;
+  r.network().stockholm=false;
+  r.setClock(now,true);
+  r.advance(4300000);
+  pumpomat::RainForecast snapshot(now);
+  for (int i=1;i<=49;++i) CHECK(snapshot.append(now+3600*i,100,0,80));
+  auto show=[&](int offset) {
+    snapshot.setZone(offset,offset ? "Asia/Kathmandu" : "Etc/UTC");
+    r.setRainForecast(rec.weather.policy(),snapshot);
+    r.advance(50000);
+  };
+  show(0);
+  const auto tap=[&](Input key){
+    r.setInput(key,false); r.advance(25000);
+    r.setInput(key,true); r.advance(25000);
+  };
+  tap(Input::PumpKey);
+  CHECK(lcd.labels[1]=="Browse");
+  const auto before=lcd.pixels.copy();
+  show(345);
+  CHECK(before.copy(102,5,30,8)!=lcd.pixels.copy(102,5,30,8));
+  CHECK(before.copy(0,100,160,10)!=lcd.pixels.copy(0,100,160,10));
+  tap(Input::RearmKey);
+  CHECK(lcd.pixels.save("forecast-kathmandu.png"));
+  const auto range=lcd.pixels.copy(0,20,160,10);
+  show(0);
+  CHECK(range!=lcd.pixels.copy(0,20,160,10));
+  CHECK(r.network().offsetMinutes()==0);
+}
+
+static void forecastChart() {
+  {
+    Panel lcd;
+    Runtime r(&lcd);
+    MeterRecord rec;
+    rec.weekly.enabled=rec.weather.enabled=1;
+    rec.weather.latitude=rec.weather.longitude=0;
+    r.configureMeters(rec);
+    constexpr int64_t due=1736139600;
+    r.network().stockholm=false;
+    r.setClock(due-60,true);
+    r.forecast.link=VirtualForecast::Link::Offline;
+    r.forecast.configure({{due,2000,0,80}});
+    r.advance(4300000);
+    r.setInput(Input::PumpKey,false); r.advance(25000);
+    r.setInput(Input::PumpKey,true); r.advance(25000);
+    CHECK(lcd.labels[1].isEmpty() && lcd.labels[2]=="Lawn");
+    r.forecast.link=VirtualForecast::Link::Online;
+    r.advance(1100000);
+    CHECK(lcd.labels[1]=="Browse" && r.network().forecast.requestLitres==420);
+    r.setClock(due,true);
+    r.advance(50000);
+    CHECK(r.network().weeklyJob && r.network().requested==420 && lcd.labels[1]=="STOP");
+  }
+  constexpr int64_t monday=1736139600;
+  for (unsigned hours:{6u,48u,96u}) {
+    Panel lcd;
+    Runtime r(&lcd);
+    MeterRecord rec;
+    rec.weather.enabled=1;
+    rec.weather.hours=hours;
+    rec.weather.latitude=rec.weather.longitude=0;
+    unsigned writes=0;
+    r.configureMeters(rec,[&](const MeterRecord&){++writes;return true;});
+    r.network().stockholm=false;
+    r.setClock(monday-60,true);
+    std::vector<ForecastHour> samples;
+    for (int i=0;i<16;++i) {
+      const int peak[]={45,80,95,20,0,50,65,15};
+      const int rain[]={800,3100,1800,1100,0,400,2300,250};
+      samples.push_back({monday+i*21600,rain[i%8],0,peak[i%8]});
+      if (!(i%3)) samples.push_back({monday+i*21600+3600,0,650,25});
+    }
+    r.forecast.configure(samples);
+    r.advance(4300000);
+    const auto left=Input::ValveKey,mid=Input::RearmKey,right=Input::PumpKey;
+    auto tap=[&](Input key) {
+      r.setInput(key,false); r.advance(25000);
+      r.setInput(key,true); r.advance(25000);
+    };
+    tap(right);
+    CHECK(lcd.labels[1]=="Browse" && lcd.labels[2]=="Lawn");
+    const auto requests=r.forecast.requests;
+    CHECK(lcd.pixels.save(QString("forecast-%1.png").arg(hours)));
+    tap(mid);
+    CHECK(lcd.labels[0].isEmpty() && lcd.labels[1]=="Done");
+    if (hours==48) CHECK(lcd.pixels.save("forecast-browse.png"));
+    tap(left);
+    for (unsigned i=1;i<hours/6;++i) {
+      CHECK(lcd.labels[2]=="Next");
+      tap(right);
+    }
+    CHECK(lcd.labels[2].isEmpty());
+    tap(right);
+    if (hours>6) { tap(left); CHECK(lcd.labels[2]=="Next"); }
+    tap(mid);
+    tap(right);
+    CHECK(lcd.labels[2]=="Rain");
+    for (int i=0;i<5;++i) tap(right);
+    CHECK(lcd.labels[2]=="Forecast");
+    tap(right);
+    CHECK(lcd.labels[1]=="Browse");
+    tap(mid);
+    CHECK(requests==r.forecast.requests);
+    r.forecast.link=VirtualForecast::Link::Offline;
+    r.advance(100000);
+    CHECK(lcd.labels[1]=="Done");
+    r.setClock(monday+7*3600,true);
+    r.advance(1100000);
+    tap(mid);
+    CHECK(lcd.labels[1].isEmpty() && lcd.labels[2]=="Lawn");
+    tap(left);
+    CHECK(lcd.labels[0]=="Water" && !writes && !r.savedStats().writes);
+  }
+}
+
 static void forecastWorkload() {
   constexpr int64_t monday=1736139600;
   for (bool enabled:{false,true}) {
@@ -287,6 +410,7 @@ static void forecastPanels() {
   QImage dry,wet,missing;
   for (auto scenario : {Case{"dry",0,0,0,0,700,0},
                         Case{"wet",2,0,0,280,420,280},
+                        Case{"wide",125,0,0,700,0,700},
                         Case{"protected",8,140,420,700,280,700},
                         Case{"minimum",4,0,0,560,0,700},
                         Case{"offline",2,0,0,280,420,280},
@@ -318,6 +442,15 @@ static void forecastPanels() {
     }
     CHECK(r.forecast.rainUm==(name=="stale" ? -1 : int(scenario.rainMm*1000)));
     CHECK(lcd.pixels.save("weather-home-"+name+".png"));
+    // The cloud ends at x=83. The combined reading should have equal
+    // margins to within the font's one-pixel trailing space.
+    int first=160,last=0;
+    for (int y=64;y<72;++y) for (int x=84;x<160;++x) {
+      if (lcd.pixels.pixel(x,y)==qRgb(0,0,0)) continue;
+      if (x<first) first=x;
+      if (x>last) last=x;
+    }
+    CHECK(first<=last && std::abs((first-84)-(159-last))<=1);
     const auto depth=lcd.pixels.copy(86,63,74,10);
     if (name=="dry") dry=depth;
     if (name=="wet") wet=depth;
@@ -350,6 +483,8 @@ static void forecastPanels() {
 int main(int argc, char** argv) {
   QApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
   QApplication app(argc, argv);
+  forecastLocalTime();
+  forecastChart();
   nextWateringPanel();
   forecastWorkload();
   forecastPanels();

@@ -69,7 +69,7 @@ static void weatherLoopback() {
     QByteArray data;
     CHECK(QTest::qWaitFor([&]{data+=socket->readAll(); return data.contains("\r\n\r\n");},2000));
     CHECK(data.startsWith("GET /v1/forecast?") && data.contains(location));
-    CHECK(data.contains("forecast_hours=104") && data.contains("timeformat=unixtime"));
+    CHECK(data.contains("forecast_hours=104") && data.contains("timeformat=unixtime") && data.contains("timezone=auto"));
     return socket;
   };
   auto respond=[&](QTcpSocket* socket,int depth) {
@@ -83,7 +83,7 @@ static void weatherLoopback() {
     const QJsonObject units{{"time","unixtime"},{"rain","mm"},{"showers","mm"},{"precipitation_probability","%"}};
     const QJsonObject data{{"time",times},{"rain",rain},{"showers",zeros},{"precipitation_probability",pop}};
     const auto body=QJsonDocument(QJsonObject{{"latitude",depth==7 ? 0 : 1},{"longitude",0},
-      {"utc_offset_seconds",0},{"hourly_units",units},{"hourly",data}}).toJson(QJsonDocument::Compact);
+      {"utc_offset_seconds",20700},{"timezone","Asia/Kathmandu"},{"hourly_units",units},{"hourly",data}}).toJson(QJsonDocument::Compact);
     socket->write("HTTP/1.1 200 OK\r\nContent-Length: "+QByteArray::number(body.size())+"\r\n\r\n"+body);
     socket->disconnectFromHost();
   };

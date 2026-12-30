@@ -25,18 +25,9 @@ ForecastResult RainForecast::evaluate(const ForecastPolicy& policy,int64_t nowUt
 #ifdef PUMPOMAT_SIL
   if (auto* metrics=ForecastMetrics::active()) ++metrics->evaluations;
 #endif
-  using Status=ForecastResult::Status;
-  if (!policy.enabled) return {Status::Disabled,0};
-  if (!policy.valid()) return {Status::InvalidPolicy,0};
-  const auto duration=policy.hours*hour;
-  if (nowUtc<=0 || startUtc<nowUtc || startUtc>INT64_MAX-duration || fetched>nowUtc)
-    return {Status::InvalidClock,0};
-  if (invalid) return {Status::InvalidData,0};
-  if (!count || fetched<=0) return {Status::Missing,0};
-  if (nowUtc-fetched>ForecastPolicy::maxAgeHours*hour) return {Status::Stale,0};
-  const auto stop=startUtc+duration;
-  // append guarantees a regular grid. Never use a partial response as a dry forecast.
-  if (startUtc<firstEnd-hour || stop-firstEnd>hour*(count-1)) return {Status::Incomplete,0};
+  const auto status=coverage(policy,nowUtc,startUtc);
+  if (status!=ForecastResult::Status::Ready) return {status,0};
+  const auto stop=startUtc+policy.hours*hour;
   uint64_t weighted=0;
   for (unsigned i=0;i<count;++i) {
     const auto end=firstEnd+hour*i;
@@ -47,6 +38,51 @@ ForecastResult RainForecast::evaluate(const ForecastPolicy& policy,int64_t nowUt
     // Uniform rainfall within each hour. Round only after summing both edges.
     weighted+=uint64_t(depth[i])*seconds;
   }
-  return {Status::Ready,(weighted+hour/2)/hour};
+  return {status,(weighted+hour/2)/hour};
+}
+
+ForecastResult::Status RainForecast::coverage(const ForecastPolicy& policy,int64_t nowUtc,int64_t startUtc) const {
+  using Status=ForecastResult::Status;
+  if (!policy.enabled) return Status::Disabled;
+  if (!policy.valid()) return Status::InvalidPolicy;
+  const auto duration=policy.hours*hour;
+  if (nowUtc<=0 || startUtc<nowUtc || startUtc>INT64_MAX-duration || fetched>nowUtc)
+    return Status::InvalidClock;
+  if (invalid) return Status::InvalidData;
+  if (!count || fetched<=0) return Status::Missing;
+  if (nowUtc-fetched>ForecastPolicy::maxAgeHours*hour) return Status::Stale;
+  const auto stop=startUtc+duration;
+  // append guarantees a regular grid. Never use a partial response as a dry forecast.
+  if (startUtc<firstEnd-hour || stop-firstEnd>hour*(count-1)) return Status::Incomplete;
+  return Status::Ready;
+}
+
+ForecastResult::Status RainForecast::chart(const ForecastPolicy& policy,int64_t now,ForecastChart& out) const {
+  const auto status=coverage(policy,now,now);
+  if (status!=ForecastResult::Status::Ready) return status;
+  out.ageMinutes=unsigned((now-fetched)/60);
+  out.count=policy.hours/ForecastChart::hours;
+  uint64_t total=0;
+  auto cursor=now;
+  unsigned i=unsigned((now-(firstEnd-hour))/hour);
+  for (unsigned b=0;b<out.count;++b) {
+    const auto stop=cursor+ForecastChart::hours*hour;
+    uint64_t all=0,eligible=0;
+    unsigned peak=0;
+    while (cursor<stop) {
+      const auto end=firstEnd+i*hour;
+      const auto until=end<stop ? end : stop;
+      const auto amount=uint64_t(depth[i])*(until-cursor);
+      all+=amount;
+      if (pop[i]>=policy.minimumPop) eligible+=amount;
+      if (pop[i]>peak) peak=pop[i];
+      cursor=until;
+      if (cursor==end) ++i; // A split hour contributes to both adjacent blocks.
+    }
+    total+=all;
+    out.blocks[b]={(all+hour/2)/hour,(eligible+hour/2)/hour,peak};
+  }
+  out.totalUm=(total+hour/2)/hour;
+  return status;
 }
 }

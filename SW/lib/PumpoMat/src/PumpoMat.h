@@ -21,7 +21,8 @@ class Application {
   const ForecastResult& currentRain(int64_t utc);
   const MeterSettings& forecastSettings() const { return control.flow.settings; }
   unsigned lastWateringDay() const { return schedule.last.day; }
-  void forecastStatusChanged() { if (nav.page==Page::Weather || nav.page==Page::NextWatering) dashboard.invalidate(); }
+  void forecastStatusChanged() { if (nav.page==Page::Weather || nav.page==Page::NextWatering ||
+      (nav.page==Page::Stats && dashboard.stats.screen==StatsView::Forecast)) dashboard.invalidate(); }
 #ifdef PUMPOMAT_SIL
   // Synthetic tests may supply a policy without configuring a real location.
   void setRainForecast(const ForecastPolicy& policy,const RainForecast& snapshot) {

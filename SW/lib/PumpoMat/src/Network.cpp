@@ -19,6 +19,10 @@ int Network::offsetMinutes() const {
   return stockholm && utc>0 ? stockholmOffset(utc) : 0;
 }
 
+int64_t Network::localTime(int64_t instant) const {
+  return stockholm && instant>0 ? instant+stockholmOffset(instant)*60 : instant;
+}
+
 int64_t Network::startUtc(unsigned localDay,unsigned minute) const {
   if (utc<=0 || !localDay || minute>=1440) return 0;
   const int64_t local=int64_t(localDay)*86400+minute*60;

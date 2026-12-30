@@ -7,6 +7,7 @@
 #include <array>
 
 namespace pumpomat {
+struct Network;
 enum class Page { Home, Test, Meters, Volume, Alerts, Calibration, Dose, Review, Job, Wizard, RainEdit, ClearRain, Weekly, Days, WeekValue, ConfirmTimed, FactoryReset, Stats, TestHome, Wifi, ClearStats, StatsCleared, NextWatering, Weather };
 namespace SetupRow {
 enum : unsigned {
@@ -61,7 +62,7 @@ class Dashboard {
   ForecastUi* provider=nullptr;
   void invalidate() { initialized=false; }
   void render(const Navigation&,const Controls&,const Watering&,unsigned pressed,bool led,
-              uint32_t now,const Schedule&,const DosePreview&);
+              uint32_t now,const Schedule&,const RainForecast&,const Network*);
  private:
   Display& d;
   // Compare small display fields, without padding bytes or redraws for every pulse.
@@ -80,6 +81,7 @@ class Dashboard {
   void wifiRing(int y);
   void wifiPanel(const Navigation&,unsigned pressed);
   void weatherPanel(const Navigation&,unsigned pressed);
+  void forecastPanel(const RainForecast&,const ForecastPolicy&,const Network*,unsigned pressed);
   void statsPanel(const StatsView&,unsigned pressed,bool clockValid);
   void nextWatering(const Controls&,const Schedule&,const DosePreview&,bool draft,unsigned pressed);
   void weeklyPanel(const Navigation&,unsigned pressed);

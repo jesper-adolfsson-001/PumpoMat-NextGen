@@ -53,6 +53,18 @@ struct ForecastResult {
   bool ready() const { return status==Status::Ready; }
 };
 
+// Transient chart data, built only when drawing the forecast.
+struct ForecastChart {
+  static constexpr unsigned hours=6,capacity=ForecastPolicy::maxHours/hours;
+  struct Block {
+    uint64_t totalUm,eligibleUm;
+    unsigned peakPop;
+  };
+  Block blocks[capacity];
+  uint64_t totalUm;
+  unsigned count,ageMinutes;
+};
+
 // One immutable-at-use snapshot for one location. Build a replacement separately.
 // All timestamps are UTC seconds. Open-Meteo labels an hour by its end.
 class RainForecast {
@@ -60,11 +72,20 @@ class RainForecast {
   // Current hour boundary, up to 6 h of cache age, and a final partial hour.
   static constexpr unsigned capacity=ForecastPolicy::maxHours+ForecastPolicy::maxAgeHours+2;
   explicit RainForecast(int64_t fetchedUtc=0) : fetched(fetchedUtc) {}
+  // Zone metadata belongs to the location-specific snapshot, never to the scheduler.
+  void setZone(int offsetMinutes,const char* name);
+  bool hasZone() const { return offset!=INT16_MIN; }
+  int64_t localTime(int64_t instant) const {
+    return instant+(hasZone() ? offset*60 : 0)+(transition && instant>=transition ? shift*60 : 0);
+  }
   bool append(int64_t endUtc,int32_t rainUm,int32_t showersUm,int popPercent);
   // For Home and dispatch use startUtc=nowUtc. A preview may start later.
   ForecastResult evaluate(const ForecastPolicy&,int64_t nowUtc,int64_t startUtc) const;
+  ForecastResult::Status chart(const ForecastPolicy&,int64_t nowUtc,ForecastChart&) const;
  private:
-  int64_t fetched,firstEnd=0;
+  ForecastResult::Status coverage(const ForecastPolicy&,int64_t nowUtc,int64_t startUtc) const;
+  int64_t fetched,firstEnd=0,transition=0;
+  int16_t offset=INT16_MIN,shift=0;
   unsigned count=0;
   bool invalid=false;
   uint32_t depth[capacity]={};

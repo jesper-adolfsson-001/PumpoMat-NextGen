@@ -20,7 +20,7 @@ QUrl endpoint(quint16 port,const pumpomat::WeatherSettings& settings) {
   query.addQueryItem("longitude",QString::number(settings.longitude/1e6,'f',6));
   query.addQueryItem("hourly","rain,showers,precipitation_probability");
   query.addQueryItem("timeformat","unixtime");
-  query.addQueryItem("timezone","GMT");
+  query.addQueryItem("timezone","auto");
   query.addQueryItem("precipitation_unit","mm");
   query.addQueryItem("forecast_hours",QString::number(count));
   url.setQuery(query);
