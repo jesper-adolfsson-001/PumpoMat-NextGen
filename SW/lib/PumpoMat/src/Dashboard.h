@@ -28,7 +28,7 @@ inline bool groupStart(unsigned row) {
 }
 }
 namespace WeekRow {
-enum : unsigned { Enable, Units, Target, Days, Time, Rain, Save, Count };
+enum : unsigned { Enable, Units, Target, Days, Time, Rain, Mode, Factor, Maximum, Save, Count };
 }
 namespace WeatherRow {
 enum : unsigned { Enable, Location, Hours, Pop, Forget, Save, Refresh, Count };
@@ -72,7 +72,7 @@ class Dashboard {
  private:
   Display& d;
   // Compare small display fields, without padding bytes or redraws for every pulse.
-  using View = std::array<int,64>;
+  using View = std::array<int,67>;
   View previous{};
   uint32_t lastRefresh=0,lastHome=0;
   bool initialized=false;
@@ -90,7 +90,7 @@ class Dashboard {
   void forecastPanel(const RainForecast&,const ForecastPolicy&,const Network*,unsigned pressed);
   void statsPanel(const StatsView&,unsigned pressed,bool clockValid);
   void nextWatering(const Controls&,const Schedule&,const DosePreview&,bool draft,unsigned pressed);
-  void weeklyPanel(const Navigation&,unsigned pressed);
+  void weeklyPanel(const Navigation&,const Schedule&,unsigned pressed);
   void delivery(const Watering&,const MeterSettings&);
   void wizard(const Navigation&,const Controls&,unsigned pressed);
   void watering(const Navigation&,const Controls&,const Watering&,unsigned pressed);

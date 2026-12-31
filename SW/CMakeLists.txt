@@ -16,6 +16,7 @@ add_library(pumpomat STATIC
   lib/PumpoMat/src/qr/qrcodegen.c
   lib/PumpoMat/src/Watering.cpp
   lib/PumpoMat/src/Weekly.cpp
+  lib/PumpoMat/src/Et0.cpp
   lib/PumpoMat/src/WeeklyPanel.cpp
   lib/PumpoMat/src/CalibrationRun.cpp
   lib/PumpoMat/src/Flow.cpp
@@ -68,6 +69,9 @@ endif()
 add_executable(controller_tests tests/controller_tests.cpp)
 target_link_libraries(controller_tests PRIVATE pumpomat)
 add_test(NAME controller COMMAND controller_tests)
+add_executable(et0_tests tests/et0_tests.cpp)
+target_link_libraries(et0_tests PRIVATE pumpomat)
+add_test(NAME et0_target COMMAND et0_tests)
 add_executable(web_access_tests tests/web_access_tests.cpp)
 target_link_libraries(web_access_tests PRIVATE pumpomat)
 add_test(NAME web_access COMMAND web_access_tests)

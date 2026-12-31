@@ -137,7 +137,13 @@ A rejected request raises `CommandError` with command, code and time_us. Inspect
 
 Select **test_stats.py** for [history and panel checks](tests/python/test_stats.py) or **test_watering_season.py** for [seasonal scenarios](tests/python/test_watering_season.py). Click **Run selected**. The seasonal cases cover the three worked examples, a dry week, winter restart, a limited dose, missing time, failed storage, lost pulses and interrupted power. The native wifi_sil test checks offline accounting through reconnection. Each case starts an isolated engine. The final TFT screen appears in the runner and the offline report. The **Recorded comparisons** section includes expected and observed values for each statistics check.
 
+Select **test_et0_season.py** for the [26-week Manual and Automatic comparison](ET0-PLAN.md#et₀-8--season-comparison). Both modes use the same measured storms, daily weather and outage dates. The test checks scheduled deliveries, the cap, fallback, recovery and YTD coverage.
+
 Select **test_forecast_season.py** for [Open-Meteo seasonal checks](tests/python/test_forecast_season.py). These compare 26 scheduled starts with forecasts enabled, disabled and absent. They also verify the effect of storm timing, repeated false alarms, credit ageing, clock corrections, winter storage and a power cut. The tests supply hourly forecasts and operate the simulated high float independently.
+
+Select **test_et0.py** for [daily evapotranspiration replay](ET0-PLAN.md#daily-replay-in-sil). The scenarios cover missing observations, clock changes, source replacement and offline recovery. Scheduled runs compare preview, demand, actual delivery, rain savings and outstanding debt. A zero share with no debt produces `no-demand` in both `firmware.nextOutcome` and the saved occurrence.
+
+Select **test_open_meteo.py** to run the desktop HTTP client against a loopback service. This includes [ET₀ acquisition](ET0-PLAN.md#live-open-meteo-retrieval) across short and long days, failed requests, retry and independence from the rain forecast. The optional live Berlin check uses a separate temporary profile and never runs in the Python suite.
 
 From **SW**, generate a separate report with the local Release engine.
 
@@ -374,6 +380,7 @@ Only `cmd` is required. The optional `version` defaults to 1. The engine echoes 
 | advance | Run for us microseconds, an integer from 1 to 3600000000. This can include startup. |
 | forecast_fixture | Desktop builds only. Attach the HTTP adapter to a test service at 127.0.0.1. Pass port (1–65535) and optional timeoutMs (50–10000). Advance in small steps to process replies. Reset detaches the service. |
 | forecast | Replay optional hours as rows of [offset from next full UTC hour, rain mm, showers mm, probability %]. Use increasing integer offsets 0–500, each depth 0–999 and integer probability 0–100. An empty array means dry. Omit hours to keep the timeline. Optional online, fail, latencyMs (0–600000) and refresh (default true). |
+| et0 | Replace the daily timeline with `days`, up to 366 ascending [YYYY-MM-DD, mm] pairs after 1970-01-01. Use unique local dates and 0–655.35 mm per day, rounded to hundredths. Optional `zone` defaults to the controller zone (UTC or Europe/Stockholm). Optional `latencyMs` is 0–600000. Missing dates are unknown. An empty list removes all observations. The source shares the forecast connection and failure switch but has its own timing. |
 | rain | Set collected rain in lpm from 0 to 100000. |
 | press | After boot, send a left, middle or right key via the key argument. Hold for 30 ms and release for 30 ms. |
 | water | Request an integer dose in litres from 1 to 3000 through the local firmware route. The configured run limit, meter requirements and interlocks still apply. |
@@ -392,6 +399,7 @@ Every reply includes version, ok and timeUs (elapsed simulated microseconds). On
 - **firmware** uses the dashboard status format, including integer flags (0 or 1), requestedLitres, deliveredMl and activeAlerts.
 - **hardware** exposes pump and valve command, armed, coil and engaged booleans, fieldOk, millivolts and raw inletCounter and outletCounter values.
 - **weather** reports state, reason, connected, busy, requests, successes, failures, updatedUtc, nextRefreshUtc, rainUm (−1 when unavailable) and nextForecastMl (deferred by forecast). Enable with `forecast_enabled=True` in reset settings. Optional `forecast_hours` and `forecast_pop` follow Setup limits. [Python examples](tests/python/test_weather.py) use synthetic coordinates and a deterministic clock.
+- **weather.et0Source** is manual, fallback or calculated. `et0Total100` is the seven-day total in hundredths of a mm (−1 if unavailable). `et0Target10` is the weekly preview in tenths of a mm (−1 for litres). `et0Capped`, `et0Busy`, `et0Requests` and `et0Revision` describe the calculation and replay. Use `et0_automatic=True` with forecast enabled and depth units. Optional `et0_factor_percent` and `et0_maximum10` follow the [ET₀ validation rules](ET0-PLAN.md#settings-and-storage).
 - **water** reports physical volumeL, suppliedL, pumpedL, collectedL, overflowL, inletLpm, outletLpm, rainLpm, dry, lowClosed and highClosed.
 
 Failures include error.code and error.message. A malformed or oversized line produces invalid_json or too_large and the next line remains usable. Other codes include unsupported_version, invalid_request, unknown_command, unknown_nvm, invalid_argument, not_ready, rejected and runtime_error. Restart the session after an unexpected runtime_error. The embedded C++ session also returns closed after quit.

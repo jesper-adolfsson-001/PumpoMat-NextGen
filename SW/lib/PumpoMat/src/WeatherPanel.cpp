@@ -192,6 +192,7 @@ void Dashboard::weatherPanel(const Navigation& nav,unsigned pressed) {
     else snprintf(status,sizeof(status),"%s",provider->state);
   }
   const char* hint=nav.saveFailed ? "Save failed. Try again" : !w.valid() ? "Set location first" :
+      !w.enabled ? "ET0 mode: Manual" :
       editor.row==WeatherRow::Forget ? "Clears on save" :
       editor.row==WeatherRow::Location ? "Live sends location" : status;
   text(6,101,hint,nav.saveFailed || !w.valid() ? amber : muted);

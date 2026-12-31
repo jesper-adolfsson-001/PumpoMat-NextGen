@@ -455,7 +455,7 @@ void restartAndEdit() {
     const unsigned row=legacy ? pumpomat::WeekRow::Rain : pumpomat::WeekRow::Enable;
     for (unsigned i=0;i<row;++i) click(r,next);
     click(r,edit);
-    for (unsigned i=row;i<pumpomat::WeekRow::Save;++i) click(r,next);
+    for (unsigned i=row;i<=pumpomat::WeekRow::Mode;++i) click(r,next);
     allow=false;
     click(r,edit);
     CHECK(rec.weekly.enabled && rec.weekly.rain && rec.debtUl==100000000);

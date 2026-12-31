@@ -58,6 +58,10 @@ This estimate assumes the collector and lawn received the same rain. Stored tap 
 
 ### Forecast and local time
 
+The [ET₀ plan](ET0-PLAN.md) describes an optional weekly target based on reference grass water loss. In **Test Runner → test_et0.py**, replay daily losses through the same dose calculation used by previews and scheduled starts. Both clients support [live ET₀ retrieval](ET0-PLAN.md#live-open-meteo-retrieval). Manual remains the default. In **Setup → Weekly watering** on the TFT or **Schedule → Weekly watering** in the simulator browser, choose **Automatic ET₀** with mm and Open-Meteo enabled. Set the lawn factor and a weekly maximum that fits your run limit. The saved weekly target serves as fallback. Test seven daily readings in the simulator’s **Weather forecast** dialog.
+
+**Stats → Lawn Water** compares actual water received with the fixed target (left marker) and factor-adjusted ET₀ demand (right marker). **YTD** includes both totals and their day counts. With Open-Meteo enabled, Manual mode also collects ET₀. [Reading the comparison](ET0-PLAN.md).
+
 - **Open-Meteo** starts off. The default lookahead is 48 hours, adjustable from 6 to 96 hours. The default minimum hourly probability is 30%. Missing, stale or incomplete forecasts cannot reduce a dose. See [forecast refresh and dose rules](OPEN-METEO-PLAN.md).
 - **Windows** supports [simulated forecasts](SIL.md#simulated-forecasts) independently of tank rain. [Live forecasts](SIL.md#live-forecasts) require consent to send saved coordinates to Open-Meteo. The simulator remembers the source and connection across restarts. The [ESP32 client](NETWORK.md#esp32-weather) uses HTTPS.
 - **Setup → Time zone** defaults to **Manual → Europe/Stockholm**. Choose a region and city or UTC. **Location** becomes available with forecast watering enabled and coordinates saved. The controller keeps its current zone until a live forecast supplies one. Switching forecasts off returns to Manual with the last zone. See [clock rules](NETWORK.md#time-zone).

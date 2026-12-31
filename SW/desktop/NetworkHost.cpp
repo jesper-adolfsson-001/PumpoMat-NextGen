@@ -356,10 +356,19 @@ int WaterReview::post(pumpomat::Network& net,const QByteArray& action,const QByt
 
 // Only the active pump-out mode is editable. Keep calibration, protection,
 // weather and the inactive pump-out value from the controller snapshot.
+static QJsonObject targetInfo(const pumpomat::Application& app,const pumpomat::MeterSettings& s) {
+  const auto t=app.weeklyTarget(s);
+  using Target=pumpomat::Et0Target;
+  return {{"source",t.source==Target::Calculated ? "automatic" : t.source==Target::Fallback ? "fallback" : "manual"},
+          {"total100",int(t.total100)},{"target",int(t.target)},{"capped",t.capped},
+          {"weather",bool(s.weather.enabled && s.weather.valid())}};
+}
+
 static QJsonObject scheduleFields(const pumpomat::MeterSettings& s) {
   const auto& w=s.weekly;
   const auto& r=s.rain;
   return {{"enabled",int(w.enabled)},{"depth",int(w.depth)},{"target",int(w.target)},
+          {"et0Mode",int(s.et0.mode)},{"et0Factor",int(s.et0.factorPercent)},{"et0Maximum10",int(s.et0.maximum10)},
           {"days",int(w.days)},{"minute",int(w.minute)},{"rain",int(w.rain)},
           {"runLimit",int(s.runLimit)},{"pumpOut",int(s.rainSetting())},
           {"collectArea10",int(r.collectArea10)},{"waterArea10",int(r.waterArea10)},
@@ -374,6 +383,14 @@ static const char* parseSchedule(QJsonObject fields,pumpomat::MeterSettings& s) 
   auto& r=s.rain;
   w.enabled=fields.take("enabled").toInt();
   w.depth=fields.take("depth").toInt();
+  const int mode=fields.take("et0Mode").toInt(-1);
+  const int factor=fields.take("et0Factor").toInt(-1);
+  const int maximum=fields.take("et0Maximum10").toInt(-1);
+  if (mode<0 || mode>1 || factor<50 || factor>120 || maximum<1 || maximum>9999)
+    return "Invalid ET0 settings";
+  s.et0.mode=static_cast<pumpomat::Et0Policy::Mode>(mode);
+  s.et0.factorPercent=factor;
+  s.et0.maximum10=maximum;
   w.target=fields.take("target").toInt();
   w.days=fields.take("days").toInt();
   w.minute=fields.take("minute").toInt();
@@ -396,6 +413,9 @@ static QJsonObject statisticsTotals(const pumpomat::StatsTotals& totals) {
   using namespace pumpomat;
   QJsonObject result{{"activeDays",int(totals.activeDays)},{"partial",totals.partial},
                      {"gaps",bool(totals.flags&MissingCoverage)},{"lawnUm",double(totals.lawnUm())},
+                     {"manualTargetUm",double(totals.manualTargetUm)},{"et0Um",double(totals.et0Um)},
+                     {"referenceDays",int(totals.referenceDays)},{"et0Days",int(totals.et0Days)},
+                     {"periodDays",int(totals.periodDays)},{"mode",totals.modeName()},
                      {"savedPermille",totals.savedPermille()}};
   static const char* const names[]={"manual","scheduled","saved","pumpOut","rain","tap","demand"};
   static_assert(sizeof(names)/sizeof(*names)==statCount);
@@ -455,7 +475,6 @@ static int statisticsPage(sil::Runtime& sim,const QByteArray& path,QByteArray& b
         bars.append(item);
       }
       if (view.period==StatsPeriod::Week) {
-        data["targetUm"]=double(view.targetUm);
         if (!page && view.averageAvailable) data["averageUm"]=double(view.averageUm);
       }
     }
@@ -564,7 +583,7 @@ static const char* parseSetup(const QJsonObject& d,pumpomat::MeterSettings& s) {
   s.inlet=d["inlet"].toBool();
   s.outlet=d["outlet"].toBool();
   if ((!s.inlet || s.timedWeekly()) && !s.usableMl) return "Calibrate the tank first.";
-  return s.weekly.enabled ? s.weeklyError() : nullptr;
+  return s.weekly.enabled || s.et0.mode==pumpomat::Et0Policy::Automatic ? s.weeklyError() : nullptr;
 }
 
 int NetworkHost::settingsRequest(const QByteArray& resource,const QByteArray& action,const QByteArray& fields,
@@ -611,6 +630,7 @@ int NetworkHost::settingsRequest(const QByteArray& resource,const QByteArray& ac
   }
   if (action=="read")
     return respond(200,{{"revision",QString::fromLatin1(revision)},{"settings",scheduleFields(saved)},
+                        {"et0",targetInfo(*app,saved)},
                         {"metered",bool(saved.outlet)},{"debtMl",double(app->wateringDebt())/1000}});
   const auto now=sessionClock.elapsed();
   if (!sim.playing()) return 503;
@@ -658,15 +678,16 @@ int NetworkHost::settingsRequest(const QByteArray& resource,const QByteArray& ac
   settingsExpires=now+30000;
   if (setup) return respond(200,{{"id",QString::fromLatin1(settingsTicket)},
       {"timed",proposed.timedWeekly()},{"pump",int(proposed.rainSetting())}});
-  if (weather) return respond(200,{{"manualFallback",saved.weather.automatic() && !proposed.weather.enabled},
+  if (weather) return respond(200,{{"manualTarget",saved.et0.mode==pumpomat::Et0Policy::Automatic && !proposed.weather.enabled},
+      {"manualFallback",saved.weather.automatic() && !proposed.weather.enabled},
       {"id",QString::fromLatin1(settingsTicket)},{"live",candidateLive}});
   const auto dose=app->previewSchedule(proposed);
-  return respond(200,{{"id",QString::fromLatin1(settingsTicket)},{"day",int(dose.day)},
+  return respond(200,{{"id",QString::fromLatin1(settingsTicket)},{"day",int(dose.day)},{"et0",targetInfo(*app,proposed)},
       {"minute",int(dose.minute)},{"outcome",QString::fromLatin1(dose.status())},
       {"litres",int(dose.requestLitres)},{"nominal",int(dose.nominalLitres)},
       {"rainMl",double(dose.savedUl)/1000},{"forecastMl",double(dose.forecastUl)/1000},
       {"carryMl",double(dose.carryUl)/1000},{"timed",proposed.timedWeekly()},
-      {"clearDebt",proposed.weekly!=saved.weekly && app->wateringDebt()!=0},
+      {"clearDebt",proposed.changesDemand(saved) && app->wateringDebt()!=0},
       {"enablePump",!saved.rainSetting() && proposed.rainSetting()!=0}});
 }
 

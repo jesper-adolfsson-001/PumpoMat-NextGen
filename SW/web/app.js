@@ -335,7 +335,7 @@ function renderHome(s) {
   const deliver = scheduled && ['deliver','limited'].includes(s.nextOutcome);
   const depth = h.nextDepth100 ? h.nextDepth100 / 100 : '<0.01';
   value('#amount', deliver ? s.nextLitres + ' L · ' + depth + ' mm' : '');
-  const reason = {covered:'Covered by rain', deferred:'Deferred', limited:'Run limit applied', deliver:'Planned dose'};
+  const reason = {covered:'Covered by rain', 'no-demand':'No demand', deferred:'Deferred', limited:'Run limit applied', deliver:'Planned dose'};
   $('#reason').textContent = scheduled ? reason[s.nextOutcome] || 'Check schedule' : '';
 
   const ids = s.activeAlerts.split(' ').filter(Boolean);
@@ -355,7 +355,7 @@ function renderHome(s) {
 }
 
 const planOutcome = {deliver:'Planned', limited:'Run limit applied', covered:'Covered by rain',
-  deferred:'Deferred', waiting:'Waiting for clock', off:'Schedule off', invalid:'Check settings'};
+  'no-demand':'No demand', deferred:'Deferred', waiting:'Waiting for clock', off:'Schedule off', invalid:'Check settings'};
 
 function render() {
   if (!snapshot) return;
@@ -405,7 +405,7 @@ function render() {
   } else closeWeather();
   if (editing && !session.plan) loadPlan();
   if (!editing) closePlan();
-  else updatePlanActions();
+  else { updatePlanActions(); refreshTarget(session, session.plan); }
   $('#clock').textContent = s.home.localMinute < 0 ? ' · No clock' : ' · ' + time(s.home.localMinute);
   let summary, rows;
   switch (link.hash) {
@@ -488,7 +488,7 @@ const days = ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].map(name => {
   $('#weekdays').append(button);
   return button;
 });
-const scaled = ['collectArea10','waterArea10','retentionPermille','minimum10','cap10'];
+const scaled = ['collectArea10','waterArea10','retentionPermille','minimum10','cap10','et0Maximum10'];
 let ticket, expiry;
 
 function closePlan() {
@@ -518,11 +518,45 @@ function messagePlan(text, error = false) {
   $('#planMessage').dataset.error = error;
 }
 
+function targetText(t, depth) {
+  const source = t.source === 'automatic' ? '7-day ET₀ ' + (t.total100 / 100).toFixed(2) + ' mm' :
+    t.source === 'fallback' ? 'Fallback (no complete week)' : 'Manual';
+  return source + ' · ' + (depth ? (t.target / 10).toFixed(1) + ' mm' : t.target + ' L') +
+    '/week' + (t.capped ? ' (capped)' : '');
+}
+
+async function refreshTarget(client, data) {
+  if (!data?.settings || !data.settings.et0Mode || data.refreshing || Date.now() - data.readAt < 5000) return;
+  data.refreshing = true;
+  try {
+    const latest = await settingsRequest(client);
+    if (session !== client || client.plan !== data) return;
+    $('#et0Saved').textContent = latest.revision === data.revision ?
+      'Saved · ' + targetText(latest.et0, latest.settings.depth) : 'Settings changed. Reload saved settings.';
+  } catch {
+    if (session === client && client.plan === data) $('#et0Saved').textContent = 'Saved target unavailable';
+  } finally {
+    data.readAt = Date.now();
+    data.refreshing = false;
+  }
+}
+
 function targetUnit() {
   const depth = inputs.depth.value === '1';
+  const available = depth && session.plan.et0.weather;
+  inputs.et0Mode.options[1].disabled = !available;
+  if (!available) inputs.et0Mode.value = '0';
+  const automatic = inputs.et0Mode.value === '1';
+  $('#targetLabel').textContent = automatic ? 'Fallback / week' : 'Weekly target';
+  $('#et0Fields').hidden = inputs.et0Factor.disabled = inputs.et0Maximum10.disabled = !automatic;
+  $('#et0Hint').textContent = !depth ? 'Litres use Manual. Select mm for Automatic ET₀.' :
+    !available ? 'Enable Open-Meteo and save a location for Automatic ET₀.' :
+    automatic ? 'Uses the last seven complete days. Without a full week, watering uses the fallback. Both targets must fit the run limit.' :
+    'Automatic ET₀ adjusts the weekly target to recent grass water loss.';
   inputs.target.step = inputs.target.min = depth ? '0.1' : '1';
   inputs.target.max = depth ? '999.9' : '21000';
 }
+inputs.et0Mode.onchange = targetUnit;
 inputs.depth.onchange = () => { targetUnit(); inputs.target.value = ''; inputs.target.focus(); };
 
 function draftPlan(data) {
@@ -533,7 +567,8 @@ function draftPlan(data) {
     else if (key === 'minute') {
       const [h,m] = inputs.start.value.split(':').map(Number);
       fields.minute = h * 60 + m;
-    } else if (inputs[key].type === 'checkbox') fields[key] = Number(inputs[key].checked);
+    } else if (inputs[key].disabled) fields[key] = data.settings[key];
+    else if (inputs[key].type === 'checkbox') fields[key] = Number(inputs[key].checked);
     else {
       const scale = scaled.includes(key) || (key === 'target' && inputs.depth.value === '1') ? 10 : 1;
       fields[key] = Math.round(Number(inputs[key].value) * scale);
@@ -799,9 +834,13 @@ function drawHistory() {
   if ($('#historyBody').hidden) return;
   const data = historyData, bars = data.bars;
   const selected = bars[historySelection];
-  const target = lawn && historyPeriod === 'week' ? data.targetUm : 0;
+  const targets = [
+    ['Fixed target','manualTargetUm','referenceDays','#b95c00'],
+    ['ET₀ demand','et0Um','et0Days','#007754']
+  ];
   const height = bar => fields.reduce((sum,key) => sum + bar[key][unit],0);
-  const peak = Math.max(1,target,...bars.map(height));
+  const peak = Math.max(1,...bars.map(height),...bars.map(b =>
+    lawn ? Math.max(b.manualTargetUm || 0,b.et0Um || 0) : 0));
   const plot = $('#barPlot');
   const focusIndex = [...plot.children].indexOf(document.activeElement);
   plot.replaceChildren();
@@ -820,8 +859,13 @@ function drawHistory() {
       if (amount) svg.append(svgPart('rect',{x:0,width:'100%',y:100 - sum * 100 / peak + '%',
         height:amount * 100 / peak + '%',fill:statColors[key]}));
     }
-    if (target) svg.append(svgPart('line',{x1:0,x2:'100%',y1:100 - target * 100 / peak + '%',
-      y2:100 - target * 100 / peak + '%',stroke:'#164e47','stroke-dasharray':'3 3'}));
+    if (lawn) targets.forEach(([,key,count,color],index) => {
+      if (!b[count]) return;
+      const y = Math.max(2,Math.min(98,100 - b[key] * 100 / peak)) + '%';
+      const coords = {x1:index ? '52%' : '0%',x2:index ? '100%' : '48%',y1:y,y2:y};
+      svg.append(svgPart('line',{...coords,stroke:'white','stroke-width':5}),
+        svgPart('line',{...coords,stroke:color,'stroke-width':3}));
+    });
     const label = document.createElement('span');
     label.textContent = b.outside ? '\u2014' : b.week ? 'W' + b.week : b.day || statMonths[b.month];
     if (b.gaps && b.activeDays) label.textContent += '*';
@@ -838,8 +882,7 @@ function drawHistory() {
   $('#latest').disabled = !historyPage && historySelection === bars.length - 1;
   $('#newer').disabled = !historyPage;
   const info = [unit === 'um' ? 'mm' : 'Litres',statDate(bars[0]) + ' \u2013 ' + statDate(bars.at(-1))];
-  if (target) info.push('Target ' + statNumber(target,'um'));
-  if (target && !historyPage) info.push('4-week average ' +
+  if (lawn && historyPeriod === 'week' && !historyPage) info.push('4-week average ' +
     (data.averageUm == null ? 'unavailable' : statNumber(data.averageUm,'um',true)));
   $('#rangeNote').textContent = info.join(' \u00b7 ');
   $('#historyDate').textContent = statDate(selected);
@@ -853,6 +896,7 @@ function drawHistory() {
     statNumber(t[metric][unit],unit,metric === 'rain' || t[metric].estimated);
   const coverage = yearly ? ['Lawn water'] : [];
   if (t.activeDays) coverage.push(t.activeDays + (t.activeDays === 1 ? ' active day' : ' active days'));
+  if ((lawn || yearly) && t.referenceDays) coverage.push('Schedule · ' + t.mode);
   if (t.gaps) coverage.push('Gaps in history');
   else if (t.partial) coverage.push('Period in progress');
   $('#historyCoverage').textContent = coverage.join(' \u00b7 ');
@@ -868,6 +912,12 @@ function drawHistory() {
     row.append(dot,label,number);
     amounts.append(row);
   }
+  if (yearly || lawn) {
+    for (const [label,key,count,color] of targets) {
+      const days = t[count];
+      detail(label,days ? statNumber(t[key],'um') + ' · ' + days + '/' + t.periodDays + ' days' : '—',color);
+    }
+  }
   if (t.activeDays || (!yearly && fields.length > 1)) {
     for (const key of yearly ? ['rain','pumpOut','scheduled','manual','saved','tap'] : fields) {
       const units = yearly ? key === 'rain' ? 'um' : ['tap','pumpOut'].includes(key) ? 'ml' : unit : unit;
@@ -882,6 +932,9 @@ function drawHistory() {
     watering ? 'Bars include water saved. The selected total shows delivered water only.' :
     metric === 'rain' ? 'Rainfall is estimated from rain pump-out and the collection area.' :
     'Volumes are recorded in litres.';
+  if (yearly || lawn) $('#historyNote').textContent +=
+    ' Fixed target uses the saved weekly rate divided across seven days. ET₀ includes completed days with observations, scaled by the lawn factor before any watering limit. Compare day counts.' +
+    (yearly ? '' : ' Left marks show the fixed target and right marks show ET₀.');
   $('#historyNote').textContent += '  \u2248 Estimated \u00b7 \u2014 No activity \u00b7 * Gaps';
 }
 
@@ -1221,6 +1274,7 @@ async function weatherAction(action, fields, zone = false) {
         (fields.latitudeE6 === null ? 'No location' : fields.latitudeE6 / 1e6 + ', ' + fields.longitudeE6 / 1e6) +
         '\n\n' + (fields.enabled && result.live ? 'Live forecasts send this location to Open-Meteo.' :
           fields.enabled ? 'Using simulated weather.' : 'Watering will ignore forecast rain.') +
+        (result.manualTarget ? '\nWeekly watering switches to Manual using the fallback target.' : '') +
         (result.manualFallback ? '\nTime zone switches to Manual and keeps ' + snapshot.zone + '.' : '') +
         '\nChanging settings clears the cached forecast.';
       weatherDialog.showModal();
@@ -1282,6 +1336,11 @@ async function loadPlan(saved = false) {
     const s = data.settings;
     inputs.enabled.checked = !!s.enabled;
     inputs.rain.checked = !!s.rain;
+    client.plan = data;
+    data.readAt = Date.now();
+    $('#et0Saved').textContent = 'Saved · ' + targetText(data.et0, s.depth);
+    inputs.et0Mode.value = s.et0Mode;
+    inputs.et0Factor.value = s.et0Factor;
     inputs.depth.value = s.depth;
     targetUnit();
     inputs.target.value = s.target / (s.depth ? 10 : 1);
@@ -1290,7 +1349,6 @@ async function loadPlan(saved = false) {
     for (const key of scaled) inputs[key].value = s[key] / 10;
     for (const key of ['runLimit','memoryDays','pumpOut']) inputs[key].value = s[key];
     $('#pumpUnit').textContent = 'Automatic pump-out (' + (data.metered ? 'litres' : 'seconds') + ')';
-    client.plan = data;
     plan.hidden = false;
     messagePlan(saved ? 'Settings saved.' : '');
   } catch (e) {
@@ -1327,7 +1385,7 @@ plan.onsubmit = async event => {
     $('#planDose').textContent = p.day ? p.litres + ' L \u00b7 ' + dayLabel.format(p.day * 86400000) +
       ' at ' + time(p.minute) : fields.enabled ? 'Waiting for clock' : 'Schedule off';
     const volume = ml => (ml / 1000).toLocaleString('en', {maximumFractionDigits:2}) + ' L';
-    $('#planDetails').textContent = (p.day ? 'Next run \u00b7 ' + planOutcome[p.outcome] + '\nBase dose ' + p.nominal +
+    $('#planDetails').textContent = targetText(p.et0, fields.depth) + '\n' + (p.day ? 'Next run \u00b7 ' + planOutcome[p.outcome] + '\nBase dose ' + p.nominal +
       ' L \u00b7 Rain credit ' + volume(p.rainMl) + '\nForecast ' + volume(p.forecastMl) +
       ' \u00b7 Carry forward ' + volume(p.carryMl) + '\n' : '') +
       'Automatic pump-out \u00b7 ' + (fields.pumpOut ? fields.pumpOut + (client.plan.metered ? ' L' : ' seconds') : 'Off');

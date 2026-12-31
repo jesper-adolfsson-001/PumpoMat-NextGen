@@ -352,6 +352,13 @@ class Session:
         """Connect the desktop weather client only to a synthetic localhost service."""
         return self._snapshot("forecast_fixture", port=port, timeoutMs=timeout_ms)
 
+    def et0(self, days: Sequence[tuple[date, float]], *, zone: Zone | None = None,
+            latency_ms: int = 0) -> Snapshot:
+        """Replace the daily replay with ascending (local date, ET₀ mm) rows."""
+        rows = [(day.isoformat(), mm) for day, mm in days]
+        return self._snapshot("et0", days=rows, latencyMs=latency_ms,
+                              **({} if zone is None else {"zone": zone}))
+
     def forecast(self, hours=None, *, online=None, fail=None, latency_ms=None, refresh=True) -> Snapshot:
         """Replay (hour offset from next UTC hour, rain mm, showers mm, PoP %) rows."""
         args = dict(hours=hours, online=online, fail=fail, latencyMs=latency_ms, refresh=refresh)

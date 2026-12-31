@@ -144,7 +144,7 @@ void Dashboard::nextWatering(const Controls& c,const Schedule& schedule,const Do
     const bool limited=reason==Reason::Limited;
     const bool deferred=reason==Reason::Deferred;
     const char* label=limited ? "Limited" : reason==Reason::Covered ? "Covered" :
-                      deferred ? "Deferred" : "Deliver";
+                      reason==Reason::NoDemand ? "No demand" : deferred ? "Deferred" : "Deliver";
     row(32,"Target",uint64_t(dose.nominalLitres)*1000000,white);
     row(42,"+ Debt",dose.debtUl,amber);
     row(52,cfg.weekly.rain ? "- Credit" : "Rain off",dose.savedUl,lime);
@@ -179,7 +179,7 @@ void Dashboard::nextWatering(const Controls& c,const Schedule& schedule,const Do
   row(72,cfg.weekly.rain ? "- Rain" : "Rain off",dose.savedUl,lime);
   const auto reason=dose.outcome;
   const char* label=reason==Reason::Deferred ? "Deferred" : reason==Reason::Covered ? "Covered" :
-                    reason==Reason::Limited ? "Limited" : "Deliver";
+                    reason==Reason::NoDemand ? "No demand" : reason==Reason::Limited ? "Limited" : "Deliver";
   row(86,label,uint64_t(dose.requestLitres)*1000000,
       reason==Reason::Deferred || reason==Reason::Limited ? amber : aqua,navy);
   row(101,"Carry",dose.carryUl,dose.carryUl ? amber : muted);

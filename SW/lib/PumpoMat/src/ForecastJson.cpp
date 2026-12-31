@@ -73,6 +73,61 @@ void RainForecast::setZone(int offsetMinutes,const char* name) {
   }
 }
 
+bool parseEt0(const char* bytes,size_t length,const Et0Window& window,Et0Week& result) {
+  constexpr auto field="et0_fao_evapotranspiration";
+  if (window.today<=7 || window.hours()>Et0Window::maxHours || length>8192) return false;
+  StaticJsonDocument<JSON_OBJECT_SIZE(10)> filter;
+  filter["latitude"]=true;
+  filter["longitude"]=true;
+  filter["utc_offset_seconds"]=true;
+  for (const char* key:{"time",field}) {
+    filter["hourly_units"][key]=true;
+    filter["hourly"][key]=true;
+  }
+  DynamicJsonDocument doc(2*JSON_ARRAY_SIZE(Et0Window::maxHours)+JSON_OBJECT_SIZE(12)+256);
+  if (!doc.capacity() || filter.overflowed() ||
+      deserializeJson(doc,bytes,length,DeserializationOption::Filter(filter),
+                      DeserializationOption::NestingLimit(4))) return false;
+  const auto root=doc.as<JsonObjectConst>();
+  const JsonArrayConst times=root["hourly"]["time"],values=root["hourly"][field];
+  if (!root["latitude"].is<double>() || !root["longitude"].is<double>() ||
+      !(fabs(root["latitude"].as<double>())<=90 && fabs(root["longitude"].as<double>())<=180) ||
+      !root["utc_offset_seconds"].is<int>() || root["utc_offset_seconds"].as<int>()!=0 ||
+      root["hourly_units"]["time"]!="unixtime" || root["hourly_units"][field]!="mm" ||
+      times.size()!=window.hours() || values.size()!=times.size()) return false;
+
+  Et0Week candidate;
+  auto value=values.begin();
+  int64_t expected=window.first();
+  unsigned day=0;
+  double total=0;
+  for (JsonVariantConst time:times) {
+    if (!time.is<int64_t>() || time.as<int64_t>()!=expected || !(*value).is<double>()) return false;
+    const double mm=(*value).as<double>();
+    if (!(mm>=0 && mm<=655.35)) return false;
+    ++value;
+    // Fractional-hour zones can split one observation across two dates.
+    auto cursor=expected-3600;
+    if (cursor<window.boundary[0]) cursor=window.boundary[0];
+    while (cursor<expected && day<7) {
+      const auto end=window.boundary[day+1]<expected ? window.boundary[day+1] : expected;
+      total+=mm*(end-cursor)/3600.0;
+      cursor=end;
+      if (end==window.boundary[day+1]) {
+        if (total>655.35) return false;
+        candidate.days[day].day=window.today-7+day;
+        candidate.days[day].depth100=uint16_t(round(total*100));
+        total=0;
+        ++day;
+      }
+    }
+    expected+=3600;
+  }
+  if (day!=7) return false;
+  result=candidate;
+  return true;
+}
+
 bool parseForecast(const char* bytes,size_t length,int64_t received,RainForecast& result) {
   constexpr unsigned count=RainForecast::capacity;
   // Fixed arena sized for four hourly arrays, metadata, keys and unit strings.

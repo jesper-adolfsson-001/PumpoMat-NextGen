@@ -711,7 +711,7 @@ static void forecastRefresh() {
   click(next); click(next); click(edit);
   for (unsigned i=0;i<pumpomat::WeekRow::Time;++i) click(next);
   click(edit); click(edit); click(next);
-  for (unsigned i=pumpomat::WeekRow::Time;i<pumpomat::WeekRow::Save;++i) click(next);
+  for (unsigned i=pumpomat::WeekRow::Time;i<=pumpomat::WeekRow::Mode;++i) click(next);
   click(edit);
   CHECK(r.savedMeters().weekly.minute==301 && src.requests==2);
   r.advance(1100000);
@@ -743,7 +743,114 @@ static void forecastRefresh() {
   CHECK(!dst.network().manualBusy && dst.forecast.requests==2);
 }
 
+static void et0Transport() {
+  using namespace pumpomat;
+  Runtime r;
+  MeterRecord rec;
+  rec.weather.enabled=1;
+  rec.weather.latitude=rec.weather.longitude=0;
+  rec.et0.mode=Et0Policy::Automatic;
+  rec.et0.maximum10=200;
+  r.configureMeters(rec);
+  auto& f=r.forecast;
+  f.useLive();
+  r.setClock(1736139600,true);
+  r.advance(4200000);
+  CHECK(f.ticket() && !f.et0Ticket());
+  auto failRain=[&]() {
+    CHECK(f.ticket());
+    f.receive(f.ticket(),RainForecast{},r.network().utc,"Network error");
+    r.advance(30000);
+    CHECK(!f.ticket() && f.et0Ticket());
+  };
+  failRain();
+  const auto late=f.et0Ticket();
+  Et0Week week;
+  for (unsigned i=0;i<7;++i) week.days[i].day=f.et0Window().today-7+i;
+  f.request(); // Rain preempts a slow ET0 request.
+  r.advance(30000);
+  failRain();
+  CHECK(f.et0Ticket()!=late);
+  f.receiveEt0(late,&week);
+  CHECK(!f.liveWeek().days[0].day);
+  const auto beforeEdit=f.et0Ticket();
+  auto app=r.scheduleController();
+  CHECK(app);
+  auto cfg=app->forecastSettings();
+  cfg.weather.latitude=1000000;
+  CHECK(app->saveSchedule(cfg));
+  f.receiveEt0(beforeEdit,&week);
+  r.advance(30000);
+  CHECK(!f.liveWeek().days[0].day);
+  failRain();
+  const auto beforeSwitch=f.et0Ticket();
+  f.configure({});
+  f.receiveEt0(beforeSwitch,&week);
+  r.advance(30000);
+  CHECK(!f.et0Ticket() && !f.liveWeek().days[0].day);
+}
+
+static void et0Persistence() {
+  using namespace pumpomat;
+  // A meters20 read fills only the original prefix of a default record.
+  MeterRecord old;
+  old.weekly.enabled=1;
+  old.weekly.target=120;
+  old.debtUl=140000000;
+  old.weather.enabled=1;
+  old.weather.latitude=old.weather.longitude=0;
+  MeterRecord migrated;
+  memcpy(&migrated,&old,offsetof(MeterRecord,et0));
+  Runtime r;
+  r.configureMeters(migrated);
+  r.advance(4200000);
+  auto app=r.scheduleController();
+  CHECK(app && app->wateringDebt()==old.debtUl);
+  auto settings=app->forecastSettings();
+  CHECK(!(settings.et0!=Et0Policy{}) && settings.weekly.target==120);
+  const auto version=app->scheduleVersion();
+  settings.et0.mode=Et0Policy::Automatic;
+  settings.et0.factorPercent=85;
+  settings.et0.maximum10=350; // Over 1000 L per run on 140 m².
+  CHECK(!app->saveSchedule(settings));
+  settings.et0.maximum10=200;
+  r.failSettingsWrites=true;
+  CHECK(!app->saveSchedule(settings));
+  CHECK(app->scheduleVersion()==version && app->wateringDebt()==old.debtUl);
+  CHECK(app->forecastSettings().et0.mode==Et0Policy::Manual);
+  CHECK(r.savedMeters().et0.mode==Et0Policy::Manual);
+  r.failSettingsWrites=false;
+  CHECK(app->saveSchedule(settings));
+  CHECK(app->scheduleVersion()==version+1 && !app->wateringDebt());
+  CHECK(!(r.savedMeters().et0!=settings.et0));
+  r.cyclePower(1000000);
+  r.advance(4200000);
+  app=r.scheduleController();
+  CHECK(app && !(app->forecastSettings().et0!=settings.et0));
+  CHECK(app->forecastSettings().weekly.enabled && app->forecastSettings().weekly.target==120);
+
+  MeterRecord active=r.savedMeters();
+  active.debtUl=old.debtUl;
+  Runtime disabled;
+  disabled.configureMeters(active);
+  disabled.advance(4200000);
+  auto owner=disabled.scheduleController();
+  settings.weather.setEnabled(false);
+  CHECK(owner && owner->saveSchedule(settings));
+  CHECK(owner->wateringDebt()==old.debtUl && disabled.savedMeters().et0.mode==Et0Policy::Manual);
+  CHECK(disabled.savedMeters().et0.factorPercent==85);
+  active.et0.factorPercent=81;
+  Runtime invalid;
+  invalid.configureMeters(active);
+  invalid.advance(4200000);
+  auto recovered=invalid.scheduleController();
+  CHECK(recovered && !(recovered->forecastSettings().et0!=Et0Policy{}));
+  CHECK(recovered->forecastSettings().weekly.enabled && recovered->wateringDebt()==old.debtUl);
+}
+
 int main() {
+  et0Transport();
+  et0Persistence();
   locationTime();
   forecastWindows();
   forecastRefresh();

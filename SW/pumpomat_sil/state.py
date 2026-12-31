@@ -132,6 +132,13 @@ class Firmware:
 
 @dataclass(frozen=True)
 class Weather:
+    et0Source: str
+    et0Target10: int
+    et0Total100: int
+    et0Capped: bool
+    et0Revision: int
+    et0Requests: int
+    et0Busy: bool
     state: str
     reason: str
     connected: bool

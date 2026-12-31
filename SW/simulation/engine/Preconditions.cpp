@@ -60,6 +60,15 @@ QJsonObject settings(MeterSettings& cfg,QJsonObject patch,bool& approved) {
   number("weekly_days",cfg.weekly.days,1,127);
   number("weekly_minute",cfg.weekly.minute,0,1439);
   flag("weekly_rain",cfg.weekly.rain);
+  bool automatic=cfg.et0.mode==Et0Policy::Automatic;
+  unsigned factor=cfg.et0.factorPercent,maximum=cfg.et0.maximum10;
+  flag("et0_automatic",automatic);
+  number("et0_factor_percent",factor,50,120);
+  number("et0_maximum10",maximum,1,9999);
+  cfg.et0.mode=automatic ? Et0Policy::Automatic : Et0Policy::Manual;
+  cfg.et0.factorPercent=uint8_t(factor);
+  cfg.et0.maximum10=uint16_t(maximum);
+  if (!cfg.et0.valid()) throw RequestError{"invalid_argument","ET0 factor uses five-percent steps"};
   flag("approve_timed_weekly",approved);
   if (!patch.isEmpty()) throw RequestError{"invalid_argument","Unknown setting: "+patch.begin().key()};
   return out;
@@ -72,7 +81,7 @@ void NvmImage::seed(const QJsonObject& patch,double rainMm,qint64 utc) {
   settings(cfg,patch,approved);
   if (TimeoutFactor::validated(cfg.timeoutFactor)!=cfg.timeoutFactor)
     throw RequestError{"invalid_argument","timeout_percent must be a multiple of 5"};
-  const auto error=cfg.weekly.enabled ? cfg.weeklyError() :
+  const auto error=(cfg.weekly.enabled || cfg.et0.mode==Et0Policy::Automatic) ? cfg.weeklyError() :
     cfg.weekly.invalid(cfg.rain.waterArea10,maxRunLitres);
   if (error) throw RequestError{"invalid_argument",error};
   if (approved!=cfg.timedWeekly())
@@ -87,6 +96,7 @@ void NvmImage::seed(const QJsonObject& patch,double rainMm,qint64 utc) {
   meters.protection=cfg.protection;
   meters.runLimit=cfg.runLimit;
   meters.weather=cfg.weather;
+  meters.et0=cfg.et0;
   meters.weekly=cfg.weekly;
   meters.timedWeeklyApproved=approved;
   meters.rain.policy=cfg.rain;
@@ -105,13 +115,14 @@ QJsonObject NvmImage::describe() const {
   cfg.protection=meters.protection;
   cfg.runLimit=meters.runLimit;
   cfg.weather=meters.weather;
+  cfg.et0=meters.et0;
   cfg.weekly=meters.weekly;
   cfg.rain=meters.rain.policy;
   bool approved=meters.timedWeeklyApproved==1;
   const auto& last=meters.last;
-  static const char* const outcomes[]={"none","claimed","done","rain","missed","interrupted","failed","estimated","deferred"};
-  static_assert(Occurrence::Deferred+1==sizeof(outcomes)/sizeof(*outcomes),"Check outcome names");
-  const auto outcome=last.outcome<=Occurrence::Deferred ? outcomes[last.outcome] : "unknown";
+  static const char* const outcomes[]={"none","claimed","done","rain","missed","interrupted","failed","estimated","deferred","no-demand"};
+  static_assert(Occurrence::NoDemand+1==sizeof(outcomes)/sizeof(*outcomes),"Check outcome names");
+  const auto outcome=last.outcome<=Occurrence::NoDemand ? outcomes[last.outcome] : "unknown";
   QJsonArray history;
   for (unsigned i=0;i<alerts.count;++i) history.append(alertId(alerts.events[i].code));
   return {{"settings",settings(cfg,{},approved)},{"rain_mm",meters.rain.creditNm/1000000.0},

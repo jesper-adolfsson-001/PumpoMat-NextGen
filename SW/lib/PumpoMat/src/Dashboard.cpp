@@ -259,7 +259,7 @@ void Dashboard::render(const Navigation& nav,const Controls& c,const Watering& j
     int(cfg.rain.collectArea10),int(cfg.rain.waterArea10),int(cfg.rain.retentionPermille),
     int(cfg.rain.memoryDays),int(cfg.rain.minimum10),int(cfg.rain.cap10),int(c.severity()),
     (nav.page==Page::ClearRain || nav.page==Page::Meters) ? int(c.rainTenths()) : 0,
-    int(nav.weekRow),int(nav.day),int(w.enabled),int(w.depth),int(w.target),int(w.days),int(w.minute),
+    int(cfg.et0.mode),int(cfg.et0.factorPercent),int(cfg.et0.maximum10),int(nav.weekRow),int(nav.day),int(w.enabled),int(w.depth),int(w.target),int(w.days),int(w.minute),
     int(cfg.screen.brightness),int(cfg.screen.minutes),int(w.rain),int(cfg.runLimit),int(schedule.today),int(schedule.last.outcome),
     int(nav.wifiScreen),int(nav.wifiRow),wifiStrength(),wifi && (nav.page==Page::Web || nav.page==Page::Wifi || nav.page==Page::Home || nav.page==Page::Meters) ? int(wifi->revision) : 0}};
   if (nav.page==Page::Home || nav.page==Page::TestHome) {
@@ -328,7 +328,7 @@ void Dashboard::render(const Navigation& nav,const Controls& c,const Watering& j
       else statsPanel(stats,pressed,minute>=0);
     } else if (nav.page==Page::NextWatering) {
       nextWatering(c,schedule,dose,nav.draft!=f.settings,pressed);
-    } else if (nav.weeklyPage()) weeklyPanel(nav,pressed);
+    } else if (nav.weeklyPage()) weeklyPanel(nav,schedule,pressed);
     else if (calibrating) wizard(nav,c,pressed);
     else if (manual) watering(nav,c,job,pressed);
     else if (nav.page==Page::Calibration && nav.row==SetupRow::RainLimit) {

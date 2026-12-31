@@ -77,6 +77,20 @@ struct Fixture {
   }
 };
 
+void referenceRetry() {
+  Fixture f;
+  f.io->failAt=1;
+  f.clock(due+120);
+  CHECK(f.io->attempts==1 && !f.day().referenceDays && f.sim.alerts().active(Alert::Save));
+  f.sim.advance(29000000);
+  CHECK(f.io->attempts==1);
+  f.sim.advance(2000000);
+  CHECK(f.io->writes==1 && f.day().referenceDays==1 && !f.day().activeDays);
+  CHECK(!f.sim.alerts().active(Alert::Save));
+  f.cut();
+  CHECK(f.io->attempts==2);
+}
+
 void powerCuts() {
   for (unsigned write:{1u,2u}) for (bool after:{false,true}) {
     Fixture f;
@@ -91,7 +105,7 @@ void powerCuts() {
     f.cut();
     const auto t=f.day();
     CHECK(t[Stat::Saved].ml==70000 && t[Stat::Scheduled].ml==2000);
-    CHECK(f.io->writes==2 && f.io->bytes==79);
+    CHECK(f.io->writes==3 && f.io->bytes==135);
   }
   Fixture active;
   active.clock(due);
@@ -101,7 +115,7 @@ void powerCuts() {
   active.cut();
   active.cut();
   CHECK(active.day()[Stat::Saved].ml==70000 && !active.day().wateredMl());
-  CHECK(active.io->writes==1);
+  CHECK(active.io->writes==2 && active.day().referenceDays==1);
   std::puts("Power cuts: four commit boundaries and active-job loss passed");
 }
 
@@ -163,7 +177,9 @@ void clearPreservesBalances() {
   CHECK(r.savedStats().weeks.empty());
   r.cyclePower(200000);
   r.advance(4300000);
-  CHECK(r.savedStats().weeks.empty() && r.savedMeters().debtUl==250000000);
+  StatsTotals fresh;
+  CHECK(StatsHistory(r.savedStats()).totals(monday,monday,monday,fresh)==StatsResult::Ok);
+  CHECK(!fresh.activeDays && fresh.referenceDays==1 && !fresh.et0Days && r.savedMeters().debtUl==250000000);
   CHECK(r.network().rainCreditMl==70000);
   r.setClock(due,true);
   r.advance(50000);
@@ -214,7 +230,7 @@ void deferredRecovery() {
   CHECK(f.day()[Stat::Saved].ml==70000 && !f.day()[Stat::Scheduled].ml);
   f.cut();
   f.clock(due);
-  CHECK(f.sim.savedMeters().debtUl==70000000 && f.io->writes==1);
+  CHECK(f.sim.savedMeters().debtUl==70000000 && f.io->writes==2);
   f.clock(due+2*86400);
   CHECK(f.sim.savedMeters().debtUl==210000000 && !f.sim.output(Output::Pump));
   f.clock(due+4*86400);
@@ -236,7 +252,7 @@ void forecastRecovery() {
   CHECK((totals.flags&Deferred) && !(totals.flags&Covered));
   f.cut();
   f.clock(due);
-  CHECK(f.io->writes==1 && f.sim.savedMeters().debtUl==70000000);
+  CHECK(f.io->writes==2 && f.sim.savedMeters().debtUl==70000000);
   f.clock(due+2*86400); // No forecast after reboot. Recover the unpaid 70 L.
   CHECK(f.sim.network().requested==210 && !f.sim.savedMeters().debtUl);
 
@@ -256,16 +272,16 @@ void forecastRecovery() {
 void repeatedClaim() {
   Fixture f(true,3000000);
   f.clock(due);
-  CHECK(f.day()[Stat::Saved].ml==140000 && f.io->writes==1);
+  CHECK(f.day()[Stat::Saved].ml==140000 && f.io->writes==2);
   f.cut();
   f.clock(due-120);
   f.clock(due);
-  CHECK(f.io->attempts==1 && f.sim.network().rainCreditMl==280000);
+  CHECK(f.io->attempts==2 && f.sim.network().rainCreditMl==280000);
   CHECK(f.sim.resetClockAndHistory(due-120));
   f.clock(due);
   f.cut();
   CHECK(f.day()[Stat::Saved].ml==280000 && f.sim.network().rainCreditMl==140000);
-  CHECK(f.io->attempts==2 && f.io->bytes==72);
+  CHECK(f.io->attempts==3 && f.io->bytes==132);
 }
 
 void jumpDuringJob() {
@@ -279,12 +295,13 @@ void jumpDuringJob() {
   CHECK(!f.day(monday+2)[Stat::Saved].ml);
   f.cut();
   CHECK(f.sim.savedMeters().last.outcome==Occurrence::Missed);
-  CHECK(f.io->writes==2);
+  CHECK(f.io->writes==3);
 }
 }
 
 int main() {
   forecastRecovery();
+  referenceRetry();
   powerCuts();
   writeBudget();
   clearPreservesBalances();

@@ -39,12 +39,20 @@ const char* Weekly::invalid(unsigned area10,unsigned limit) const {
 }
 
 const char* MeterSettings::weeklyError() const {
+  if (!et0.valid()) return "Invalid ET0 settings";
   if (const auto error=weekly.invalid(rain.waterArea10,runLimit)) return error;
+  Weekly peakWeek=weekly;
+  if (et0.mode==Et0Policy::Automatic) {
+    if (!et0.available(weekly,weather)) return "ET0 needs mm and weather";
+    if (weekly.target>et0.maximum10) return "Fallback over ET0 max";
+    peakWeek.target=et0.maximum10;
+    if (peakWeek.peak(rain.waterArea10)>runLimit) return "ET0 over run limit";
+  }
   if (timedWeekly()) {
     if (!usableMl || usableMl>maxUsableMl) return "Set usable tank";
     if (!timing.valid()) return "Set fill/drain timing";
     // The full dose must fit even with zero rain credit.
-    if (uint64_t(weekly.peak(rain.waterArea10))*timing.drain>Watering::maxDuration)
+    if (uint64_t(peakWeek.peak(rain.waterArea10))*timing.drain>Watering::maxDuration)
       return "Over 30 min pump limit";
   }
   return nullptr;
@@ -79,6 +87,7 @@ const char* DosePreview::status() const {
   using Reason=ScheduledDose::Outcome;
   switch (outcome) {
     case Reason::NotScheduled: return "off";
+    case Reason::NoDemand: return "no-demand";
     case Reason::Covered: return "covered";
     case Reason::Deferred: return "deferred";
     case Reason::Limited: return "limited";
@@ -95,7 +104,8 @@ DosePreview Schedule::preview(const MeterSettings& cfg,const WateringBalance& ba
   if (!cfg.weekly.enabled) return result;
   result.day=next(cfg.weekly);
   result.minute=cfg.weekly.minute;
-  const auto dose=planDose(cfg,result.day,balance,cfg.rain.minimum10,nextRain.ready() ? nextRain.rainUm : 0);
+  const auto dose=planDose(cfg,result.day,balance,cfg.rain.minimum10,nextRain.ready() ? nextRain.rainUm : 0,
+                           today,et0);
   result.outcome=dose.outcome;
   result.nominalLitres=dose.nominalLitres;
   result.debtUl=dose.debtInUl;
@@ -112,6 +122,7 @@ const char* Schedule::lastStatus() const {
     case Occurrence::Done: return "Delivered";
     case Occurrence::Estimated: return "Estimated";
     case Occurrence::Rain: return "Rain";
+    case Occurrence::NoDemand: return "No demand";
     case Occurrence::Deferred: return "Deferred";
     case Occurrence::Missed: return "Skipped";
     case Occurrence::Failed: return "Blocked";
@@ -144,6 +155,7 @@ void Schedule::describe(char* line,unsigned size,const MeterSettings& cfg,const 
     }
     if (dose.outcome!=Reason::Deliver) {
       const char* reason=dose.outcome==Reason::Covered ? "Covered" :
+                         dose.outcome==Reason::NoDemand ? "No demand" :
                          dose.outcome==Reason::Deferred ? "Deferred" : "Check plan";
       snprintf(line,size,"Nxt %s %02u:%02u %s",name(day),time/60,time%60,reason);
       return;

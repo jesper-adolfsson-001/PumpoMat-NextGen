@@ -324,21 +324,25 @@ void pollForecast(pumpomat::Application& app,const pumpomat::Network& net,
   const auto now=esp_timer_get_time();
   // Deliver before tick so a completed result can be used at the start minute.
   // tick rechecks the settings revision and clock before publishing the result.
-  if (source.ticket() && replies) {
+  if (source.transportTicket() && replies) {
     static WeatherReply reply;
-    if (xQueueReceive(replies,&reply,0)==pdTRUE)
-      source.receive(reply.ticket,reply.forecast,reply.received,reply.error);
+    if (xQueueReceive(replies,&reply,0)==pdTRUE) {
+      if (source.et0Ticket()) source.receiveEt0(reply.ticket,reply.error ? nullptr : &reply.et0);
+      else source.receive(reply.ticket,reply.forecast,reply.received,reply.error);
+    }
   }
   source.tick(app,net,connected,now);
-  const auto ticket=source.ticket();
+  const auto ticket=source.transportTicket();
   if (ticket!=wanted) {
     portENTER_CRITICAL(&guard);
     wanted=ticket;
     portEXIT_CRITICAL(&guard);
     if (ticket) {
       const auto& loc=app.forecastSettings().weather;
-      WeatherRequest request{ticket,now+12000000,loc.latitude,loc.longitude};
+      WeatherRequest request{ticket,now+12000000,loc.latitude,loc.longitude,{}};
+      if (source.et0Ticket()) request.window=source.et0Window();
       if (ensureWorker()) xQueueOverwrite(requests,&request);
+      else if (source.et0Ticket()) source.receiveEt0(ticket,nullptr);
       else source.receive(ticket,pumpomat::RainForecast{},net.utc,"No memory");
     }
   }

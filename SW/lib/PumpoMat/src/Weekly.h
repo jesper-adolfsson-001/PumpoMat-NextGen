@@ -14,6 +14,10 @@ struct Schedule {
   unsigned today=0;
   int minute=-1;
   bool dirty=false;
+  Et0Week et0;
+  Et0Target target(const MeterSettings& cfg) const {
+    return weeklyEt0(cfg.weekly,cfg.weather,cfg.et0,today,et0);
+  }
   // Volatile views of the same snapshot, evaluated at two different instants.
   ForecastResult homeRain{ForecastResult::Status::Disabled,0};
   ForecastResult nextRain{ForecastResult::Status::Disabled,0};

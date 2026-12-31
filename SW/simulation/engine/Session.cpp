@@ -1,6 +1,7 @@
 #include "Session.h"
 #include "Lab.h"
 #include <QJsonArray>
+#include <QDate>
 #include <QJsonDocument>
 #include <algorithm>
 #include <cmath>
@@ -85,6 +86,12 @@ QJsonObject Session::snapshot() const {
   const auto& r=*runtime;
   const auto& tank=*r.water();
   const auto& s=r.forecast;
+  const auto& settings=r.savedMeters();
+  const auto& clock=r.network();
+  const auto local=clock.localTime(clock.utc);
+  const auto today=clock.utc>0 && local>0 ? uint32_t(local/86400) : 0;
+  const auto et=pumpomat::weeklyEt0(settings.weekly,settings.weather,settings.et0,today,
+                                  s.live() ? s.liveWeek() : s.et0.week());
   const auto& w=r.water()->state();
   // Share the firmware status contract with the local controller dashboard.
   char json[2048];
@@ -96,6 +103,12 @@ QJsonObject Session::snapshot() const {
     {"firmware",status.object()},
     {"hardware",hardwareState(r)},
     {"weather",QJsonObject{
+      {"et0Source",et.source==pumpomat::Et0Target::Calculated ? "calculated" :
+                   et.source==pumpomat::Et0Target::Fallback ? "fallback" : "manual"},
+      {"et0Total100",et.source==pumpomat::Et0Target::Calculated ? int(et.total100) : -1},
+      {"et0Target10",settings.weekly.depth ? int(et.target) : -1},{"et0Capped",et.capped},
+      {"et0Revision",qint64(s.et0.revision)},{"et0Requests",qint64(s.live() ? s.et0Requests : s.et0.requests)},
+      {"et0Busy",s.live() ? s.et0Ticket()!=0 : s.et0.busy},
       {"state",s.ui.state},{"reason",s.reason},{"connected",s.connected()},{"busy",s.busy},
       {"requests",int(s.requests)},{"successes",int(s.successes)},{"failures",int(s.failures)},
       {"updatedUtc",qint64(s.updated)},{"nextRefreshUtc",qint64(s.nextRefresh)},
@@ -118,7 +131,7 @@ QJsonObject Session::dispatch(const QString& cmd,const QJsonObject& args) {
 #ifdef SIL_WEATHER_FIXTURE
       "forecast_fixture",
 #endif
-      "hello","reset","boot","status","step","advance","forecast","rain","press","water","stop","clock","power_cycle","nvm","stats","inject","clear_faults","control","record","trace","screenshot","quit"}}};
+      "hello","reset","boot","status","step","advance","forecast","et0","rain","press","water","stop","clock","power_cycle","nvm","stats","inject","clear_faults","control","record","trace","screenshot","quit"}}};
   }
   if (cmd=="quit") {
     fields(args,{});
@@ -172,6 +185,11 @@ QJsonObject Session::dispatch(const QString& cmd,const QJsonObject& args) {
                        {"writes",qint64(storage.writes)},{"bytes_written",qint64(storage.bytesWritten)},
                        {"slots",int(storage.weeks.size())},{"watered_ml",qint64(t.wateredMl())}};
     values["lawn_um"]=qint64(t.lawnUm());
+    values["manual_target_um"]=qint64(t.manualTargetUm);
+    values["et0_um"]=qint64(t.et0Um);
+    values["et0_days"]=int(t.et0Days);
+    values["reference_days"]=int(t.referenceDays);
+    values["target_modes"]=int(t.modes);
     values["partial"]=t.partial;
     values["debt_um"]=qint64(t.debtUm);
     values["debt_changed"]=bool(t.flags&pumpomat::DebtChanged);
@@ -234,6 +252,31 @@ QJsonObject Session::dispatch(const QString& cmd,const QJsonObject& args) {
     r.forecast.useLive();
     r.forecast.request();
 #endif
+  } else if (cmd=="et0") {
+    fields(args,{"days","zone","latencyMs"});
+    const auto zone=args.contains("zone") ? args.value("zone").toString() :
+      QString::fromLatin1(r.network().zoneName());
+    if (zone!="UTC" && zone!="Europe/Stockholm")
+      throw RequestError{"invalid_argument","ET0 zone must be UTC or Europe/Stockholm"};
+    const auto delay=args.contains("latencyMs") ? unsigned(number(args,"latencyMs",0,600000,true)) : 0;
+    const auto rows=args.value("days");
+    if (!rows.isArray() || rows.toArray().size()>366)
+      throw RequestError{"invalid_argument","Expected at most 366 ET0 days"};
+    std::vector<VirtualEt0::Sample> timeline;
+    for (const auto row:rows.toArray()) {
+      const auto pair=row.toArray();
+      const auto date=QDate::fromString(pair.at(0).toString(),Qt::ISODate);
+      if (pair.size()!=2 || !date.isValid() || date.toString(Qt::ISODate)!=pair.at(0).toString())
+        throw RequestError{"invalid_argument","Expected [YYYY-MM-DD, ET0 mm]"};
+      const auto day=QDate(1970,1,1).daysTo(date);
+      if (day<=0 || (!timeline.empty() && day<=timeline.back().day))
+        throw RequestError{"invalid_argument","ET0 dates must be increasing and after 1970-01-01"};
+      VirtualEt0::Sample sample;
+      sample.day=uint32_t(day);
+      sample.depth100=uint16_t(std::round(number({{"mm",pair[1]}},"mm",0,655.35)*100));
+      timeline.push_back(sample);
+    }
+    r.forecast.et0.configure(std::move(timeline),zone.toStdString(),r.savedMeters().weather,delay);
   } else if (cmd=="forecast") {
     fields(args,{"hours","online","fail","latencyMs","refresh"});
     auto& source=r.forecast;

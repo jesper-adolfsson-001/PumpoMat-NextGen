@@ -1,5 +1,6 @@
 #pragma once
 #include "RainForecast.h"
+#include "Et0.h"
 
 namespace pumpomat {
 class Application;
@@ -13,6 +14,12 @@ class ForecastRefresh {
   bool live() const { return external; }
   uint64_t ticket() const { return external && busy && waiting && !switching ? sequence : 0; }
   void receive(uint64_t id,const RainForecast& response,int64_t received,const char* error);
+  uint64_t et0Ticket() const { return external && !switching && !etAnswered ? etId : 0; }
+  uint64_t transportTicket() const { return ticket() ? ticket() : et0Ticket(); }
+  const Et0Window& et0Window() const { return window; }
+  const Et0Week& liveWeek() const { return etWeek; }
+  void receiveEt0(uint64_t id,const Et0Week* result);
+  unsigned et0Requests=0;
   void request() { ui.refresh=true; }
   void settingsChanged() { changed=true; }
   void reboot();
@@ -38,6 +45,13 @@ class ForecastRefresh {
   uint64_t sequence=0;
   const char* problem=nullptr;
   bool changed=false,wasOnline=false;
+  Et0Window window;
+  Et0Week etWeek;
+  uint64_t etId=0,etStarted=0;
+  int64_t etRetry=0;
+  unsigned etZone=0;
+  bool etAnswered=false,etReady=false;
+  void tickRain(Application&,const Network&,bool online,uint64_t us);
   void clearCache();
 };
 }

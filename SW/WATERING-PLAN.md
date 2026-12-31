@@ -291,7 +291,7 @@ Open **Stats.** from Home to go directly to **Lawn Water**. Use **Options → Pe
 
 **Example result.** The lawn received approximately 16 mm, or 107% of a 15 mm weekly target. Tap fill, saved water, nominal demand and deferred doses add nothing. The same 180 L discharge provides evidence of rainfall and applies collected water once.
 
-**Weekly reference.** The dashed white line and percentage use the current saved weekly target, including when browsing earlier weeks or when scheduling is off. A litre target is converted using the current lawn area. A partial week is compared with the full goal. Known gaps suppress its percentage. Daily and monthly views omit the weekly comparison.
+**Historical references.** [ET₀ 7](ET0-PLAN.md) replaces the previous current-setting comparison with dated fixed and factor-adjusted ET₀ depths across daily, weekly, monthly and YTD views. Only monitored dates contribute. Display the recorded mode and distinguish missing readings from zero.
 
 **Four-week average.** Average the four completed Monday–Sunday totals ending with the selected week, or the previous week when viewing this week. Show a dash when any of the four weeks falls outside the 52-week view, has no recorded activity or has known missing coverage. Sparse logs cannot establish that every hour was monitored.
 

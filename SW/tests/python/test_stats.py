@@ -73,7 +73,7 @@ def test_stats_manual_write_budget(sil: Session):
     sil.stats(manual_ml=end.firmware.deliveredMl, manual_um=100, scheduled_ml=0,
               manual_estimated=False, writes=1, bytes_written=24)
     shot = chart(sil)
-    assert shot.pixel(144, 66) == shot.pixel(6, 43)
+    assert shot.pixel(144, 50) == shot.pixel(57, 31)
     sil.stats("week", active_days=1, saved_permille=-1, writes=1)
 
 
@@ -162,11 +162,11 @@ def test_stats_refill_and_credit(sil: Session, mode):
     assert 13000 <= delivered < 13020
     reboot(sil)
     totals = sil.stats("week", demand_ml=20000, tap_fill_estimated=timed, scheduled_ml=delivered, scheduled_estimated=timed, manual_ml=0,
-              saved_ml=7000, saved_permille=350, collected_ml=0, writes=2)
+              saved_ml=7000, saved_permille=350, collected_ml=0, writes=3, reference_days=1)
     assert totals["tap_fill_ml"] > 0 and totals["completed"]
     shot = chart(sil)
-    assert shot.pixel(144, 66) == shot.pixel(6, 53)
-    assert shot.pixel(144, 94) == shot.pixel(6, 33)
+    assert shot.pixel(144, 50) == shot.pixel(108, 31)
+    assert shot.pixel(144, 94) == shot.pixel(6, 31)
 
 
 # Precondition
@@ -182,9 +182,9 @@ def test_stats_full_credit_once(sil: Session):
     jump(sil, DUE - timedelta(minutes=1))
     jump(sil, DUE)
     sil.check("water.pumpedL", 0)
-    sil.stats(saved_ml=20000, watered_ml=0, saved_permille=1000, writes=1)
+    sil.stats(saved_ml=20000, watered_ml=0, saved_permille=1000, writes=2, reference_days=1)
     shot = chart(sil)
-    assert shot.pixel(144, 94) == shot.pixel(6, 53)
+    assert shot.pixel(144, 94) == shot.pixel(108, 31)
 
 
 # Precondition
@@ -197,10 +197,10 @@ def test_stats_active_power_cut(sil: Session):
     start(sil, DUE - timedelta(minutes=1), rain_mm=0.05, settings={**PLAN, "rain_retention_permille": 1000})
     jump(sil, DUE)
     assert sil.advance(2).water.pumpedL > 0
-    sil.stats(writes=0)
+    sil.stats(writes=1, reference_days=1, active_days=0)
     reboot(sil)
     reboot(sil)
-    sil.stats(saved_ml=7000, scheduled_ml=0, writes=1)
+    sil.stats(saved_ml=7000, scheduled_ml=0, writes=2, reference_days=1)
     chart(sil, "year")
 
 
@@ -251,10 +251,10 @@ def test_stats_storm(sil: Session, screen):
     sil.stats(collected_um=rain, pump_out_um=applied, lawn_um=rain + applied + (manual + 70) // 140)
     shot = chart(sil, screen)
     if screen == "lawn":
-        assert shot.pixel(144, 95) == shot.pixel(6, 33)
-        assert shot.pixel(144, 65) == shot.pixel(83, 43)
+        assert shot.pixel(144, 95) == shot.pixel(6, 31)
+        assert shot.pixel(144, 40) == shot.pixel(123, 31)
     else:
-        assert shot.pixel(144, 95) == shot.pixel(6, 35)
+        assert shot.pixel(144, 95) == shot.pixel(6, 31)
 
 
 # Precondition
@@ -356,8 +356,8 @@ def test_stats_ytd_recovery(sil: Session):
     reboot(sil)
     sil.stats("year", manual_ml=actual, scheduled_ml=0, saved_ml=20000, saved_permille=1000)
     shot = chart(sil, "year")
-    assert shot.pixel(6, 92) == shot.pixel(6, 79)
-    assert shot.pixel(154, 92) == shot.pixel(6, 79)
+    assert shot.pixel(6, 92) == shot.pixel(6, 59)
+    assert shot.pixel(154, 92) == shot.pixel(6, 59)
 
 
 # Precondition

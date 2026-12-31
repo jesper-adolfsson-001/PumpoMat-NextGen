@@ -17,6 +17,6 @@ class OpenMeteo final : public QObject {
   uint64_t active=0;
   quint16 port;
   int timeout;
-  QElapsedTimer lastRequest;
+  QElapsedTimer lastRequest,lastEt0Request;
 };
 }

@@ -70,6 +70,12 @@ void Application::setup() {
     if (cfg.weekly.enabled) control.storageWarning=true;
     cfg.weekly=Weekly{};
   }
+  // Validate the extension only after restoring the legacy schedule and timing.
+  cfg.et0=stored.et0;
+  if (!cfg.et0.valid() || (cfg.et0.mode==Et0Policy::Automatic && cfg.weeklyError())) {
+    cfg.et0=Et0Policy{};
+    control.storageWarning=true;
+  }
   schedule.last=stored.last;
   claim=stored.stats;
   accountSchedule();
@@ -129,7 +135,7 @@ WateringBalance Application::balanceFor(const MeterSettings& settings,Reset rese
   auto next=control.balance;
   next.credit.configure(settings.rain.creditSettings());
   if (reset!=Reset::None) next.credit.clear();
-  if (reset==Reset::Factory || settings.weekly!=control.flow.settings.weekly) next.debtUl=0;
+  if (reset==Reset::Factory || settings.changesDemand(control.flow.settings)) next.debtUl=0;
   return next;
 }
 
@@ -186,7 +192,8 @@ bool Application::requestMaintenance(Page page) {
   return true;
 }
 
-bool Application::saveSchedule(const MeterSettings& settings) {
+bool Application::saveSchedule(MeterSettings settings) {
+  if (control.flow.settings.et0.mode==Et0Policy::Automatic) settings.checkEt0Mode();
   if (!scheduleIdle() || !applySettings(settings,control.calibration)) return false;
   dashboard.invalidate();
   publish();
@@ -200,6 +207,7 @@ bool Application::persist(const MeterSettings& settings,const CalibrationResult&
   record.word=settings.encode();
   record.screen=settings.screen;
   record.weekly=settings.weekly;
+  record.et0=settings.et0;
   record.weather=settings.weather;
   record.timedWeeklyApproved=settings.timedWeekly();
   record.runLimit=settings.runLimit;
@@ -232,6 +240,7 @@ bool Application::persist(const MeterSettings& settings,const CalibrationResult&
 #endif
     if (reset==Reset::Factory || settings.weather!=control.flow.settings.weather) {
       ++weatherGeneration;
+      setEt0Week(Et0Week{});
       replaceForecast(RainForecast{});
       weatherPolicy=settings.weather.policy();
     }
@@ -253,7 +262,6 @@ bool Application::persist(const MeterSettings& settings,const CalibrationResult&
 void Application::readStatistics(StatsView& view) const {
   const auto& settings=control.flow.settings;
   const auto area=settings.rain.waterArea10;
-  view.targetUm=(uint64_t(settings.weekly.hundredths(area))*100+area/2)/area;
   view.refresh(eventDay(),hal.statsStorage(),area);
 }
 
@@ -273,6 +281,8 @@ void Application::clearStatistics() {
   }
   if (!storage->clearHistory()) return;
   pendingCount=0;
+  referenceDay=eventDay();
+  referencesDirty=referenceRetry=referenceActive=false;
   undated=false;
   control.statsWarning=false;
   dashboard.stats.latest();
@@ -292,6 +302,7 @@ void Application::factoryReset() {
   control.stop();
   if (dashboard.wifi) dashboard.wifi->pending=WifiAction::Reset;
   control.flow.settings=defaults;
+  referenceActive=false;
   applyZone();
   control.flow.rain=RainBalance{};
   control.level=TankLevel{};
@@ -314,7 +325,8 @@ void Application::save(const MeterSettings& settings,const CalibrationResult& ca
     return;
   }
   const auto error=settings.weeklyError();
-  if (error && (settings.weekly.enabled || settings.weekly!=control.flow.settings.weekly)) {
+  if (error && (settings.weekly.enabled || settings.et0.mode==Et0Policy::Automatic ||
+                settings.changesDemand(control.flow.settings))) {
     // A new calibration can push an approved timed dose over the pump limit.
     // The weekly editor would only show the old, still valid draft.
     if (nav.page==Page::Wizard) {
@@ -339,6 +351,7 @@ void Application::save(const MeterSettings& settings,const CalibrationResult& ca
 }
 
 bool Application::applySettings(const MeterSettings& settings,const CalibrationResult& calibration) {
+  if (!settings.et0.valid() || (settings.et0.mode==Et0Policy::Automatic && settings.weeklyError())) return false;
   if (!persist(settings,calibration)) return false;
   control.calibration=calibration;
   auto& flow=control.flow;
@@ -346,6 +359,7 @@ bool Application::applySettings(const MeterSettings& settings,const CalibrationR
     flow.rain=RainBalance{};
   if (!flow.settings.rainSetting() && settings.rainSetting() && !control.high)
     control.rainEnabled(keys.pressed);
+  referencesDirty=true;
   flow.settings=settings;
   applyZone();
   return true;
@@ -415,13 +429,17 @@ void Application::navigate(unsigned edges,unsigned step) {
     else if (right) {
       nav.saveFailed=false;
       switch (editor.row) {
-        case WeatherRow::Enable: w.setEnabled(!w.enabled); break;
+        case WeatherRow::Enable:
+          w.setEnabled(!w.enabled);
+          nav.draft.checkEt0Mode();
+          break;
         case WeatherRow::Location: editor.open(w); break;
         case WeatherRow::Hours: w.hours=w.hours==96 ? 6 : w.hours+6; break;
         case WeatherRow::Pop: w.minimumPop=w.minimumPop==100 ? 0 : w.minimumPop+5; break;
         case WeatherRow::Forget:
           w.latitude=w.longitude=WeatherSettings::unset;
           w.setEnabled(false);
+          nav.draft.checkEt0Mode();
           break;
         case WeatherRow::Save: save(nav.draft,control.calibration); break;
         case WeatherRow::Refresh:
@@ -766,7 +784,8 @@ void Application::queueEvent(Event event) {
 void Application::accountSchedule() {
   const auto& last=schedule.last;
   if (!claim.sequence || claim.finishedDay==StatsClaim::clearedDay || !last.day ||
-      last.outcome==Occurrence::Missed || last.outcome==Occurrence::Failed || last.outcome==Occurrence::None) return;
+      last.outcome==Occurrence::Missed || last.outcome==Occurrence::Failed ||
+      last.outcome==Occurrence::NoDemand || last.outcome==Occurrence::None) return;
   StatsDelta decision;
   decision.set(Stat::Demand,last.nominal*1000u);
   decision.set(Stat::Saved,savedMl);
@@ -784,6 +803,29 @@ void Application::accountSchedule() {
   accountDelivery(claim.finishedDay,last.area10,claim.sequence+(delivery.firstDay ? 2 : 1),
                   last.deliveredMl-first,delivery.tapMl,true,claim.timed,delivery.tapTimed,
                   last.outcome==Occurrence::Interrupted ? Interrupted : Completed);
+}
+
+void Application::logReferences(uint32_t now) {
+  const auto today=eventDay();
+  if (!today || (today==referenceDay && !referencesDirty) || pendingCount ||
+      (control.statsWarning && now-failedAt<30000)) return;
+  const auto& cfg=control.flow.settings;
+  auto* storage=hal.statsStorage();
+  const bool monitoring=cfg.weather.enabled || cfg.weekly.enabled;
+  if (storage && (monitoring || (referenceDay==today && referenceActive))) {
+    const auto result=StatsHistory(*storage).references(today,cfg,network ? network->clockId() : 0,schedule.et0);
+    if (result!=StatsResult::Ok) {
+      referenceRetry=control.statsWarning=true;
+      failedAt=now;
+      return;
+    }
+    dashboard.stats.dirty=true;
+  }
+  if (referenceRetry) control.statsWarning=false;
+  referenceRetry=false;
+  referenceActive=monitoring;
+  referenceDay=today;
+  referencesDirty=false;
 }
 
 void Application::flushStats(uint32_t now) {
@@ -956,17 +998,22 @@ void Application::tickSchedule(bool idle) {
   forecastDirty=true;
   last.minute=w.minute;
   last.area10=cfg.rain.waterArea10;
-  last.nominal=w.dose(Schedule::weekday(last.day),cfg.rain.waterArea10);
+  const auto rain=rainForStart(last.day,w.minute);
+  const auto dose=planDose(cfg,last.day,control.balance,cfg.rain.minimum10,
+                           rain.ready() ? rain.rainUm : 0,schedule.today,schedule.et0);
+  last.nominal=dose.nominalLitres;
   last.outcome=Occurrence::Missed;
   if (!running) { schedule.dirty=true; savedMl=0; }
-  if (!idle || cfg.weeklyError() ||
-      Watering::check(control,last.nominal)!=Watering::Result::None) {
+  if (!running && dose.outcome==ScheduledDose::Outcome::NoDemand) {
+    last.outcome=Occurrence::NoDemand;
+    return; // Persist the local-date guard without a delivery or rain saving.
+  }
+  if (!idle || dose.outcome==ScheduledDose::Outcome::Invalid ||
+      Watering::check(control,dose.requestLitres)!=Watering::Result::None) {
     skipped();
     hal.log("Weekly watering skipped: busy or blocked\n");
     return;
   }
-  const auto rain=rainForStart(last.day,w.minute);
-  const auto dose=planDose(cfg,last.day,control.balance,cfg.rain.minimum10,rain.ready() ? rain.rainUm : 0);
   const auto litres=dose.requestLitres;
   const bool deferred=dose.outcome==ScheduledDose::Outcome::Deferred;
   if (!litres && !deferred && dose.outcome!=ScheduledDose::Outcome::Covered) {
@@ -1287,6 +1334,7 @@ void Application::loop() {
   if (!control.active() && !job.active() && !nav.run.active()) {
     const auto queued=pendingCount;
     flushStats(hal.millis());
+    logReferences(hal.millis());
     if (nav.page==Page::Stats && dashboard.stats.screen!=StatsView::Forecast) {
       auto& stats=dashboard.stats;
       if (!viewingStats || previousDay!=eventDay() || queued!=pendingCount) stats.dirty=true;

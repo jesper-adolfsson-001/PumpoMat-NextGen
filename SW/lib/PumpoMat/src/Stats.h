@@ -3,6 +3,8 @@
 
 namespace pumpomat {
 struct RainPolicy;
+struct MeterSettings;
+struct Et0Week;
 
 // Persisted bit positions. Append-only within a format version.
 enum class Stat : uint8_t { Manual, Scheduled, Saved, PumpOut, Collected, TapFill, Demand, Count };
@@ -28,6 +30,13 @@ struct StatsAmount {
 struct StatsTotals {
   StatsAmount amounts[statCount];
   const StatsAmount& operator[](Stat kind) const { return amounts[unsigned(kind)]; }
+  // References are depths only. Never add them to measured water or savings.
+  uint64_t manualTargetUm=0,et0Um=0;
+  uint16_t referenceDays=0,et0Days=0,periodDays=0;
+  uint8_t modes=0;
+  const char* modeName() const {
+    return modes==1 ? "Manual" : modes==2 ? "Auto" : modes==4 ? "Off" : modes ? "Mixed" : "--";
+  }
   unsigned activeDays=0;
   uint32_t debtUm=0; // Most recent closing balance in this period, never summed.
   uint8_t flags=0;
@@ -49,7 +58,7 @@ struct StatsStorage {
   // week once so all overlapping calendar totals share one atomic write.
   static constexpr unsigned slotCount=54, previousSlots=104;
   virtual bool readPrevious(unsigned,uint8_t*,unsigned& size) { size=0; return true; }
-  static constexpr unsigned maxBytes=17+7*(7+8*statCount);
+  static constexpr unsigned maxBytes=17+7*(7+8*statCount+12);
   // Missing slot: true with size zero. An existing empty file is an error.
   virtual bool readWeek(unsigned slot,uint8_t* bytes,unsigned& size)=0;
   virtual bool replaceWeek(unsigned slot,const uint8_t* bytes,unsigned size)=0;
@@ -64,6 +73,7 @@ class StatsHistory {
       : storage(backend),legacyArea10(area10) {}
   // Local calendar days since 1970-01-01. Zero is the unknown-clock sentinel.
   StatsResult record(uint32_t day,const StatsDelta&,const RainPolicy&,uint32_t receipt=0);
+  StatsResult references(uint32_t today,const MeterSettings&,unsigned zone,const Et0Week&);
   // Inclusive. Reject dates outside the retained range instead of reporting false zeroes.
   StatsResult totals(uint32_t today,uint32_t first,uint32_t last,StatsTotals& out) const;
   // The calendar period containing day, through today for the current period.
@@ -100,9 +110,8 @@ struct StatsView {
   void move(bool older);
   void latest();
   bool input(bool left,bool middle,bool right,bool forecastReady=true); // true returns Home
-  uint64_t targetUm=0,averageUm=0;
+  uint64_t averageUm=0;
   bool averageAvailable=false;
-  unsigned targetPercent() const;
   StatsTotals detail;
   StatsResult result=StatsResult::Invalid;
   Screen screen=Lawn,returnScreen=Lawn;

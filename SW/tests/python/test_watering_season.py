@@ -195,14 +195,15 @@ def test_interrupted_claim(sil: Session, failure):
 # Execution
 #   Deliver 420 L manually each Tuesday. Select Lawn Water and change to Weekly.
 # Expected result
-#   Each week has 3 mm. The dashed goal crosses the stack at half height.
+#   Each week has 3 mm. The fixed marker covers just the monitored dates, including the first Monday.
 def test_lawn_weekly_litre_target(sil: Session):
     start(sil, target={"litres": 210})
     for week in range(5):
         jump(sil, MON + timedelta(days=1 + week * 7))
         assert sil.water(420).firmware.manualBusy
         sil.advance(70)
-        sil.stats("week", lawn_um=3000, manual_um=3000, scheduled_ml=0)
+        sil.stats("week", lawn_um=3000, manual_um=3000, scheduled_ml=0,
+                  manual_target_um=430 if not week else 215, reference_days=2 if not week else 1)
     writes = sil.stats()["writes"]
     sil.press("right")  # Wake the display after 350 seconds of simulated time.
     assert sil.screenshot().labels[2] == "Stats."
@@ -210,7 +211,6 @@ def test_lawn_weekly_litre_target(sil: Session):
         sil.press(key)
     shot = sil.screenshot()
     assert shot.labels == ("Home", "Options", "Rain")
-    assert shot.pixel(4, 85) == (255, 255, 255)
-    assert shot.pixel(7, 85) != (255, 255, 255)
-    assert shot.pixel(144, 96) == shot.pixel(83, 43)
+    assert shot.pixel(142, 94) == shot.pixel(84, 31)
+    assert shot.pixel(148, 96) == shot.pixel(123, 31)
     sil.stats(writes=writes)

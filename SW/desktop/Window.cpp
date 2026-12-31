@@ -397,6 +397,20 @@ Window::Window(const QString& settingsDir, bool enableNetwork) {
     return settings.status()==QSettings::NoError;
   });
   MeterRecord initial;
+  if (stored.value("et0/version").toString()=="1") {
+    // Check the full values before narrowing to the ESP32 field widths.
+    bool modeOk=false, factorOk=false, maximumOk=false;
+    const auto mode=stored.value("et0/mode").toString().toUInt(&modeOk);
+    const auto factor=stored.value("et0/factorPercent").toString().toUInt(&factorOk);
+    const auto maximum=stored.value("et0/maximum10").toString().toUInt(&maximumOk);
+    if (modeOk && factorOk && maximumOk && mode<=1 && factor<=UINT8_MAX && maximum<=UINT16_MAX) {
+      auto& policy=initial.et0;
+      policy.mode=static_cast<pumpomat::Et0Policy::Mode>(mode);
+      policy.factorPercent=uint8_t(factor);
+      policy.maximum10=uint16_t(maximum);
+      if (!policy.valid()) policy=pumpomat::Et0Policy{};
+    }
+  }
   if (stored.contains("weather/enabled")) {
     auto& w=initial.weather;
     bool ok=true;
@@ -478,6 +492,10 @@ Window::Window(const QString& settingsDir, bool enableNetwork) {
   sim.configureMeters(initial,[path](const MeterRecord& record){
     QSettings settings(path,QSettings::IniFormat);
     settings.setValue("meters",record.word);
+    settings.setValue("et0/version",1);
+    settings.setValue("et0/mode",unsigned(record.et0.mode));
+    settings.setValue("et0/factorPercent",unsigned(record.et0.factorPercent));
+    settings.setValue("et0/maximum10",unsigned(record.et0.maximum10));
     settings.setValue("weather/zoneMode",record.weather.zoneMode);
     settings.setValue("weather/zone",QString::fromLatin1(record.weather.zone));
     settings.setValue("weather/enabled",record.weather.enabled);

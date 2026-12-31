@@ -75,6 +75,9 @@ class Settings(TypedDict, total=False):
     forecast_enabled: bool
     forecast_hours: int
     forecast_pop: int
+    et0_automatic: bool
+    et0_factor_percent: int
+    et0_maximum10: int
     weekly_enabled: bool
     weekly_depth: bool
     weekly_target: int

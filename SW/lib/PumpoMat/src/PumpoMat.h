@@ -13,6 +13,12 @@ class Application {
   // A request captures the revision before leaving the controller thread.
   bool resolveZone(unsigned id);
   unsigned weatherRevision() const { return weatherGeneration; }
+  void setEt0Week(const Et0Week& week) {
+    schedule.et0=week;
+    referencesDirty=true;
+    forecastDirty=true;
+    dashboard.invalidate();
+  }
   bool acceptRainForecast(unsigned revision,const RainForecast& snapshot) {
     if (revision!=weatherGeneration || !weatherPolicy.enabled) return false;
     replaceForecast(snapshot);
@@ -31,12 +37,13 @@ class Application {
   const RainForecast& weatherSnapshot() const { return weather; }
   unsigned scheduleVersion() const { return scheduleRevision; }
   uint64_t wateringDebt() const { return control.balance.debtUl; }
+  Et0Target weeklyTarget(const MeterSettings& cfg) const { return schedule.target(cfg); }
   DosePreview previewSchedule(const MeterSettings& settings) const;
   bool scheduleIdle() const;
   bool acknowledgeWeb(unsigned age);
   bool requestMaintenance(Page page);
   const char* maintenanceState() const;
-  bool saveSchedule(const MeterSettings& settings);
+  bool saveSchedule(MeterSettings settings);
   // Synthetic tests may supply a policy without configuring a real location.
   void setRainForecast(const ForecastPolicy& policy,const RainForecast& snapshot) {
     weatherPolicy=policy;
@@ -122,6 +129,9 @@ class Application {
   WateringBalance balanceFor(const MeterSettings& settings,Reset reset) const;
   bool applySettings(const MeterSettings& settings,const CalibrationResult& calibration);
   bool persist(const MeterSettings& settings,const CalibrationResult& calibration,Reset reset=Reset::None);
+  uint32_t referenceDay=0;
+  bool referencesDirty=false,referenceRetry=false,referenceActive=false;
+  void logReferences(uint32_t now);
   void clearStatistics();
   void factoryReset();
   void save(const MeterSettings& settings,const CalibrationResult& calibration);

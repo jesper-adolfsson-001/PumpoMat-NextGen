@@ -1,5 +1,6 @@
 #include <QDialog>
 #include "Window.h"
+#include "PumpoMat.h"
 #include "ForecastMetrics.h"
 #include "StatsFiles.h"
 #include <QApplication>
@@ -48,6 +49,68 @@ static void checkLamp(Runtime& r,Panel& lcd,Qt::GlobalColor color,int flashes) {
     previous=on;
   }
   CHECK(rises==flashes);
+}
+
+static void et0Profile() {
+  using namespace pumpomat;
+  QTemporaryDir dir;
+  CHECK(dir.isValid());
+  const auto path=dir.filePath("firmware.ini");
+  {
+    QSettings profile(path,QSettings::IniFormat);
+    profile.setValue("weekly/target",120);
+  }
+  for (int boot=0;boot<4;++boot) {
+    Window win(dir.path());
+    win.findChild<QPushButton*>("play")->click();
+    auto loop=win.findChild<QPushButton*>("loop");
+    for (int i=0;i<55;++i) loop->click();
+    auto app=win.runtime().scheduleController();
+    CHECK(app);
+    auto settings=app->forecastSettings();
+    CHECK(settings.weekly.target==120);
+    if (boot==0) {
+      CHECK(!(settings.et0!=Et0Policy{}));
+      settings.weather.enabled=1;
+      settings.weather.latitude=settings.weather.longitude=0;
+      settings.et0.mode=Et0Policy::Automatic;
+      settings.et0.factorPercent=90;
+      settings.et0.maximum10=210;
+      CHECK(app->saveSchedule(settings));
+    } else if (boot==1) {
+      CHECK(settings.et0.mode==Et0Policy::Automatic && settings.et0.factorPercent==90);
+      CHECK(settings.et0.maximum10==210);
+      win.findChild<QPushButton*>("openForecast")->click();
+      auto daily=win.findChild<QLineEdit*>("forecastEt0");
+      auto apply=win.findChild<QPushButton*>("applyForecast");
+      auto summary=win.findChild<QLabel*>("forecastSummary");
+      CHECK(daily && apply && summary);
+      win.findChild<QComboBox*>("forecastLink")->setCurrentIndex(1);
+      for (const auto bad:{"1,2","1,2,3,4,5,6,-1","1,2,3,4,5,6,656"}) {
+        daily->setText(bad);
+        apply->click();
+        CHECK(!win.runtime().forecast.et0.revision);
+      }
+      daily->setText("2.1,2.7,3.2,4.1,3.8,3.5,2.6");
+      apply->click();
+      for (int i=0;i<10;++i) loop->click();
+      CHECK(app->weeklyTarget(settings).target==198);
+      QTest::qWait(300);
+      CHECK(summary->text().contains("19.8 mm/week"));
+      daily->clear();
+      apply->click();
+      for (int i=0;i<10;++i) loop->click();
+      CHECK(app->weeklyTarget(settings).source==Et0Target::Fallback);
+      QSettings(path,QSettings::IniFormat).setValue("et0/factorPercent",346); // Must not wrap to 90.
+    } else {
+      CHECK(!(settings.et0!=Et0Policy{}));
+      if (boot==2) {
+        QSettings profile(path,QSettings::IniFormat);
+        profile.setValue("et0/factorPercent",90);
+        profile.setValue("et0/version",2);
+      }
+    }
+  }
 }
 
 static void weatherPersistence() {
@@ -418,7 +481,7 @@ static void forecastChart() {
     tap(mid);
     CHECK(lcd.labels[1].isEmpty() && lcd.labels[2]=="Lawn");
     tap(left);
-    CHECK(lcd.labels[0]=="Water" && !writes && !r.savedStats().writes);
+    CHECK(lcd.labels[0]=="Water" && !writes && r.savedStats().writes==1);
   }
 }
 
@@ -459,7 +522,7 @@ static void forecastWorkload() {
     const auto lost=homeSnapshot(r)["home"].toObject();
     CHECK(lost["localMinute"].toInt()==-1 && lost["forecastUm"].toInt()==-1);
     CHECK(lost["forecastState"]==(enabled ? "clock" : "off"));
-    CHECK(!writes && !r.savedStats().writes && metrics.frames>100);
+    CHECK(!writes && r.savedStats().writes==1 && metrics.frames>100);
     // Only the controller publishes previews. Display redraws never plan a dose.
     CHECK(metrics.previews==0 && metrics.evaluations==(enabled ? 20u : 0u));
     std::printf("Forecast workload enabled=%d evaluations=%u previews=%u frames=%u render_ns=%lld\n",
@@ -559,6 +622,34 @@ int main(int argc, char** argv) {
   forecastWorkload();
   forecastPanels();
   weatherPersistence();
+  et0Profile();
+  {
+    Panel lcd;
+    Runtime r(&lcd);
+    MeterRecord rec;
+    rec.weather.enabled=1;
+    rec.weather.latitude=rec.weather.longitude=0;
+    rec.runLimit=2000;
+    r.configureMeters(rec,[&](const MeterRecord& saved){rec=saved;return true;});
+    r.advance(4200000);
+    auto tap=[&](Input button){
+      r.setInput(button,false); r.advance(25000);
+      r.setInput(button,true); r.advance(25000);
+    };
+    auto next=[&](unsigned n){while(n--) tap(Input::RearmKey);};
+    auto edit=[&]{tap(Input::PumpKey);};
+    next(1+pumpomat::SetupRow::Weekly);
+    edit(); edit();
+    next(pumpomat::WeekRow::Mode);
+    edit();
+    next(1); edit(); edit(); next(1);
+    next(1); edit(); tap(Input::ValveKey); next(1);
+    next(1);
+    CHECK(rec.et0.mode==pumpomat::Et0Policy::Manual && lcd.pixels.save("et0-fallback.png"));
+    edit();
+    CHECK(rec.et0.mode==pumpomat::Et0Policy::Automatic && rec.et0.factorPercent==85);
+    CHECK(rec.et0.maximum10==349 && rec.weekly.target==150);
+  }
   rainEditorPersistence();
   for (auto file : {"segoeui.ttf","segoeuib.ttf","seguisb.ttf","consola.ttf"}) {
     QFontDatabase::addApplicationFont(qEnvironmentVariable("WINDIR")+"/Fonts/"+file);
@@ -587,6 +678,15 @@ int main(int argc, char** argv) {
     for (int i=0;i<5;++i) tap(right);
     CHECK(lcd.labels[1]=="Chart" && lcd.pixels.save("stats-empty-ytd.png"));
     tap(left);
+    MeterSettings policy;
+    policy.weather.enabled=policy.weekly.enabled=1;
+    policy.weather.latitude=policy.weather.longitude=0;
+    Et0Week observations;
+    for (unsigned i=0;i<7;++i) {
+      CHECK(history.references(today-7+i,policy,0,{})==StatsResult::Ok);
+      observations.days[i]={today-7+i,uint16_t(120+50*i)};
+    }
+    CHECK(history.references(today,policy,0,observations)==StatsResult::Ok);
     // Only today's record has scheduled demand this year. Manual delivery
     // must not alter the 200 / (300 + 200) share.
     for (unsigned ago:{160u,127u,95u,65u,40u,34u,24u,14u,8u,6u,5u,3u,2u,0u}) {
@@ -611,26 +711,37 @@ int main(int argc, char** argv) {
       const int last=pitch==22 ? 138 : pitch==19 ? 140 : 133;
       CHECK(lcd.labels[1]=="Options" && lcd.labels[2]=="Rain");
       CHECK(lcd.pixels.save(prefix+"lawn.png"));
-      for (int y:{33,43}) for (int x:{6,83}) {
+      for (int x:{6,45,84,123}) {
         bool found=false;
-        // The dashed goal can cross a one-pixel segment.
-        for (int j=65;j<97;++j) for (int dx=1;dx<=6;++dx)
-          if (lcd.pixels.pixelColor(last+dx,j)==lcd.pixels.pixelColor(x,y)) found=true;
+        // The reference markers can cross a one-pixel segment.
+        for (int j=50;j<97;++j) for (int dx=1;dx<=6;++dx)
+          if (lcd.pixels.pixelColor(last+dx,j)==lcd.pixels.pixelColor(x,31)) found=true;
         CHECK(found);
       }
+      // The tallest stack or target reaches the new plot top, above the former legend.
+      bool reachesTop=false;
+      for (int x=5;x<155;++x) {
+        const auto pixel=lcd.pixels.pixelColor(x,50);
+        for (int swatch:{6,45,84,123})
+          if (pixel==lcd.pixels.pixelColor(swatch,31)) reachesTop=true;
+      }
+      CHECK(reachesTop);
+      tap(mid); tap(right);
+      CHECK(lcd.labels[1]=="Done" && lcd.pixels.save(prefix+"lawn-browse.png"));
+      tap(mid);
       tap(right);
       for (auto series:{"rain","water","tap","pump"}) {
         CHECK(lcd.labels[0]=="Home" && lcd.labels[1]=="Options");
         CHECK(lcd.pixels.save(prefix+series+".png"));
         CHECK(lcd.pixels.pixelColor(last,110)==QColor(Qt::white));
         if (QString(series)!="water")
-          CHECK(lcd.pixels.pixelColor(last+3,96)==lcd.pixels.pixelColor(6,35));
+          CHECK(lcd.pixels.pixelColor(last+3,96)==lcd.pixels.pixelColor(6,31));
         tap(right);
       }
       CHECK(lcd.labels[1]=="Chart" && lcd.labels[2]=="Lawn");
       CHECK(lcd.pixels.save(prefix+"ytd.png"));
-      CHECK(lcd.pixels.pixelColor(94,92)==lcd.pixels.pixelColor(6,57));
-      CHECK(lcd.pixels.pixelColor(95,92)==lcd.pixels.pixelColor(6,79));
+      CHECK(lcd.pixels.pixelColor(94,92)==lcd.pixels.pixelColor(6,43));
+      CHECK(lcd.pixels.pixelColor(95,92)==lcd.pixels.pixelColor(6,59));
       tap(right);
       tap(mid); tap(right);
       CHECK(lcd.labels[0]=="Older" && lcd.labels[1]=="Done" && lcd.labels[2].isEmpty());
@@ -704,8 +815,8 @@ int main(int argc, char** argv) {
     };
     for (int i=0;i<3;++i) statsKey();
     CHECK(lcd.labels[2]=="Tap fill" && lcd.pixels.save("stats-recovery.png"));
-    CHECK(lcd.pixels.pixelColor(144,96)==lcd.pixels.pixelColor(6,43));
-    CHECK(lcd.pixels.pixelColor(144,66)==lcd.pixels.pixelColor(6,53));
+    CHECK(lcd.pixels.pixelColor(144,96)==lcd.pixels.pixelColor(57,31));
+    CHECK(lcd.pixels.pixelColor(144,50)==lcd.pixels.pixelColor(108,31));
     statsKey(); statsKey(); statsKey();
     CHECK(lcd.labels[2]=="Lawn" && lcd.pixels.save("stats-recovery-ytd.png"));
     pumpomat::StatsTotals totals;
@@ -967,7 +1078,7 @@ int main(int argc, char** argv) {
     next(3); edit();
     CHECK(lcd.pixels.save("weekly-days.png"));
     edit(); back(); // Remove Monday, 1050 L > 999 L
-    next(3);
+    next(4);
     CHECK(lcd.labels[2].isEmpty() && lcd.pixels.save("weekly-limit.png"));
     edit();
     CHECK(!saves);
@@ -976,7 +1087,7 @@ int main(int argc, char** argv) {
     edit();
     CHECK(!saves && lcd.labels[2].isEmpty());
     next(4); edit(); edit(); back(); // Restore Monday
-    next(3); edit();
+    next(4); edit();
     CHECK(saves==1 && rec.weekly.enabled && rec.weekly.days==21);
     CHECK(rec.runLimit==999 && r.network().runLimit==999);
     CHECK(r.network().post("/api/water/1000",true)==400);
@@ -1088,7 +1199,7 @@ int main(int argc, char** argv) {
     next(1+pumpomat::SetupRow::Weekly);
     key(Input::PumpKey);
     key(Input::PumpKey);
-    next(pumpomat::WeekRow::Save);
+    next(pumpomat::WeekRow::Mode+1); // Manual skips factor and cap.
     key(Input::PumpKey);
     CHECK(lcd.labels[1]=="Enable" && lcd.pixels.save("timed-weekly.png"));
     key(Input::ValveKey);
@@ -1200,6 +1311,10 @@ int main(int argc, char** argv) {
     stored.word=custom.encode();
     stored.screen.brightness=75;
     stored.runLimit=1500;
+    stored.et0.mode=pumpomat::Et0Policy::Automatic;
+    stored.et0.maximum10=250;
+    stored.weather.enabled=1;
+    stored.weather.latitude=stored.weather.longitude=0;
     stored.rain.policy.minimum10=0;
     stored.weekly.enabled=1;
     stored.last.day=20094;
@@ -1246,10 +1361,12 @@ int main(int argc, char** argv) {
     tap(right);
     tap(middle);
     CHECK(attempts==1 && r.network().weeklyEnabled && r.network().runLimit==1500);
+    CHECK(stored.et0.mode==pumpomat::Et0Policy::Automatic);
     CHECK(r.network().rainCreditMl==140000 && lcd.labels[1]=="Reset");
     tap(middle);
     const pumpomat::MeterSettings defaults;
     CHECK(stored.manualLitres==10);
+    CHECK(!(stored.et0!=defaults.et0));
     CHECK(attempts==2 && stored.word==defaults.encode() && !(stored.screen!=defaults.screen));
     CHECK(!(stored.weekly!=defaults.weekly) && !stored.timedWeeklyApproved && !stored.last.day);
     CHECK(!stored.tank.available() && !stored.usableMl && !stored.lastCalibration.outletPpl);

@@ -57,6 +57,10 @@ void ForecastRefresh::clearCache() {
 
 void ForecastRefresh::reboot() {
   clearCache();
+  etId=etRetry=et0Requests=0;
+  etReady=etAnswered=false;
+  etWeek=Et0Week{};
+  window=Et0Window{};
   lastUtc=0;
   revision=0;
   requests=successes=failures=0;
@@ -65,7 +69,57 @@ void ForecastRefresh::reboot() {
   changed=true;
 }
 
-void ForecastRefresh::tick(Application& app,const Network& n,
+void ForecastRefresh::receiveEt0(uint64_t id,const Et0Week* result) {
+  if (!id || id!=et0Ticket()) return;
+  etAnswered=true;
+  etWeek=result ? *result : Et0Week{};
+}
+
+void ForecastRefresh::tick(Application& app,const Network& n,bool online,uint64_t us) {
+  const bool reset=switching || revision!=app.weatherRevision() || n.utc<lastUtc;
+  const bool check=reset || changed || lastUtc!=n.utc || wasOnline!=online || ui.refresh ||
+                   etAnswered || busy || etZone!=n.clockId() || (etId && us-etStarted>=15000000);
+  tickRain(app,n,online,us);
+  if (!check) return;
+  const auto& cfg=app.forecastSettings();
+  const bool enabled=external && cfg.weather.enabled &&
+                     cfg.weather.zoneMode!=WeatherSettings::Pending && n.utc>0;
+  const auto today=enabled ? uint32_t(n.localTime(n.utc)/86400) : 0;
+  if (reset || !enabled || etZone!=n.clockId() || window.today!=today) {
+    if (etReady) app.setEt0Week(Et0Week{});
+    etReady=etAnswered=false;
+    etWeek=Et0Week{};
+    etId=etRetry=0;
+    etZone=n.clockId();
+    window.today=today;
+  }
+  if (!enabled || etReady) return;
+  // A rain refresh always takes priority. The transports run one request at
+  // a time and never count ET0 errors as a failed rain forecast.
+  if (busy || !online) {
+    etId=0;
+    etAnswered=false;
+    etWeek=Et0Week{};
+    return;
+  }
+  if (etId && (etAnswered || us-etStarted>=15000000)) {
+    etId=0;
+    etReady=etAnswered && us-etStarted<15000000 &&
+      etWeek.complete(today);
+    etAnswered=false;
+    if (etReady) app.setEt0Week(etWeek);
+    else { etWeek=Et0Week{}; etRetry=n.utc+300; }
+    return;
+  }
+  if (!etId && n.utc>=etRetry) {
+    if (!window.prepare(n)) { etRetry=n.utc+3600; return; }
+    ++et0Requests;
+    etId=++sequence;
+    etStarted=us;
+  }
+}
+
+void ForecastRefresh::tickRain(Application& app,const Network& n,
                            bool online,uint64_t us) {
   const auto now=n.utc;
   const auto& settings=app.forecastSettings();

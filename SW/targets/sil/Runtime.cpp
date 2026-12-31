@@ -129,6 +129,7 @@ struct Runtime::State final : Hal, HeadlessDisplay {
         auto& source=s.owner.forecast;
         const auto prior=source.ui;
         source.tick(*s.app,s.network,source.connected(),s.time);
+        source.et0.tick(*s.app,s.network,s.time,!source.live(),source.connected() && !source.fail);
         if (prior.state!=source.ui.state || prior.updated!=source.ui.updated)
           s.app->forecastStatusChanged();
         s.app->loop();
@@ -289,6 +290,7 @@ void Runtime::reset() {
   if (state && state->running) throw std::logic_error("Cannot reset during advance");
   ++boots;
   forecast.reboot();
+  forecast.et0.reboot();
   state = std::make_unique<State>(*this);
 }
 
@@ -314,6 +316,7 @@ void Runtime::resetMcu() {
   const auto zone=s.network.stockholm;
   s.network = Network{};
   forecast.reboot();
+  forecast.et0.reboot();
   wifiUi=WifiUi{};
   if (externalClock) {
     s.network.stockholm=zone;

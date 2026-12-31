@@ -144,6 +144,10 @@ static int liveWeatherSmoke() {
   settings.setValue("weather/minimumPop",30);
   settings.setValue("weather/latitudeE6",52520000); // Berlin example
   settings.setValue("weather/longitudeE6",13410000);
+  settings.setValue("et0/version",1);
+  settings.setValue("et0/mode",1);
+  settings.setValue("et0/factorPercent",80);
+  settings.setValue("et0/maximum10",200);
   settings.sync();
   {
     Window first(dir.path());
@@ -167,6 +171,9 @@ static int liveWeatherSmoke() {
   CHECK(QTest::qWaitFor([&]{return source.successes || source.failures;},18000));
   std::printf("Open-Meteo smoke test: %s\n",source.ui.state);
   CHECK(source.successes==1 && source.rainUm>=0 && source.updated>0);
+  CHECK(QTest::qWaitFor([&]{return source.liveWeek().days[6].day!=0;},18000));
+  CHECK(source.et0Requests==1);
+  std::printf("Open-Meteo ET0 smoke test: seven completed local days\n");
   return 0;
 }
 
@@ -276,6 +283,10 @@ int main(int argc, char** argv) {
     host.setClock(monday-600,true);
     sim.forecast.link=sil::VirtualForecast::Link::Online;
     sim.forecast.configure({{monday,2000,0,80}});
+    std::vector<sil::VirtualEt0::Sample> week;
+    for (unsigned mm:{210,270,320,410,380,350,260})
+      week.push_back({uint32_t(monday/86400-7+week.size()),uint16_t(mm)});
+    if (rec.weekly.enabled) sim.forecast.et0.configure(week,sim.network().zoneName(),rec.weather,0);
     // Same 65% float reference and calibrated pulses as the TFT test.
     sim.setInput(sil::Input::LowOk,false);
     sim.play();
@@ -288,6 +299,10 @@ int main(int argc, char** argv) {
     sim.advance(61000000); // Let the off-flow warning clear before browser checks.
     // Distinct historical sources at both sides of the calendar year.
     pumpomat::StatsHistory history(sim.savedStats());
+    const auto& policy=sim.scheduleController()->forecastSettings();
+    for (unsigned age=7;age;--age)
+      CHECK(history.references(unsigned(monday/86400)-age,policy,sim.network().clockId(),{})==pumpomat::StatsResult::Ok);
+    CHECK(history.references(unsigned(monday/86400),policy,sim.network().clockId(),sim.forecast.et0.week())==pumpomat::StatsResult::Ok);
     for (unsigned age:{32u,7u,5u,3u,1u,0u}) {
       using namespace pumpomat;
       StatsDelta log;
@@ -903,6 +918,16 @@ int main(int argc, char** argv) {
   request(savePath,403,true,true,"http://other.invalid");
   auto values=draft();
   auto invalid=values;
+  for (int factor:{51,336}) {
+    invalid["et0Factor"]=factor;
+    previewDraft(invalid,422);
+  }
+  invalid=values;
+  invalid["et0Mode"]=1;
+  invalid["et0Maximum10"]=200;
+  invalid["depth"]=0;
+  previewDraft(invalid,422);
+  invalid=values;
   invalid["days"]=0;
   previewDraft(invalid,422);
   invalid=values;

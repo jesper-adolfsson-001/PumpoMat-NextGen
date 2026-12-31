@@ -28,7 +28,7 @@ Only the natural-rain estimate appears on the rain chart. Credit also includes t
 
 ### Stats 7 verification
 
-The [storage tests](tests/stats_tests.cpp) check periods, sparse writes and recovery. The [write budget test](tests/stats_verification.cpp) measures one 24-byte replacement for a clean 4,500-pulse manual job. Idle time, reboot, clock jumps and chart reads add no replacements. These counts exclude settings and filesystem overhead.
+The [storage tests](tests/stats_tests.cpp) check periods, sparse writes and recovery. The [write budget test](tests/stats_verification.cpp) measures one 24-byte replacement for a clean 4,500-pulse manual job. In this test both the schedule and weather are off. Idle time, reboot, clock jumps and chart reads add no replacements. With either enabled, [ET₀ 7](ET0-PLAN.md) stores a dated reference even on dry days and fills missing ET₀ when observations arrive. These counts exclude settings and filesystem overhead.
 
 Run [statistics scenarios](tests/python/test_stats.py) for the live panel and persistence, then [Watering 8](tests/python/test_watering_season.py) for the season and fault cases. The [virtual controller tests](tests/gui_tests.cpp) capture the native 160 × 128 screens under `build/desktop`.
 

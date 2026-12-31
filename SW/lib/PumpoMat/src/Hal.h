@@ -1,5 +1,7 @@
 #pragma once
 #include <stdint.h>
+#include <stddef.h>
+#include "Et0.h"
 #include "DatedRainCredit.h"
 #include "RainForecast.h"
 
@@ -95,7 +97,7 @@ struct Weekly {
 };
 
 struct Occurrence {
-  enum Outcome : unsigned { None, Claimed, Done, Rain, Missed, Interrupted, Failed, Estimated, Deferred };
+  enum Outcome : unsigned { None, Claimed, Done, Rain, Missed, Interrupted, Failed, Estimated, Deferred, NoDemand };
   unsigned day=0,minute=0,nominal=0,deducted=0,deliveredMl=0,outcome=None;
   unsigned area10=0; // Keep the historical depth when the lawn area changes.
 };
@@ -164,6 +166,7 @@ struct MeterRecord {
 
   DeliveryRecord delivery;
   alignas(8) WeatherSettings weather;
+  alignas(8) Et0Policy et0;
 
   void restartWatering() {
     const auto old=rain.policy;
@@ -176,7 +179,8 @@ struct MeterRecord {
     for (auto& nm:credits) nm=0;
   }
 };
-static_assert(sizeof(MeterRecord)==344,"Unexpected meters20 storage layout");
+static_assert(offsetof(MeterRecord,et0)==344,"Unexpected meters20 storage layout");
+static_assert(sizeof(Et0Policy)==4 && sizeof(MeterRecord)==352,"Unexpected meters21 storage layout");
 
 struct MeterSettings {
   ProtectionSettings protection;
@@ -195,11 +199,20 @@ struct MeterSettings {
   unsigned runLimit=1000;
   RainPolicy rain;
   WeatherSettings weather;
+  Et0Policy et0;
   FlowTiming timing;
   MeterSettings() { timing.resolve({}); }
   bool inlet=true, outlet=true;
   bool timedWeekly() const { return weekly.enabled && !outlet; }
   const char* weeklyError() const;
+  void checkEt0Mode() {
+    if (!weekly.depth || !weather.enabled) et0.mode=Et0Policy::Manual;
+  }
+  bool changesDemand(const MeterSettings& previous) const {
+    // Disabling weather keeps unpaid demand, just like losing a forecast.
+    return weekly!=previous.weekly || (et0!=previous.et0 &&
+      (et0.mode==Et0Policy::Automatic || (previous.et0.mode==Et0Policy::Automatic && weather.enabled)));
+  }
   unsigned seconds=5;
   unsigned rainLitres=0; // Off until the discharge volume is explicitly selected.
   unsigned rainTimeout=0; // Independent opt-in when the outlet meter is off.
@@ -211,7 +224,7 @@ struct MeterSettings {
   unsigned inletPpl=defaultInlet, outletPpl=450;
   static constexpr unsigned maxPpl=9999;
   bool operator!=(const MeterSettings& other) const {
-    return weather!=other.weather || protection!=other.protection || timeoutFactor!=other.timeoutFactor ||
+    return et0!=other.et0 || weather!=other.weather || protection!=other.protection || timeoutFactor!=other.timeoutFactor ||
            usableMl!=other.usableMl || screen!=other.screen || encode()!=other.encode() ||
            timing!=other.timing || runLimit!=other.runLimit || weekly!=other.weekly || rain!=other.rain;
   }

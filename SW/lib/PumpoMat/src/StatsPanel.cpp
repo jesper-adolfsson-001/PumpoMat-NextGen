@@ -171,13 +171,26 @@ void Dashboard::statsPanel(const StatsView& view,unsigned pressed,bool clockVali
   };
   if (year) {
     const auto& t=view.detail;
-    row(21,"Tap fill",t[Stat::TapFill],blue,false);
-    row(32,"Pump-out",t[Stat::PumpOut],amber,false);
-    row(43,"Est. rain",t[Stat::Collected],cyan,true);
-    d.drawFastHLine(5,53,150,grid);
-    row(56,"Scheduled",t[Stat::Scheduled],blue,view.depth);
-    row(67,"Manual",t[Stat::Manual],violet,view.depth);
-    row(78,"Saved",t[Stat::Saved],green,view.depth);
+    row(18,"Tap fill",t[Stat::TapFill],blue,false);
+    row(26,"Pump-out",t[Stat::PumpOut],amber,false);
+    row(34,"Est. rain",t[Stat::Collected],cyan,true);
+    row(42,"Scheduled",t[Stat::Scheduled],blue,view.depth);
+    row(50,"Manual",t[Stat::Manual],violet,view.depth);
+    row(58,"Saved",t[Stat::Saved],green,view.depth);
+    StatsAmount received;
+    received.um=t.lawnUm();
+    received.estimated=true;
+    row(66,"Lawn",received,cyan,true);
+    auto referenceRow=[&](int y,const char* label,uint64_t um,unsigned days,uint16_t ink) {
+      if (days) snprintf(line,sizeof(line),"%s %ud",label,days);
+      else snprintf(line,sizeof(line),"%s",label);
+      text(5,y,line,ink);
+      if (!days) strcpy(line,"--");
+      else snprintf(line,sizeof(line),"%llu.%u mm",(unsigned long long)((um+50)/1000),unsigned((um+50)/100%10));
+      text(155-int(strlen(line))*6,y,line,ink);
+    };
+    referenceRow(74,"Fixed",t.manualTargetUm,t.referenceDays,amber);
+    referenceRow(82,"ET0",t.et0Um,t.et0Days,green);
     const int share=t.savedPermille();
     d.fillRect(5,90,150,6,grid);
     if (share>=0) {
@@ -190,6 +203,7 @@ void Dashboard::statsPanel(const StatsView& view,unsigned pressed,bool clockVali
     } else strcpy(line,"Saved share  -");
     text(5,101,line,share<0 ? muted : green);
     if (t.flags&MissingCoverage) text(112,101,"Gaps",amber);
+    else if (t.referenceDays) text(112,101,t.modeName(),cyan);
     else if (!t.activeDays) text(112,101,"No data",muted);
     return;
   }
@@ -200,73 +214,112 @@ void Dashboard::statsPanel(const StatsView& view,unsigned pressed,bool clockVali
                       months[chosen.month],unsigned(chosen.year));
   else if (monthly) snprintf(line,sizeof(line),"%s %u",months[chosen.month],unsigned(chosen.year));
   else snprintf(line,sizeof(line),"Week %02u  %u",unsigned(chosen.week),unsigned(chosen.year));
-  text(5,21,chosen.outside ? "Outside history" : line,white);
+  const bool browse=view.mode==V::Browse;
+  if (lawn && daily) snprintf(line,sizeof(line),"%u %s %u",unsigned(chosen.day),months[chosen.month],unsigned(chosen.year));
+  text(5,19,chosen.outside ? "Outside history" : line,white);
   const auto& t=chosen.totals;
   const char* badge=(t.flags&MissingCoverage) ? "Gaps" : chosen.partial ? "Partial" : (water || lawn) ? period : "";
-  text(155-6*int(strlen(badge)),21,badge,chosen.partial ? amber : muted);
-  uint64_t peak=weekly ? view.targetUm : 0;
+  if (!lawn) text(155-6*int(strlen(badge)),19,badge,chosen.partial ? amber : muted);
+  bool compare=false;
+  uint64_t peak=0;
   for (unsigned i=0;i<view.columns();++i) {
     const auto value=view.bars[i].value(view.screen,view.depth);
     if (value>peak) peak=value;
+    const auto& entry=view.bars[i].totals;
+    if (lawn && entry.referenceDays) {
+      compare=true;
+      if (entry.manualTargetUm>peak) peak=entry.manualTargetUm;
+      if (entry.et0Um>peak) peak=entry.et0Um;
+    }
   }
   const bool rain=view.screen==V::Rain,pump=view.screen==V::PumpOut;
   const uint16_t color=rain ? cyan : pump ? amber : blue;
+  // One line of colour keys. Browse adds the selected source values below it.
+  auto key=[&](int x,const char* label,uint16_t ink) {
+    d.fillRect(x,30,5,6,ink);
+    text(x+7,29,label,white);
+  };
+  int height=47;
   if (lawn) {
-    // Fixed columns keep each source aligned with its swatch on the 160 px TFT.
-    auto source=[&](int x,int y,const char* name,Stat kind,uint16_t ink) {
-      const auto value=t[kind].um;
-      d.fillRect(x,y+1,5,6,ink);
-      text(x+8,y,name,white);
-      if (value && value<5) strcpy(line,"<0.01");
-      else if (value<999995) snprintf(line,sizeof(line),"%u.%02u",unsigned((value+5)/1000),unsigned((value+5)/10%100));
-      else snprintf(line,sizeof(line),"%llu",(unsigned long long)((value+500)/1000));
-      text(x+72-6*int(strlen(line)),y,line,ink);
-    };
     if (chosen.available()) {
-      source(5,32,"Rain",Stat::Collected,blue);
-      source(82,32,"Pump",Stat::PumpOut,green);
-      source(5,42,"Auto",Stat::Scheduled,amber);
-      source(82,42,"Hand",Stat::Manual,violet);
-      const auto total=t.lawnUm();
-      if (total<1000000) quantity(line,sizeof(line),total,true,true);
-      else snprintf(line,sizeof(line),"~%llu mm",(unsigned long long)((total+500)/1000));
-      text(5,53,line,cyan);
-      if (weekly && view.targetUm && !(t.flags&MissingCoverage)) {
-        const auto goal=view.targetUm;
-        char value[32];
-        quantity(value,sizeof(value),goal,false,true);
-        *strchr(value,' ')=0;
-        snprintf(line,sizeof(line),"/ %s  %u%%",value,view.targetPercent());
-        if (strlen(line)>13) snprintf(line,sizeof(line),"%u%%",view.targetPercent());
-        text(155-6*int(strlen(line)),53,line,white);
+      quantity(line,sizeof(line),t.lawnUm(),true,true);
+      if (strlen(line)>12) snprintf(line,sizeof(line),"~%llu mm",(unsigned long long)((t.lawnUm()+500)/1000));
+      text(155-6*int(strlen(line)),19,line,cyan);
+    } else if (!chosen.outside) text(89,19,"No activity",muted);
+    const Stat kinds[]={Stat::Collected,Stat::PumpOut,Stat::Scheduled,Stat::Manual};
+    const char* names[]={"Rain","Pump","Auto","Hand"};
+    const uint16_t inks[]={blue,green,amber,violet};
+    for (unsigned i=0;i<4;++i) {
+      const int x=5+39*i;
+      key(x,names[i],inks[i]);
+      if (browse && chosen.available()) {
+        const auto um=t[kinds[i]].um;
+        if (um && um<5) strcpy(line,"<0.01");
+        else if (um<999995) snprintf(line,sizeof(line),"%u.%02u",unsigned((um+5)/1000),unsigned((um+5)/10%100));
+        else snprintf(line,sizeof(line),"%llu",(unsigned long long)((um+500)/1000));
+        text(x,39,strlen(line)>6 ? ">999k" : line,inks[i]);
       }
-    } else text(5,38,(t.flags&MissingCoverage) ? "Incomplete coverage" : "No recorded activity",muted);
-    if (weekly) {
-      text(5,63,"4w avg",muted);
+    }
+    int y=browse ? 49 : 39;
+    if (compare) {
+      auto target=[&](bool right,uint64_t um,unsigned days,uint16_t ink) {
+        char amount[12]="--";
+        if (days) millimetres(amount,um);
+        const bool partial=days && days<t.periodDays;
+        const char* name=right ? "ET0" : strlen(amount)+partial<=3 ? "Fixed" : "Fix";
+        snprintf(line,sizeof(line),"%s%s%s%s",name,
+                 strlen(amount)+partial>5 ? "" : " ",amount,partial ? "*" : "");
+        text(right ? 155-6*int(strlen(line)) : 5,y,line,ink);
+      };
+      target(false,t.manualTargetUm,t.referenceDays,amber);
+      target(true,t.et0Um,t.et0Days,green);
+      const char* mode=(t.flags&MissingCoverage) ? "Gaps" : t.modeName();
+      text(80-3*int(strlen(mode)),y,mode,muted);
+      y+=10;
+    } else if (t.flags&MissingCoverage) {
+      text(5,y,"Incomplete coverage",amber);
+      y+=10;
+    }
+    if (weekly && (browse || !compare)) {
+      text(5,y,"4w avg",muted);
       if (view.averageAvailable) quantity(line,sizeof(line),view.averageUm,true,true);
       else strcpy(line,"--");
-      text(155-6*int(strlen(line)),63,line,muted);
+      text(155-6*int(strlen(line)),y,line,muted);
+      y+=10;
     }
+    height=96-y;
   } else if (!chosen.available()) {
-    text(5,38,(t.flags&MissingCoverage) ? "Incomplete coverage" : "No recorded activity",muted);
+    text(5,31,(t.flags&MissingCoverage) ? "Incomplete coverage" : "No recorded activity",muted);
   } else if (water) {
-    row(32,"Scheduled",t[Stat::Scheduled],blue,view.depth);
-    row(42,"Manual",t[Stat::Manual],violet,view.depth);
-    row(52,"Saved",t[Stat::Saved],green,view.depth);
+    const Stat kinds[]={Stat::Scheduled,Stat::Manual,Stat::Saved};
+    const char* labels[]={"Sched","Manual","Saved"};
+    const uint16_t inks[]={blue,violet,green};
+    for (unsigned i=0;i<3;++i) {
+      const auto& a=t[kinds[i]];
+      const int x=5+51*i;
+      key(x,labels[i],inks[i]);
+      const auto value=view.depth ? a.um : a.ml;
+      quantity(line,sizeof(line),value,a.estimated,view.depth);
+      if (strlen(line)>8) strcpy(strchr(line,' '),view.depth ? "mm" : "L");
+      if (strlen(line)>8 && value && value<100) strcpy(line,view.depth ? "~<0.1mm" : "~<0.1L");
+      if (strlen(line)>8) snprintf(line,sizeof(line),"%s%llu.%u%s",a.estimated ? "~" : "",
+          (unsigned long long)((value+50)/1000),unsigned((value+50)/100%10),view.depth ? "mm" : "L");
+      if (strlen(line)>8) snprintf(line,sizeof(line),"%s%llu%s",a.estimated ? "~" : "",
+          (unsigned long long)((value+500)/1000),view.depth ? "mm" : "L");
+      text(x,39,strlen(line)>8 ? ">999k" : line,inks[i]);
+    }
   } else {
     const auto& amount=t[rain ? Stat::Collected : pump ? Stat::PumpOut : Stat::TapFill];
-    row(34,amount.estimated ? "Estimated" : rain ? "Rain" : "Volume",amount,color,rain);
-  }
-  if (!water && !lawn) {
-    text(5,47,period,muted);
+    row(29,amount.estimated ? "Estimated" : rain ? "Rain" : "Volume",amount,color,rain);
+    text(5,39,period,muted);
     if (peak) {
       char value[24];
       quantity(value,sizeof(value),peak,false,rain);
       snprintf(line,sizeof(line),"Max %s",value);
-      text(155-6*int(strlen(line)),47,line,muted);
+      text(155-6*int(strlen(line)),39,line,muted);
     }
   }
-  const int base=97,height=weekly ? 23 : (water || lawn) ? 32 : 39;
+  const int base=97;
   const int pitch=daily ? 22 : monthly ? 25 : 19,width=pitch-7;
   const int start=(160-pitch*int(view.columns()))/2;
   d.fillRoundRect(start+pitch*view.selected,base-height-2,pitch-1,height+17,3,highlight);
@@ -312,6 +365,15 @@ void Dashboard::statsPanel(const StatsView& view,unsigned pressed,bool clockVali
         }
       }
     }
+    if (compare && bar.totals.referenceDays) {
+      auto mark=[&](int x0,uint64_t um,uint16_t ink) {
+        const int y=base-(peak ? int((um*height+peak/2)/peak) : 0);
+        d.fillRect(x0-1,y-1,width/2+1,3,0);
+        d.drawFastHLine(x0,y,width/2-1,ink);
+      };
+      mark(x,bar.totals.manualTargetUm,amber);
+      if (bar.totals.et0Days) mark(x+width/2+1,bar.totals.et0Um,green);
+    }
     if (bar.outside) strcpy(line,"--");
     else if (daily) snprintf(line,sizeof(line),"%02u",unsigned(bar.day));
     else if (monthly) strcpy(line,months[bar.month]);
@@ -320,9 +382,6 @@ void Dashboard::statsPanel(const StatsView& view,unsigned pressed,bool clockVali
     text(x+(width-int(strlen(line))*6)/2,101,line,selected ? white : muted,selected ? highlight : 0);
     if (selected) d.drawFastHLine(x,110,width,white);
   }
-  if (weekly && view.targetUm) {
-    const int level=int((view.targetUm*height+peak/2)/peak);
-    for (int x=start;x<157-start;x+=6) d.drawFastHLine(x,base-(level ? level : 1),3,white);
-  }
+
 }
 }

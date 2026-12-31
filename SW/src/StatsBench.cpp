@@ -32,6 +32,9 @@ bool check(bool write,bool expectFull=false) {
         return false;
       }
     }
+    if (!t.referenceDays && write && history.references(day,MeterSettings{},0,Et0Week{})!=StatsResult::Ok)
+      return false;
+    if (expectFull && t.referenceDays!=1) return false;
     if (t.activeDays) {
       if (i!=steps) { Serial.printf("Gap before day %u\n",i); return false; }
       ++steps;
@@ -39,6 +42,7 @@ bool check(bool write,bool expectFull=false) {
     }
     if (!write) continue;
     StatsDelta delta;
+    delta.flags=DebtChanged;
     for (unsigned k=0;k<statCount;++k) delta.set(Stat(k),1000);
     const auto start=micros();
     const auto result=history.record(day,delta,RainPolicy{},i+1);

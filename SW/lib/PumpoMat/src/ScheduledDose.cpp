@@ -4,23 +4,31 @@
 
 namespace pumpomat {
 ScheduledDose planDose(const MeterSettings& cfg,uint32_t day,const WateringBalance& before,
-                       unsigned minimum10,uint64_t forecastUm) {
+                       unsigned minimum10,uint64_t forecastUm,uint32_t today,const Et0Week& observations) {
   constexpr uint64_t litre=1000000;
   using Outcome=ScheduledDose::Outcome;
   ScheduledDose dose;
   dose.after=before;
   dose.debtInUl=before.debtUl;
-  const auto& weekly=cfg.weekly;
+  auto weekly=cfg.weekly;
   if (!day || !cfg.rain.waterArea10 || cfg.rain.waterArea10>RainPolicy::maxArea10 ||
       minimum10>40 || minimum10%2 || cfg.weeklyError()) return dose;
-  dose.nominalLitres=weekly.dose(Schedule::weekday(day),cfg.rain.waterArea10);
-  if (!weekly.enabled || !dose.nominalLitres) {
+  const auto weekday=Schedule::weekday(day);
+  if (!weekly.enabled || !(weekly.days&(1u<<weekday))) {
     dose.outcome=Outcome::NotScheduled;
     return dose;
   }
+  // Preview uses the latest completed week available today, even for a future
+  // start. Dispatch evaluates again with the week available at that minute.
+  weekly.target=weeklyEt0(weekly,cfg.weather,cfg.et0,today,observations).target;
+  dose.nominalLitres=weekly.dose(weekday,cfg.rain.waterArea10);
   const auto nominalUl=dose.nominalLitres*litre;
   if (before.debtUl>UINT64_MAX-nominalUl) return dose;
   const auto demand=nominalUl+before.debtUl;
+  if (!demand) {
+    dose.outcome=Outcome::NoDemand;
+    return dose;
+  }
   auto& credit=dose.after.credit;
   credit.advance(day);
   if (weekly.rain) {

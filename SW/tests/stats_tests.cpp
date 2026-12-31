@@ -199,7 +199,6 @@ void lawnChart() {
   for (unsigned i=1;i<=10;++i) CHECK(history.record(today-7*i,manual(100000*i),area)==ok);
   StatsView v;
   v.screen=StatsView::Lawn;
-  v.targetUm=15000;
   for (auto period:{StatsPeriod::Day,StatsPeriod::Month,StatsPeriod::Week}) {
     v.period=period;
     v.latest();
@@ -209,7 +208,7 @@ void lawnChart() {
     CHECK(bar.value(v.screen,false)==(period==StatsPeriod::Month ? 17000 : 16000));
     CHECK(bar.value(v.screen,true)==bar.value(v.screen,false));
   }
-  CHECK(v.targetPercent()==107 && v.averageAvailable && v.averageUm==2500);
+  CHECK(v.averageAvailable && v.averageUm==2500);
   for (unsigned i=1;i<=7;++i) {
     v.move(true);
     CHECK(v.dirty);
@@ -351,13 +350,53 @@ void historyNavigation() {
   CHECK(iso.bars[7].week==1 && iso.bars[7].year==2021 && iso.bars[6].week==53);
 }
 
+void referenceHistory() {
+  sil::StatsMemory store;
+  StatsHistory h(store);
+  MeterSettings cfg;
+  cfg.weekly.enabled=cfg.weather.enabled=1;
+  cfg.weather.latitude=cfg.weather.longitude=0;
+  cfg.et0.maximum10=200;
+  Et0Week samples;
+  for (unsigned i=0;i<7;++i) {
+    if (i==3) {
+      cfg.et0.factorPercent=100;
+      cfg.et0.mode=Et0Policy::Automatic;
+    }
+    CHECK(h.references(monday+i,cfg,1,{})==ok);
+    samples.days[i]={monday+i,uint16_t(i ? 400 : 0)};
+  }
+  StatsTotals t;
+  CHECK(h.references(monday+7,cfg,2,samples)==ok); // different zone
+  CHECK(h.period(monday+7,monday,StatsPeriod::Week,t)==ok && !t.et0Days);
+  CHECK(h.references(monday+7,cfg,1,samples)==ok);
+  CHECK(h.period(monday+7,monday,StatsPeriod::Week,t)==ok);
+  CHECK(t.referenceDays==7 && t.manualTargetUm==15000 && t.et0Days==7 && t.et0Um==22400);
+  CHECK(t.modes==3 && !t.activeDays && !t.lawnUm() && t.savedPermille()==-1);
+  const auto writes=store.writes;
+  samples.days[1].depth100=1500;
+  CHECK(h.references(monday+7,cfg,1,samples)==ok && store.writes==writes);
+  for (auto period:{StatsPeriod::Year,StatsPeriod::Month}) {
+    CHECK(h.period(monday+7,monday,period,t)==ok && t.referenceDays==8 && t.et0Days==7);
+    CHECK(t.et0Um==22400 && t.manualTargetUm==17143 && !t.wateredMl());
+  }
+  CHECK(h.totals(monday+7,monday,monday,t)==ok && t.et0Days==1 && !t.et0Um);
+  CHECK(h.period(monday+7,monday+7,StatsPeriod::Day,t)==ok && !t.et0Days && t.modes==2);
+  CHECK(store.clearHistory());
+  CHECK(h.references(monday+7,cfg,1,samples)==ok);
+  CHECK(h.period(monday+7,monday,StatsPeriod::Week,t)==ok && !t.referenceDays && !t.et0Days);
+}
+
 void fullRing() {
   sil::StatsMemory store;
   StatsHistory h(store);
   StatsDelta d;
   for (unsigned i=0;i<statCount;++i) d.set(Stat(i),10000000);
   d.flags=DebtChanged;
-  for (unsigned i=0;i<378;++i) CHECK(h.record(monday+i,d,{},i+1)==ok);
+  for (unsigned i=0;i<378;++i) {
+    CHECK(h.record(monday+i,d,{},i+1)==ok);
+    CHECK(h.references(monday+i,{},0,{})==ok);
+  }
   CHECK(store.weeks.size()==54);
   for (const auto& w:store.weeks) CHECK(w.second.size()==StatsStorage::maxBytes);
   StatsTotals t;
@@ -439,7 +478,7 @@ void scheduled() {
     sim.setClock(due,true);
     sim.advance(50000);
     if (scenario==Failed) {
-      CHECK(sim.savedStats().weeks.empty() && sim.network().rainCreditMl==70000);
+      CHECK(!daily(sim).activeDays && daily(sim).referenceDays==1 && sim.network().rainCreditMl==70000);
       continue;
     }
     if (scenario==Covered) {
@@ -606,6 +645,7 @@ int main() {
   lawnChart();
   memoryIndependence();
   historyNavigation();
+  referenceHistory();
   fullRing();
   errors();
   persistence();

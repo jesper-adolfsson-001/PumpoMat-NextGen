@@ -35,7 +35,9 @@ Factory reset restores defaults and resets Wi-Fi while retaining statistics and 
 
 Choose **Stats**, select a period and tap a bar for its breakdown. **Older** and **Newer** move between pages. **Latest** returns to the current period. Daily history covers seven days, weekly history covers 52 weeks and monthly history covers 12 months. **YTD** starts on January 1 in the controller’s calendar.
 
-**Lawn water** combines rainfall, rain pump-out, scheduled and manual watering. **Watering** compares delivered and saved water in litres or mm. The savings percentage excludes manual watering. The other charts show estimated rain in mm, tap fill and rain pump-out in litres. The ≈ symbol indicates an estimate. A dash means no recorded activity. Gaps indicate incomplete coverage. **Refresh** reads committed records without interrupting watering.
+**Lawn water** combines rainfall, rain pump-out, scheduled and manual watering. The amber left marker shows the fixed daily share of the manual plan. The green right marker shows ET₀ scaled by the lawn factor. Select a bar or **YTD** for the target depths in mm, schedule mode and day counts. ET₀ uses completed dates only, including in Manual mode. See the [comparison guide](ET0-PLAN.md).
+
+**Watering** compares delivered and saved water in litres or mm. The savings percentage excludes manual watering. The other charts show estimated rain in mm, tap fill and rain pump-out in litres. The ≈ symbol indicates an estimate. A dash means no recorded activity. Gaps indicate incomplete coverage. **Refresh** reads committed records without interrupting watering.
 
 ### Open-Meteo
 
@@ -57,6 +59,8 @@ Edit the location in decimal degrees, choose 6–96 hours in six-hour steps and 
 ### Schedule and rain
 
 Leave the running simulator idle with the TFT on Home. In **Schedule**, select the watering days, local start, weekly target and maximum per run. Adjust rain credit and the minimum delivery. Automatic pump-out uses litres with the outlet meter enabled or seconds with it disabled. Zero turns it off.
+
+For **Automatic ET₀**, first save Open-Meteo with a location under Forecast and choose mm under Weekly watering. Set the lawn factor and weekly maximum. Keep the fallback at or below the maximum. For example, a 140 m² lawn with three watering days and a 1,000 L run limit supports up to 21.4 mm/week. The saved reading updates as weather arrives. A missing week uses the fallback. Switching to litres or turning off Open-Meteo restores Manual. See the [ET₀ guide](ET0-PLAN.md).
 
 Choose **Review changes** to preview the next dose. Check the rain deductions, deferred amount and warnings. **Edit** returns to the draft. Confirm within 30 seconds to save. Changing the weekly schedule clears existing debt. Enabling automatic pump-out with a full tank can start the pump after the floats qualify. **Reload saved** discards the draft and reads the controller again. Use it after a conflict or uncertain save.
 

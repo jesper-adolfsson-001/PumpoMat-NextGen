@@ -12,9 +12,15 @@ namespace {
 constexpr int maxBytes=32768;
 constexpr int count=pumpomat::RainForecast::capacity;
 
-QUrl endpoint(quint16 port,const pumpomat::WeatherSettings& settings) {
+QUrl endpoint(quint16 port,const pumpomat::WeatherSettings& settings,const pumpomat::Et0Window* week) {
   QUrl url(port ? QString("http://127.0.0.1:%1/v1/forecast").arg(port) :
                   QString("https://api.open-meteo.com/v1/forecast"));
+  if (week) {
+    char query[224];
+    if (!week->query(query,sizeof(query),settings.latitude,settings.longitude)) return {};
+    url.setQuery(QString::fromLatin1(query));
+    return url;
+  }
   QUrlQuery query;
   query.addQueryItem("latitude",QString::number(settings.latitude/1e6,'f',6));
   query.addQueryItem("longitude",QString::number(settings.longitude/1e6,'f',6));
@@ -42,36 +48,38 @@ void OpenMeteo::discard() {
 
 void OpenMeteo::poll(Runtime& runtime) {
   auto& source=runtime.forecast;
-  const auto ticket=source.ticket();
+  const auto ticket=source.transportTicket();
   if (active!=ticket) discard();
   if (!ticket) return;
+  const auto* week=source.et0Ticket() ? &source.et0Window() : nullptr;
   const auto now=runtime.network().utc;
   const auto& settings=runtime.savedMeters().weather;
   pumpomat::RainForecast candidate(now);
-  if (!settings.enabled || !settings.valid() || !source.connected()) {
+  auto finish=[&](const char* error,const pumpomat::Et0Week* data=nullptr) {
+    if (week) source.receiveEt0(ticket,data);
+    else source.receive(ticket,candidate,now,error);
     discard();
-    source.receive(ticket,candidate,now,"Offline");
-    return;
+  };
+  if (!settings.enabled || !settings.valid() || !source.connected()) {
+    return finish("Offline");
   }
   if (!port && std::abs(now-QDateTime::currentSecsSinceEpoch())>300) {
-    discard();
-    source.receive(ticket,candidate,now,"Check clock");
-    return;
+    return finish("Check clock");
   }
   if (!reply) {
     // Limit real traffic even when the simulator runs at maximum speed.
-    if (!port && lastRequest.isValid() && lastRequest.elapsed()<60000) {
-      source.receive(ticket,candidate,now,"Wait 1 min");
-      return;
-    }
-    lastRequest.start();
+    auto& limiter=week ? lastEt0Request : lastRequest;
+    if (!port && limiter.isValid() && limiter.elapsed()<60000) return finish("Wait 1 min");
+    const auto url=endpoint(port,settings,week);
+    if (!url.isValid()) return finish("Bad request");
+    limiter.start();
     active=ticket;
-    QNetworkRequest request(endpoint(port,settings));
+    QNetworkRequest request(url);
     request.setAttribute(QNetworkRequest::RedirectPolicyAttribute,QNetworkRequest::ManualRedirectPolicy);
     request.setRawHeader("Accept","application/json");
     request.setRawHeader("User-Agent","PumpoMat/1.0");
     reply=client.get(request);
-    reply->setReadBufferSize(maxBytes+1);
+    reply->setReadBufferSize((week ? 8192 : maxBytes)+1);
     QTimer::singleShot(timeout,reply,[r=reply]{
       if (r->isRunning()) {
         r->setProperty("expired",true);
@@ -80,8 +88,9 @@ void OpenMeteo::poll(Runtime& runtime) {
     });
     return;
   }
-  const bool large=reply->bytesAvailable()>maxBytes ||
-                   reply->header(QNetworkRequest::ContentLengthHeader).toLongLong()>maxBytes;
+  const int limit=week ? 8192 : maxBytes;
+  const bool large=reply->bytesAvailable()>limit ||
+                   reply->header(QNetworkRequest::ContentLengthHeader).toLongLong()>limit;
   if (!large && !reply->isFinished()) return;
   const int status=reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
   // Never forward errorString or the request URL. Both may contain coordinates.
@@ -94,9 +103,13 @@ void OpenMeteo::poll(Runtime& runtime) {
   else if (reply->error()!=QNetworkReply::NoError || status!=200) error="Network error";
   else {
     const auto bytes=reply->readAll();
+    if (week) {
+      pumpomat::Et0Week data;
+      if (pumpomat::parseEt0(bytes.constData(),bytes.size(),*week,data)) return finish(nullptr,&data);
+      return finish("Invalid data");
+    }
     if (!pumpomat::parseForecast(bytes.constData(),bytes.size(),now,candidate)) error="Invalid data";
   }
-  source.receive(ticket,candidate,now,error);
-  discard();
+  finish(error);
 }
 }

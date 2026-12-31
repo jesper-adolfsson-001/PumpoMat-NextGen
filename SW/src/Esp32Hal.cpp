@@ -21,8 +21,13 @@ pumpomat::MeterRecord Esp32Hal::meterSettings() {
   Preferences store;
   pumpomat::MeterRecord record;
   if (!store.begin("pumpomat",true)) return record;
+  if (store.isKey("meters21")) {
+    if (store.getBytes("meters21",&record,sizeof(record))!=sizeof(record)) return {};
+    return record;
+  }
   if (store.isKey("meters20")) {
-    if (store.getBytes("meters20",&record,sizeof(record))!=sizeof(record)) return {};
+    constexpr size_t oldSize=offsetof(pumpomat::MeterRecord,et0);
+    if (store.getBytes("meters20",&record,oldSize)!=oldSize) return {};
     return record;
   }
   if (store.isKey("meters19")) {
@@ -109,7 +114,7 @@ pumpomat::MeterRecord Esp32Hal::meterSettings() {
 }
 bool Esp32Hal::saveMeterSettings(const pumpomat::MeterRecord& record) {
   Preferences store;
-  return store.begin("pumpomat",false) && store.putBytes("meters20",&record,sizeof(record))==sizeof(record);
+  return store.begin("pumpomat",false) && store.putBytes("meters21",&record,sizeof(record))==sizeof(record);
 }
 
 using namespace pumpomat;
