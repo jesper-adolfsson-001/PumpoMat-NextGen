@@ -1,6 +1,6 @@
 # PumpoMat
 
-**PumpoMat is an ESP32 irrigation system with a Windows simulator.** Its Sprinkl controller waters a garden from a storage tank, credits rain against scheduled watering and refills the tank when a dose needs more water. The same C++ application runs on the physical controller and on a virtual test bench.
+**PumpoMat is an ESP32 irrigation system with a Windows simulator.** Its Sprinkl controller waters from a storage tank, refills as needed and adjusts the weekly schedule for rain. Try the same C++ controller on a virtual tank, follow a storm in the local web app and see how much water reached the lawn.
 
 [Download a release](https://github.com/jesper-adolfsson-001/PumpoMat-NextGen/releases/latest) · [Run the simulator](#try-the-simulator) · [Explore the design](#inside-the-controller) · [View test runs](https://github.com/jesper-adolfsson-001/PumpoMat-NextGen/actions/workflows/build.yml)
 
@@ -18,6 +18,25 @@ The two meters see different parts of the water circuit.
 | **Tank → garden** | Pump discharge splits between the outlet meter and a parallel bypass. Both branches feed the garden. The controller converts branch pulses into **total delivered litres** using a calibrated factor. |
 
 For example, 21,600 outlet pulses during a measured 240 L discharge give **90 pulses per litre**. A 10 L target then corresponds to 900 pulses. Changing the bypass setting, hose or nozzle can change that relationship. See [meter and timing calibration](SW/PHASE-B.md#bypassed-yf-b10-and-timing-procedure).
+
+## How rain changes the next dose
+
+Suppose the lawn is due **5 mm**. An automatic pump-out has already earned **2 mm** of rain credit. If Open-Meteo predicts another **3 mm** of qualifying rain, Sprinkl can skip this run. It records **2 mm saved** and carries **3 mm forward**. If the storm misses, that 3 mm remains due. If the tank fills and pumps out, new credit can settle it.
+
+```mermaid
+flowchart LR
+    Tank["Automatic pump-out"] --> Credit["Rain credit"]
+    Credit --> Dose["Next scheduled dose"]
+    Plan["Weekly target + carried demand"] --> Dose
+    Weather["Optional Open-Meteo forecast"] -->|Can defer watering| Dose
+    Dose -->|Deliver| Pump["Pump to lawn"]
+    Dose -->|Defer| Later["Carry to next run"]
+    Tank --> Lawn["Lawn Water · mm"]
+    Pump --> Lawn
+    Manual["Water now"] --> Lawn
+```
+
+**Did the lawn get enough water this week?** Open **Stats → Lawn Water** and choose the weekly view. It combines estimated rain falling directly on the lawn with water delivered by rain pump-out, scheduled runs and manual watering. The [forecast](SW/OPEN-METEO-PLAN.md) is shown separately. Only rain credit actually used by a scheduled dose counts towards savings.
 
 ## Inside the controller
 
@@ -59,15 +78,19 @@ The [hardware abstraction layer](SW/lib/PumpoMat/src/Hal.h) gives the controller
 | Interface | ESP32 · Arduino | Windows · MSVC and Qt |
 | --- | --- | --- |
 | Operator | Three keys, status LED and 160 × 128 ST7735 TFT over SPI | Clickable keys, keyboard shortcuts and the same display pixels |
+| Local web app | [Home, status and password management](SW/NETWORK.md#esp32-sprinkl-assets) on the LAN | [Home, Schedule, Stats, Forecast and Setup](SW/README.md#explore-sprinkl-in-a-browser) on the same PC |
+| Weather and time | Optional live Open-Meteo forecasts over Wi-Fi | Replay simulated rain forecasts or opt in to live requests. Both targets support Manual and Location time zones. |
 | Sensors | GPIO levels and hardware pulse counters | [Board model](SW/simulation/hardware/Board.cpp) driven by the [tank and flow model](SW/simulation/physics/Water.cpp) |
 | Outputs | Independent valve and pump drivers | Inspect commands, latch permissions, coils and actuator states separately |
 | Time and testing | [ESP32 adapter](SW/src/Esp32Hal.cpp) and physical hardware | [Virtual clock](SW/targets/sil/Runtime.cpp), fault injection and [Python scenarios](SW/tests/python/) over JSON Lines |
 
 ## Try the simulator
 
-Download the **Windows x64 ZIP** from [Releases](https://github.com/jesper-adolfsson-001/PumpoMat-NextGen/releases/latest), extract it into a writable folder and open `PumpoMat.exe`. The [package guide](SW/RELEASES.md) covers the bundled runtime and Test Runner.
+For the latest web features, [build from source](#build-and-verify). For a packaged milestone, extract the [Windows x64 ZIP](https://github.com/jesper-adolfsson-001/PumpoMat-NextGen/releases/latest) into a writable folder and open `PumpoMat.exe`. Features depend on the [release](SW/RELEASES.md).
 
-**Can a tank overflow while the pump is running?** Enable the tank, wait for the splash screen to finish, then select **Setup → Test** with five **R** presses and press **P** (Open), **R** (Rearm) and **P** (Pump). Select **Heavy rain** and run at **100×** until the tank fills.
+**Try Sprinkl in your browser.** In the simulator toolbar, choose **Network → Pair this PC**. On **Home**, the H and L indicators show the two floats. A blue triangle means the water is somewhere between them. Open **Schedule** to preview a dose or **Forecast** to inspect the next six-hour rain intervals. The simulator bundles the web app and serves it locally.
+
+**Can a tank overflow while the pump is running?** Enable the simulated tank and open **Setup → Dev.Mode** on the controller display. Re-arm the outputs and start the pump. Select **Heavy rain** and run at **100×** until the tank fills.
 
 [![Windows simulator showing a full 300 L tank, the valve blocked, the pump delivering 50 L/min and overflow of 30 L/min.](docs/figures/simulator.png)](docs/figures/simulator.png)
 
@@ -85,7 +108,9 @@ uv sync --locked
 
 The build checks both ESP32 profiles and runs the Windows tests without flashing hardware. Use `.\build.ps1 -Release -Gui` to launch the simulator after testing.
 
-[Milestone 2](https://github.com/jesper-adolfsson-001/PumpoMat-NextGen/releases/tag/milestone-2-sprinkl-sil) passed 17 CTest entries, including 64 Python scenarios. Manual hardware checks covered the valve coil, pump relay, floats, LED, display and flow meters. Detailed timing and fault comparisons with the physical installation remain open.
+See the [latest verification runs](https://github.com/jesper-adolfsson-001/PumpoMat-NextGen/actions/workflows/build.yml) for test results and firmware size. Manual hardware checks covered the valve coil, pump relay, floats, LED, display and flow meters. On-device Wi-Fi, weather and web checks remain open.
+
+> **Upgrading an ESP32 from the old flash layout?** Read the [fresh USB installation guide](SW/NETWORK.md#fresh-esp32-installation) first. The new application slots overlap the old filesystem. A clean installation erases saved settings, credentials, statistics and web files.
 
 > **Editing the electronics** · Work in [HW/Test001](HW/Test001/), which includes the local KiCad symbols and footprints. Some older scripts in HW target earlier revisions or overwrite design files. Opening the project requires no scripts.
 

@@ -2,7 +2,7 @@
 
 **One C++ application controls the ESP32 and the Windows test bench.** The application reads contacts, counts meter pulses and draws the Sprinkl display. On Windows a virtual board and tank respond to the same output commands, so a test can compare the controller’s estimate with the water that actually moved in the model.
 
-[PumpoMat](../README.md) · [Windows download](https://github.com/jesper-adolfsson-001/PumpoMat-NextGen/releases/latest) · [Build from source](#build-from-source) · [Run a two-litre test](#run-a-two-litre-test) · [Development plan](SIL-PLAN.md)
+[PumpoMat](../README.md) · [Windows download](https://github.com/jesper-adolfsson-001/PumpoMat-NextGen/releases/latest) · [Web app](#explore-sprinkl-in-a-browser) · [Build from source](#build-from-source) · [Run a two-litre test](#run-a-two-litre-test) · [Development plan](SIL-PLAN.md)
 
 ![The shared controller uses a hardware abstraction layer to run on Arduino or the Windows SIL runtime. Each target receives feedback from its own board and water system.](../docs/figures/software-loop.svg)
 
@@ -13,9 +13,60 @@
 3. **Measurement.** [Flow.cpp](lib/PumpoMat/src/Flow.cpp) accounts for metered or timed flow. All supply water crosses the inlet meter. Only part of the pump discharge passes through the outlet meter, so its calibrated pulses per litre must represent total discharge. See [calibration](PHASE-B.md#adaptive-calibration).
 4. **Feedback.** [Dashboard.cpp](lib/PumpoMat/src/Dashboard.cpp) draws the controller screens through the shared display interface. The physical TFT and [Qt panel](desktop/Panel.cpp) use the same RGB565 drawing operations.
 
-The [Wi-Fi setup plan](WIFI-PLAN.md) covers mobile onboarding and simulator testing. The simulator includes the [Sprinkl web app](NETWORK.md#sprinkl-web-app-on-windows). The [local web plan](WEB-PLAN.md) defines the shared read-only API for the simulator and ESP32. The existing [network interface](NETWORK.md) remains available during development.
+## Explore Sprinkl in a browser
 
-[Watering statistics](WATERING-PLAN.md#4-statistics-and-charts) record tap fills, automatic pump-out, estimated rainfall, scheduled demand, delivery and rain savings. The simulator can query seven local dates, 52 weeks, 12 calendar months and the current year. Open **Stats.** on Home for [Lawn Water](WATERING-PLAN.md#watering-9--lawn-water), estimated rain, watering, tap fill, rain pump-out and **YTD**. Use **Options** to change the period or browse one bar at a time. Savings exclude manual watering. **Setup → Clear Statistics** keeps the schedule, rain credit and deferred dose. Factory Reset preserves history. In **Setup**, [Wi-Fi](NETWORK.md#wi-fi-on-the-controller) is followed by [Open-Meteo settings](PHASE-A.md#open-meteo) and **Dev.Mode**. PumpoMat.exe supports [simulated forecasts](SIL.md#simulated-forecasts) and opt-in [live weather](SIL.md#live-forecasts) from [Open-Meteo](https://open-meteo.com/). The [ESP32 client](NETWORK.md#esp32-weather) compiles with both firmware profiles. On-device verification is pending.
+Launch the [Release simulator](#build-from-source), let the controller reach Home and choose **Network → Pair this PC**. The bundled app opens in a signed-in tab. For password login, use the address shown in Network, normally [127.0.0.1:8080/app/](http://127.0.0.1:8080/app/). Reloading the tab restores the page while the session is valid. Unsaved edits are discarded.
+
+| Page | What to try in the Windows simulator |
+| --- | --- |
+| **Home** | Compare high and low float states with the tank graphic, inspect flow, alerts and the last scheduled result, or review and start **Water now**. A triangle means the exact level between the floats is unknown. |
+| **Schedule** | Set watering days, local start time, weekly target and **Maximum per run** under **Weekly watering**. Adjust the collection and lawn areas, rain credit, minimum delivery and automatic pump-out. Review the next dose before saving. |
+| **Stats** | Pick a period and select a bar to see its sources. Browse older records or return to **Latest**. |
+| **Forecast** | Set coordinates, check the pin in Google Maps and configure Open-Meteo. Each six-hour interval shows total rain and showers, qualifying rain and peak hourly precipitation probability. |
+| **Setup** | Review alerts, calibrate meters and adjust protection limits. Expand **Time zone** just below **Display, meters & protection**. Dev.Mode is visible here, but direct pump and valve tests stay on the controller panel. |
+
+Keep the controller idle on Home when reviewing changes. Changing the weekly schedule clears deferred demand. Enabling automatic pump-out when the tank is already full can start the pump once the float inputs qualify.
+
+### Access and pairing
+
+The Windows app listens on the same PC. [Virtual Wi-Fi](NETWORK.md#virtual-wi-fi-in-pumpomatexe) simulates routers and connection failures. The [temporary phone portal](NETWORK.md#test-on-phone) tests Wi-Fi onboarding separately.
+
+On ESP32, [install the matching web assets](NETWORK.md#esp32-sprinkl-assets), enable **Setup → Web access** and choose **Pair with QR** on the TFT. This one-use login expires after two minutes. The Wi-Fi setup QR joins the temporary hotspot instead. The ESP32 app currently supports Home, status and local password management. Use the controller panel for scheduling and settings.
+
+Password protection defaults to on. Disabling it permits anonymous viewing of supported readings. Operator actions still require sign-in. [Local access](NETWORK.md#browser-access-and-devmode) uses HTTP, so keep it on a trusted network and avoid port forwarding.
+
+## From rainfall to a scheduled dose
+
+```mermaid
+flowchart TD
+    A["Automatic pump-out · litres"] --> B["Estimate rain and applied depth · mm"]
+    B --> C["Age unused credit by local date"]
+    C --> D["Apply credit to carried demand first, then today's target"]
+    F["Valid qualifying forecast"] --> E["Defer eligible new demand"]
+    D --> E
+    E --> G["Apply minimum delivery and run limits"]
+    G --> H["Request watering"]
+    G --> I["Carry deferred demand"]
+    I -->|Next scheduled run| D
+```
+
+[ScheduledDose.cpp](lib/PumpoMat/src/ScheduledDose.cpp) calculates both the preview and the scheduled request. A forecast can postpone new demand. Previously deferred demand stays due until delivery or real credit covers it. Manual watering leaves credit and savings unchanged.
+
+**Example.** A 300 L automatic pump-out from a 30 m² collection area implies **10 mm** of direct rain. Discharging those 300 L over a 140 m² lawn adds **2.14 mm** of applied water. [Lawn Water](WATERING-PLAN.md#watering-9--lawn-water) shows **12.14 mm** before any scheduled or manual watering. The Estimated Rain chart shows only the 10 mm.
+
+This estimate assumes the collector and lawn received the same rain. Stored tap water, overflow and delayed pump-out can distort the amount or the date. With automatic pump-out disabled, this method records no new rain.
+
+### Forecast and local time
+
+- **Open-Meteo** starts off. The default lookahead is 48 hours, adjustable from 6 to 96 hours. The default minimum hourly probability is 30%. Missing, stale or incomplete forecasts cannot reduce a dose. See [forecast refresh and dose rules](OPEN-METEO-PLAN.md).
+- **Windows** supports [simulated forecasts](SIL.md#simulated-forecasts) independently of tank rain. [Live forecasts](SIL.md#live-forecasts) require consent to send saved coordinates to Open-Meteo. The simulator remembers the source and connection across restarts. The [ESP32 client](NETWORK.md#esp32-weather) uses HTTPS.
+- **Setup → Time zone** defaults to **Manual → Europe/Stockholm**. Choose a region and city or UTC. **Location** becomes available with forecast watering enabled and coordinates saved. The controller keeps its current zone until a live forecast supplies one. Switching forecasts off returns to Manual with the last zone. See [clock rules](NETWORK.md#time-zone).
+
+### Read the water history
+
+On the controller, **Stats.** starts with **Rain Forecast** when Open-Meteo is enabled. Continue to **Lawn Water → Estimated Rain → Watering → Tap Fill → Rain Pump-Out → YTD**. In the browser the forecast has its own tab.
+
+[History](WATERING-PLAN.md#4-statistics-and-charts) covers seven local dates, 52 weeks, 12 calendar months and the current year. Watering separates scheduled, manual and saved water in litres or mm. Savings exclude manual watering and predicted rain. **Clear Statistics** keeps the schedule, rain credit and deferred dose. **Factory Reset** preserves history.
 
 ## Where the targets differ
 
@@ -53,6 +104,8 @@ Use `.\build.ps1 -Release -Gui` to launch the simulator after verification. For 
 
 The [CMake build](CMakeLists.txt) runs both [PlatformIO profiles](platformio.ini) before building the simulator. It uses the ESP32 build’s Adafruit GFX source for the display. These build commands leave hardware untouched.
 
+The [4 MiB partition map](pumpomat-4mb.csv) reserves **two 1,664 KiB application slots** and **640 KiB for LittleFS**. The [layout tests](tools/test_partition_layout.py) check the generated firmware profiles. Moving from the previous layout requires a [clean USB installation](NETWORK.md#fresh-esp32-installation) that erases settings, credentials, history and web assets. Install the matching web bundle afterwards.
+
 In Test Runner, select **test_watering_season.py** to replay [a watering season](tests/python/test_watering_season.py) or **test_stats.py** to inspect [statistics and displays](TEST-ENGINE.md#stats-regression-scenarios).
 
 ## Run a two-litre test
@@ -70,6 +123,8 @@ Open `build/sil-reports/water-now.html` in a browser. The test checks the relay 
 In this run the firmware reported **2.002 L** and the water model delivered **2.004 L**. The pulse count and the model’s integrated volume have different resolutions. The 10 ms pickup and 5 ms release intervals above are simulated relay delays. The middle of the run is omitted to make both transitions visible.
 
 ## Verification and releases
+
+After a Release build, run `uv run tests/web_shell.py` from **SW** for the separate [Playwright checks](tests/web_shell.py) in Microsoft Edge. They exercise pairing, access restrictions, responsive layouts, settings and watering against a local fixture. Physical ESP32 and phone verification remains open. See the [web implementation plan](WEB-PLAN.md).
 
 [GitHub Actions](../.github/workflows/build.yml) runs the native suite and Python scenarios for changes under `SW/` or `.github/`. CTest counts the entire Python suite as one entry. Download **sil-results** for the offline report, logs and any available failure evidence. A manual workflow run also builds a release preview. New `milestone-*` tags publish packages after verification.
 
