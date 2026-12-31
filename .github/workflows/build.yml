@@ -76,7 +76,7 @@ jobs:
           ctest -C Release --no-tests=error --output-on-failure --output-log ctest.log --output-junit results.xml
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           [xml]$results = Get-Content -Raw results.xml
-          foreach ($required in 'firmware_size_tests', 'cloud_exchange', 'wifi_portal_json', 'sil_runtime', 'virtual_controller', 'gui_test_runner', 'python_scenarios', 'statistics_storage', 'statistics_recovery') {
+          foreach ($required in 'firmware_size_tests', 'cloud_exchange', 'wifi_portal_json', 'sil_runtime', 'virtual_controller', 'gui_test_runner', 'python_scenarios', 'statistics_storage', 'statistics_recovery', 'web_access', 'network_loopback', 'web_asset_storage', 'web_bundle_tests', 'esp32_partition_layout') {
             if ($required -notin $results.testsuite.testcase.name) {
               throw "CTest did not run $required"
             }
@@ -107,6 +107,30 @@ jobs:
           TEST_OUTCOME: ${{ steps.tests.outcome }}
           RESULTS_URL: ${{ steps.archive.outputs.artifact-url }}
         run: python ../.github/scripts/sil_summary.py build/ci
+      - name: Run Sprinkl browser journeys
+        id: browser
+        timeout-minutes: 10
+        run: uv run tests/web_shell.py --build build/ci
+      - name: Save Sprinkl browser screenshots
+        if: ${{ always() && steps.browser.outcome != 'skipped' }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: web-screenshots
+          retention-days: 14
+          if-no-files-found: warn
+          path: SW/build/ci/web-test/*.png
+      - name: Summarize Sprinkl browser checks and bundle sizes
+        if: ${{ always() && steps.browser.outcome != 'skipped' }}
+        env:
+          BROWSER_RESULT: ${{ steps.browser.outcome }}
+        run: |
+          "## Sprinkl browser checks" >> $env:GITHUB_STEP_SUMMARY
+          "Desktop and mobile layouts, shared controller, reconnects and TFT conflicts — **$env:BROWSER_RESULT**" >> $env:GITHUB_STEP_SUMMARY
+          "" >> $env:GITHUB_STEP_SUMMARY
+          foreach ($profile in 'watercontroller', 'network_check') {
+            $bytes = (Get-Item -LiteralPath ".pio/build/$profile/web/sprinkl.pmw").Length
+            "- $profile compressed web package $bytes B" >> $env:GITHUB_STEP_SUMMARY
+          }
       - name: Package and test extracted milestone
         id: package
         if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/milestone-')

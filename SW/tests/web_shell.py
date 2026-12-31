@@ -4,6 +4,7 @@
 # ///
 """Run uv run tests/web_shell.py after a Release build. Uses installed Microsoft Edge."""
 import argparse
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 import subprocess
 import time
@@ -805,15 +806,140 @@ def diagnostics(browser, origin, key, pairing, output):
     context.close()
 
 
+def regression(browser, origin, key):
+    """Two independent operators, one real loopback controller and no external traffic."""
+    errors, writes, held = [], [], []
+    reads = {"info": 0, "status": 0}
+    link = "online"
+
+    def intercept(route):
+        req = route.request
+        if not req.url.startswith(origin + "/"):
+            errors.append("External request")
+            return route.abort()
+        path = req.url.removeprefix(origin + "/api/v1/")
+        if req.method != "GET" and not auth_request(req, origin):
+            writes.append(path)
+        if path in reads and req.frame.page == phone:
+            reads[path] += 1
+            if path == "status" and link == "slow":
+                held.append(route)
+                return
+            if link == "offline":
+                return route.abort("internetdisconnected")
+        route.continue_()
+
+    desktop = browser.new_page(viewport={"width": 1280, "height": 900})
+    phone = browser.new_page(viewport={"width": 390, "height": 844}, has_touch=True, is_mobile=True)
+    try:
+        start = datetime.now(timezone.utc)
+        phone.clock.install(time=start)
+        phone.clock.pause_at(start + timedelta(seconds=1))
+        for page in (phone, desktop):
+            page.on("pageerror", lambda exc: errors.append(str(exc)))
+            page.route("**/*", intercept)
+            page.goto(origin + "/app/")
+            page.locator("#key").fill(key)
+            page.get_by_role("button", name="Connect", exact=True).click()
+            expect(page.locator("#state")).to_have_text("Connected")
+
+        # Advance the phone's timers only. Wait for each render before moving
+        # time again so the HTTP exchange still goes through the real host.
+        phone.evaluate("""() => {
+            const state = document.querySelector('#state');
+            new MutationObserver(() => console.debug("poll: " + state.textContent))
+                .observe(state, {childList: true});
+        }""")
+
+        def rendered(label):
+            return phone.expect_console_message(lambda msg: msg.text == "poll: " + label, timeout=5000)
+
+        def tick(ms, label="Connected"):
+            with rendered(label):
+                phone.clock.fast_forward(ms)
+
+        link = "slow"
+        before = reads["status"]
+        with phone.expect_request("**/api/v1/status"):
+            phone.clock.fast_forward(2000)
+        phone.clock.fast_forward(5000)
+        assert len(held) == 1 and reads["status"] == before + 1
+        link = "online"
+        with rendered("Connected"):
+            held.pop().continue_()
+        for _ in range(3):
+            before = reads.copy()
+            link = "offline"
+            tick(2000, "Reconnecting")
+            expect(phone.locator("#waterNow")).to_be_disabled()
+            expect(phone.locator("#tankPercent")).to_have_text("65%")
+            for delay in (4000, 8000, 16000):
+                tick(delay, "Reconnecting")
+            link = "online"
+            tick(30000)
+            assert reads == {"info": before["info"] + 4, "status": before["status"] + 2}
+            expect(phone.locator("#warning")).to_be_hidden()
+            expect(phone.locator("#waterNow")).to_be_enabled()
+        before = reads.copy()
+        for _ in range(300):
+            tick(2000)
+        assert reads == {"info": before["info"], "status": before["status"] + 300}
+        assert not writes
+        phone.clock.resume()
+
+        # Desktop has a pending edit when the phone opens a physical prompt.
+        # No confirmation is sent on the TFT and the draft must not be saved.
+        for page in (desktop, phone):
+            page.locator('nav a[href="#setup"]').click()
+            expect(page.locator("#panelState")).to_have_text("Ready")
+        desktop.locator("#controllerSettings summary").click()
+        brightness = desktop.locator('[name="brightness"]')
+        saved = brightness.input_value()
+        brightness.fill("71")
+        desktop.locator("#reviewSetup").click()
+        expect(desktop.locator("#setupReview")).to_be_visible()
+        phone.locator("#maintenance summary").tap()
+        phone.locator('[data-task="clear-stats"]').tap()
+        with phone.expect_response("**/setup/clear-stats") as prompt:
+            phone.locator("#confirmSetup").tap()
+        assert prompt.value.status == 202
+        # Wait for the host to apply the queued prompt on its own clock.
+        expect(phone.locator("#panelState")).to_contain_text("Clear statistics", timeout=10000)
+        with desktop.expect_response("**/setup/save") as save:
+            desktop.locator("#confirmSetup").click()
+        assert save.value.status == 409
+        expect(desktop.locator("#panelState")).to_contain_text("Clear statistics", timeout=10000)
+        expect(desktop.locator("#setupReview")).to_be_hidden()
+        expect(desktop.locator("#reviewSetup")).to_be_disabled()
+        desktop.locator("#reloadSetup").click()
+        expect(brightness).to_have_value(saved)
+        assert writes == ["setup/review", "setup/clear-stats", "setup/save"], writes
+        assert not errors, errors
+    finally:
+        phone.close()
+        desktop.close()
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--build", type=Path, default=Path(__file__).resolve().parents[1] / "build")
+    parser.add_argument("--regression-only", action="store_true")
     args = parser.parse_args()
     output = args.build.resolve() / "web-test"
     output.mkdir(exist_ok=True)
     exe = args.build.resolve() / "Release" / "network_tests.exe"
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(channel="msedge", headless=True)
+        with subprocess.Popen([exe, "-platform", "offscreen", "--web-fixture"],
+                              cwd=output, stdout=subprocess.PIPE, text=True) as fixture:
+            try:
+                port, key = fixture.stdout.readline().strip().split()
+                regression(browser, "http://127.0.0.1:" + port, key)
+                print("Shared-controller browser regression passed.", flush=True)
+            finally:
+                fixture.terminate()
+        if args.regression_only:
+            return
         for timed in (False, True):
             command = [exe, "-platform", "offscreen", "--web-fixture"]
             if timed:

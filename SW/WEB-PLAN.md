@@ -1,5 +1,7 @@
 # PumpoMat · Local web application
 
+**[Web 11](#web-11--regression) verified locally.** All 32 Release CTest groups passed, including 123 Python scenarios. The full Edge suite passed with two simultaneous browser sessions on the same simulated controller. Both ESP32 profiles and the statistics bench compiled. The hosted workflow and Web 12 hardware checks remain pending.
+
 **Web 10.1** adds [local login and pairing](#web-101--local-authentication-and-qr-pairing) to the Windows simulator and ESP32. **Milestone 4 · Web 10** packages the [Sprinkl web client](web/index.html) for the ESP32 and adds USB installation, verification and recovery. The ESP32 client uses read-only status and Home capabilities. Full interactive controls remain on Windows. Web 1 provides the shared API on Windows and ESP32. The existing dashboard stays in place. The controller must continue to water, log and accept physical controls with no browser, internet or Railway connection.
 
 **Web 1 verified locally.** All 28 Release CTest targets passed, including 123 Python scenarios. Both ESP32 profiles and the statistics bench compiled. The simulator launched successfully. Physical flash usage under load, heap margins and device behavior remain open for bench validation.
@@ -81,7 +83,7 @@ The standard network_loopback target checks asset availability, authentication a
 
     uv run tests/web_shell.py
 
-This standalone [Playwright test](tests/web_shell.py) starts a separate loopback simulator on an ephemeral port with simulated internet disabled. It checks desktop and narrow layouts, all tabs, wrong keys, incompatible API, disconnect, refresh, visibility changes, retry, credential handling and unexpected requests. Screenshots go to build/web-test. The first run needs the pinned test dependency from uv. Browser CI integration is scheduled for Web 11.
+This standalone [Playwright test](tests/web_shell.py) starts a separate loopback simulator on an ephemeral port with simulated internet disabled. It checks desktop and narrow layouts, all tabs, wrong keys, incompatible API, disconnect, refresh, visibility changes, retry, credential handling and unexpected requests. Screenshots go to build/web-test. The first run needs the pinned test dependency from uv. [Web 11](#web-11--regression) runs the suite in CI.
 
 ## Web 3 live Home
 
@@ -267,6 +269,18 @@ Turning off forecasting or forgetting coordinates switches Location to Manual wh
 
 **Web 10.4 measurement.** The controller uses 1,240,448 bytes (72.80%) with 463,488 bytes free per OTA slot. The network check uses 1,242,896 bytes (72.94%). The compressed web bundle is 33,993 bytes.
 
+## Web 11 · Regression
+
+After a Release build, run `uv run tests/web_shell.py --regression-only` in SW to isolate the shared-controller journey. Omit the flag for the full Edge suite. The fixture uses its own simulator process, ephemeral loopback port and test credentials.
+
+1. Sign in from a 390 × 844 touch viewport and a 1280 × 900 desktop with separate sessions on one controller.
+2. Hold a phone status request for five seconds of browser time. Verify that no second poll starts while the first is outstanding.
+3. Disconnect and recover three times. Check the last tank reading, disabled watering controls, 4/8/16/30-second retry sequence, capability discovery and recovery without writes.
+4. Advance the phone clock through ten minutes of idle polling. Each of the 300 intervals must produce exactly one status read. HTTP and the controller run in real time. Resume the phone clock before interacting with the TFT.
+5. Review a brightness change on desktop. Request the Clear Statistics prompt from the phone and leave it unconfirmed on the simulated TFT. Verify that the desktop save returns HTTP 409 and reloading restores the saved brightness.
+
+The [Windows workflow](../.github/workflows/build.yml) runs the full browser suite after CTest and before packaging. Browser failure blocks packaging. Look for **Sprinkl browser checks** and the compressed package sizes in the job summary. The **web-screenshots** artifact contains fixture screenshots. **firmware-size** records flash and static RAM. Hosted verification requires a GitHub Actions run. Physical phone and device checks remain in Web 12.
+
 ## Memory and storage
 
 Baseline from milestone 3 (`a9772fa`). Both builds originally used two 1,310,720-byte slots. Web 10.3 increases both to 1,703,936 bytes. Budget against the smaller slot and review both builds at every phase.
@@ -293,6 +307,13 @@ Baseline from milestone 3 (`a9772fa`). Both builds originally used two 1,310,720
 **Web 9 measurement.** Both firmware sizes and static RAM measurements are unchanged from Web 8. The access changes run on the Windows simulator. The network check still has 30,512 bytes above the advisory reserve.
 
 **Web 10 measurement.** The default image uses 1,202,672 bytes of flash and 54,156 bytes of static RAM. The network check uses 1,219,744 and 54,188 bytes respectively. The latter leaves 90,976 bytes in the application slot, or 25,440 above the advisory 64 KiB reserve. Measure the private configuration separately before deployment.
+
+**Web 11 measurement.** The browser tests and CI changes leave the Web 10.4 firmware, static RAM and web package sizes unchanged. All figures below are bytes.
+
+| Profile | Firmware | Free per slot | Static RAM | Compressed web package |
+| --- | ---: | ---: | ---: | ---: |
+| watercontroller | 1,240,448 | 463,488 | 55,044 | 34,003 |
+| network_check | 1,242,896 | 461,040 | 55,052 | 34,003 |
 
 The [size report](tools/firmware_size.py) reads both generated partition tables and reports growth budget and shared LittleFS capacity in JSON and Markdown. The reserve is advisory. The network check uses dummy credentials and must never be flashed. Measure a real deployment profile before shipping.
 
