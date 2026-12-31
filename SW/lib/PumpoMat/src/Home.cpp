@@ -252,8 +252,7 @@ void Dashboard::home(const Controls& c,const Watering& job,bool testing,unsigned
     const auto& channel=i ? c.flow.outlet : c.flow.inlet;
     const bool meter=i ? c.flow.settings.outlet : c.flow.settings.inlet;
     const bool commanded=i ? c.pump.command : c.valve.command;
-    const auto rate=meter ? channel.tenthsPerMinute : commanded ?
-        600000u/(i ? c.flow.settings.timing.drain : c.flow.settings.timing.fill) : 0;
+    const auto rate=c.rateTenths(i!=0);
     const bool moving=meter ? channel.flowing : commanded;
     const int y=i ? 48 : 32;
     const uint16_t color=meter ? aqua : amber;
@@ -278,7 +277,7 @@ void Dashboard::home(const Controls& c,const Watering& job,bool testing,unsigned
     formatRain(line,sizeof(line),c);
     text(94,64,line,lime);
   } else {
-    const auto credit=rainTenths(c);
+    const auto credit=c.rainTenths();
     const auto& rain=schedule.homeRain;
     const auto tenths=(rain.rainUm+50)/100;
     char predicted[8];

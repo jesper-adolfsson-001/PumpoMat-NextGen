@@ -411,6 +411,9 @@ Window::Window(const QString& settingsDir, bool enableNetwork) {
     w.minimumPop=read("weather/minimumPop");
     w.latitude=read("weather/latitudeE6");
     w.longitude=read("weather/longitudeE6");
+    w.zoneMode=stored.value("weather/zoneMode",0).toUInt();
+    const auto zone=stored.value("weather/zone").toByteArray();
+    qstrncpy(w.zone,zone.constData(),sizeof(w.zone));
     if (!ok || !w.valid()) w=pumpomat::WeatherSettings{};
   }
   initial.word=stored.value("meters").toULongLong();
@@ -474,6 +477,8 @@ Window::Window(const QString& settingsDir, bool enableNetwork) {
   sim.configureMeters(initial,[path](const MeterRecord& record){
     QSettings settings(path,QSettings::IniFormat);
     settings.setValue("meters",record.word);
+    settings.setValue("weather/zoneMode",record.weather.zoneMode);
+    settings.setValue("weather/zone",QString::fromLatin1(record.weather.zone));
     settings.setValue("weather/enabled",record.weather.enabled);
     settings.setValue("weather/hours",record.weather.hours);
     settings.setValue("weather/minimumPop",record.weather.minimumPop);
@@ -537,6 +542,7 @@ Window::Window(const QString& settingsDir, bool enableNetwork) {
   });
   restart();
   restoreTank(settingsDir);
+  restoreForecast(settingsDir);
 }
 
 void Window::resizeEvent(QResizeEvent* event) {

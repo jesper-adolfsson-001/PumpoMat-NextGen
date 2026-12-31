@@ -1,5 +1,6 @@
 #pragma once
 #include "Runtime.h"
+#include "WifiFiles.h"
 #include <QDialog>
 #include <QElapsedTimer>
 #include <QNetworkAccessManager>
@@ -9,16 +10,30 @@
 class WifiPanel;
 class QCheckBox;
 class QLabel;
+class QPushButton;
 class QLineEdit;
 class QSpinBox;
 class QTcpSocket;
 class QDateTimeEdit;
 
+// One short-lived review per local controller. The browser key is still required.
+class WaterReview {
+ public:
+  int post(pumpomat::Network& net,const QByteArray& action,const QByteArray& id,
+           quint64 boot,qint64 now,QByteArray& body);
+  void clear() { ticket.clear(); }
+ private:
+  QByteArray ticket,path;
+  quint64 generation=0;
+  unsigned epoch=0,limit=0,timing=0;
+  qint64 expires=0;
+};
+
 class NetworkHost final : public QDialog {
  public:
   explicit NetworkHost(sil::Runtime& sim, QWidget* parent = nullptr, quint16 port = 8080,const QString& settingsDir = {});
   quint16 port() const { return server.serverPort(); }
-  QString key() const { return deviceKey; }
+  QString password() const { return QString::fromLatin1(access.password()); }
   void syncTime(QString name, quint16 port = 123);
   void resetClock(qint64 seconds);
   void setClock(qint64 seconds, bool simulated);
@@ -31,7 +46,21 @@ class NetworkHost final : public QDialog {
   QTcpServer server;
   QUdpSocket ntp;
   QNetworkAccessManager client;
-  QString deviceKey;
+  WifiFiles files;
+  pumpomat::WebAccess access;
+  QLineEdit* passwordBox;
+  QLabel* accessTime;
+  QPushButton* pairing;
+  unsigned accessRevision=0;
+  void syncAccess();
+  WaterReview review;
+  QByteArray settingsTicket,settingsRevision;
+  pumpomat::MeterSettings candidate;
+  qint64 settingsExpires=0;
+  QByteArray reviewedResource;
+  bool candidateLive=false;
+  int settingsRequest(const QByteArray& resource,const QByteArray& action,const QByteArray& fields,const QByteArray& id,QByteArray& body);
+  QElapsedTimer sessionClock;
   QCheckBox *wifi, *internet, *railway, *ntpUp, *accelerate, *periodic, *fail;
   QLineEdit *host, *url, *token;
   QSpinBox *latency;

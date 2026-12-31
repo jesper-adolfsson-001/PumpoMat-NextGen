@@ -56,6 +56,7 @@ class Runtime {
   bool failSettingsWrites=false; // SIL fault, independent of chart and alert storage.
   pumpomat::Network& network();
   const pumpomat::Network& network() const;
+  pumpomat::Application* scheduleController() const;
   void setRainForecast(const pumpomat::ForecastPolicy&,const pumpomat::RainForecast&);
   // Opt-in controller clock. Headless scenarios can still supply UTC directly.
   void setClock(int64_t utc,bool followSimulation);

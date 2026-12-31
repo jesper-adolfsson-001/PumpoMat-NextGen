@@ -176,7 +176,7 @@ struct MeterRecord {
     for (auto& nm:credits) nm=0;
   }
 };
-static_assert(sizeof(MeterRecord)==304,"Unexpected meters19 storage layout");
+static_assert(sizeof(MeterRecord)==344,"Unexpected meters20 storage layout");
 
 struct MeterSettings {
   ProtectionSettings protection;

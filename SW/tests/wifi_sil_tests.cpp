@@ -38,7 +38,7 @@ int main(int argc,char** argv) {
   record.weekly.target=30; // Monday, Wednesday and Friday, 10 L each.
   sim.configureMeters(record);
   NetworkHost host(sim,nullptr,0);
-  CHECK(host.port() && !host.key().isEmpty());
+  CHECK(host.port() && !host.password().isEmpty());
   auto& net=sim.network();
   auto& ui=sim.wifiUi;
   auto click=[&](const char* id) {
@@ -62,13 +62,14 @@ int main(int argc,char** argv) {
   };
   QNetworkAccessManager client;
   client.setProxy(QNetworkProxy::NoProxy);
-  QList<QByteArray> secrets={"garden-demo","plants-demo","bad-trial",host.key().toLatin1()};
+  QList<QByteArray> secrets={"garden-demo","plants-demo","bad-trial",host.password().toLatin1()};
   auto clean=[&](const QByteArray& data) {
     for (const auto& secret:secrets) CHECK(!secret.isEmpty() && !data.contains(secret));
   };
   auto request=[&](const char* path,int expected,bool post=false,QByteArray key={}) {
     QNetworkRequest req(QUrl(QString("http://127.0.0.1:%1").arg(host.port())+path));
-    req.setRawHeader("X-PumpoMat-Key",key.isEmpty()?host.key().toLatin1():key);
+    req.setRawHeader("X-PumpoMat-Key",key.isEmpty()?host.password().toLatin1():key);
+    if (post) req.setRawHeader("Origin","http://127.0.0.1:"+QByteArray::number(host.port()));
     auto reply=post?client.post(req,QByteArray()):client.get(req);
     CHECK(QTest::qWaitFor([&]{return reply->isFinished();},2000));
     CHECK(reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt()==expected);

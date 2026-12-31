@@ -1,0 +1,415 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#f4f7f3">
+  <title>Sprinkl · PumpoMat</title>
+  <link rel="icon" href="garden.svg">
+  <link rel="stylesheet" href="app.css">
+  <script defer src="app.js"></script>
+</head>
+<body>
+<header>
+  <div class="bar">
+    <div class="brand">
+      <svg viewBox="0 0 40 44" aria-hidden="true">
+        <path fill="#078573" d="M20 1C15 9 3 21 3 27a17 17 0 0 0 34 0C37 20 25 9 20 1Z"/>
+        <path fill="#adf084" d="M10 24q13 0 13 14Q10 37 10 24"/>
+        <path fill="#fff" d="M21 29q0-11 10-11 0 9-10 11"/>
+      </svg>Sprinkl
+    </div>
+    <nav hidden aria-label="Controller pages">
+      <a href="#home"><svg viewBox="0 0 24 24"><path d="M3 10 12 3l9 7v11h-6v-7H9v7H3Z"/></svg>Home</a>
+      <a href="#schedule"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v5m10-5v5M3 11h18m-13 5h3"/></svg>Schedule</a>
+      <a href="#stats"><svg viewBox="0 0 24 24"><path d="M4 20V10m8 10V4m8 16v-6"/></svg>Stats</a>
+      <a href="#weather" hidden><svg viewBox="0 0 24 24"><path d="M6 15a4 4 0 0 1 0-8 6 6 0 0 1 11 1 3.5 3.5 0 0 1 1 7M10 14l-2 5m7-5-3 7"/></svg>Forecast</a>
+      <a href="#setup"><svg viewBox="0 0 24 24"><path d="M3 7h4m6 0h8M3 17h9m6 0h3"/><circle cx="10" cy="7" r="3"/><circle cx="15" cy="17" r="3"/></svg>Setup</a>
+    </nav>
+    <div class="badge" id="state" role="status">Disconnected</div>
+  </div>
+</header>
+<main>
+  <section id="login">
+    <div class="landscape"></div>
+    <form autocomplete="off">
+      <div class="eyebrow">PumpoMat · Local access</div>
+      <h1>Connect to Sprinkl</h1>
+      <p>Find the password or pairing QR under <strong>Setup → Web access</strong> on your controller.</p>
+      <label for="key">Web password</label>
+      <div class="input">
+        <input id="key" type="password" autocomplete="off" required maxlength="32" placeholder="Enter password" spellcheck="false" autocapitalize="none">
+        <button id="show" type="button" aria-label="Show password" aria-pressed="false">
+          <svg viewBox="0 0 24 24"><path d="M2 12Q12 -3 22 12 12 27 2 12Z"/><circle cx="12" cy="12" r="3"/><path id="slash" hidden d="M3 3l18 18"/></svg>
+        </button>
+      </div>
+      <label class="toggle remember"><input type="checkbox" id="remember">Remember this browser for up to 30 days</label>
+      <div role="alert" id="error"></div>
+      <button class="primary" type="submit"><span>Connect</span><svg viewBox="0 0 24 24"><path d="M3 12h17m-7-7 7 7-7 7"/></svg></button>
+      <small>Use only on a trusted local network. Standard sessions last 30 minutes.</small>
+    </form>
+  </section>
+  <section id="dashboard" hidden>
+    <div class="tools"><span id="age"></span><button id="logout">Disconnect</button></div>
+    <div id="warning" role="status" hidden></div>
+    <section id="job" hidden aria-label="Watering progress">
+      <div class="jobDetails">
+        <div class="eyebrow" id="jobKind"></div>
+        <strong id="jobState"></strong>
+        <progress id="progress" aria-label="Water delivered"></progress>
+        <p id="delivery"></p>
+      </div>
+      <button id="stop" type="button">STOP</button>
+    </section>
+    <div id="notice" hidden role="status"></div>
+    <div class="hero">
+      <div class="eyebrow"><span id="access">Local</span><span id="clock"></span></div>
+      <h1 id="title"></h1>
+      <p id="summary"></p>
+      <button id="waterNow" type="button" hidden aria-describedby="waterHint">
+        <svg viewBox="0 0 24 24"><path d="M12 2Q5 11 5 15a7 7 0 0 0 14 0q0-4-7-13ZM9 15q0 3 3 3"/></svg>
+        Water now
+      </button>
+      <p id="waterHint" hidden></p>
+    </div>
+    <section id="home" hidden aria-label="Live controller readings">
+      <div id="alerts" role="status" hidden></div>
+      <div class="metrics">
+        <article class="tank">
+          <h2>Tank level</h2>
+          <div class="tankBody">
+            <svg viewBox="0 0 160 160" role="img" aria-labelledby="floatStatus">
+              <title id="floatStatus">Float readings unavailable</title>
+              <defs>
+                <linearGradient id="shell">
+                  <stop stop-color="#619590"/><stop offset=".25" stop-color="#b4d8cd"/>
+                  <stop offset=".7" stop-color="#79ada6"/><stop offset="1" stop-color="#477f7c"/>
+                </linearGradient>
+                <linearGradient id="glass">
+                  <stop stop-color="#173f47" stop-opacity=".14"/><stop offset=".22" stop-color="#fff" stop-opacity=".21"/>
+                  <stop offset=".54" stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="#00394d" stop-opacity=".17"/>
+                </linearGradient>
+                <linearGradient id="water" x2="0" y2="1">
+                  <stop stop-color="#38cbe5"/><stop offset="1" stop-color="#0077af"/>
+                </linearGradient>
+                <clipPath id="inside">
+                  <path d="M26 26Q80 42 134 26V132C134 146 26 146 26 132Z"/>
+                </clipPath>
+              </defs>
+              <ellipse cx="80" cy="149" rx="59" ry="7" fill="#123e37" opacity=".11"/>
+              <path d="M40 139v7h14v-7m52 0v7h14v-7" stroke="#396e69" stroke-width="5"/>
+              <path d="M4 49H28M132 118h24" stroke="#447b77" stroke-width="12"/>
+              <path d="M4 49H28M132 118h24" stroke="#c3dfd9" stroke-width="7"/>
+              <path id="inStream" d="M2 49h24" class="stream"/>
+              <path id="outStream" d="M134 118h24" class="stream"/>
+              <path d="M21 22H139V133C139 151 21 151 21 133Z" fill="url(#shell)" stroke="#397671" stroke-width="2"/>
+              <ellipse cx="80" cy="22" rx="59" ry="12" fill="#cfebe3" stroke="#397671" stroke-width="2"/>
+              <path d="M59 20V11H101V20C101 26 59 26 59 20Z" fill="#376d69"/>
+              <ellipse cx="80" cy="11" rx="21" ry="4" fill="#719f99"/>
+              <g clip-path="url(#inside)">
+                <rect x="26" y="26" width="108" height="118" fill="#effaf8"/>
+                <g id="level" visibility="hidden">
+                  <path d="M24 0H136V120H24Z" fill="url(#water)"/>
+                  <ellipse cx="80" rx="56" ry="5" fill="#86e7f2"/>
+                  <path class="ripple" d="M-82 0q27-5 54 0t54 0t54 0t54 0t54 0t54 0" stroke="#d5fbff" stroke-width="2"/>
+                </g>
+                <g id="uncertain" visibility="hidden">
+                  <path d="M26 32L134 135V145H26Z" fill="url(#water)"/>
+                  <path d="M26 32L134 135" stroke="#0084a9" stroke-width="2" stroke-dasharray="4 5"/>
+                </g>
+                <rect x="26" y="26" width="108" height="118" fill="url(#glass)"/>
+                <path d="M37 44v76" stroke="white" stroke-width="5" opacity=".48"/>
+                <path d="M121 59h13M114 85h20M121 111h13" stroke="#154b55" stroke-width="2.5" opacity=".7"/>
+              </g>
+              <g id="unknownMark" visibility="hidden">
+                <circle cx="80" cy="85" r="19" fill="white" stroke="#a8d7db" stroke-width="1.5"/>
+                <path d="M73 80a7 7 0 1 1 11 5q-4 2-4 5m0 6v.2" stroke="#096978" stroke-width="4"/>
+              </g>
+              <g class="float" id="highFloat" transform="translate(137 36)">
+                <circle r="14"/><text y="6">H</text>
+              </g>
+              <g class="float" id="lowFloat" transform="translate(137 138)">
+                <circle r="14"/><text y="6">L</text>
+              </g>
+            </svg>
+            <div>
+              <strong id="tankPercent"></strong>
+              <p id="volume"></p>
+              <span id="reference"></span>
+            </div>
+          </div>
+        </article>
+        <article>
+          <h2><svg viewBox="0 0 24 24"><path d="M2 9h13a6 6 0 0 1 6 6v1h-5v-2H2m0-7v9m7-7V4M5 4h8M18.5 19v2"/></svg>Inlet flow</h2>
+          <strong id="inRate"></strong><p id="valve"></p>
+        </article>
+        <article>
+          <h2><svg viewBox="0 0 24 24"><circle cx="10" cy="13" r="7"/><path d="M10 6h11v5h-4M5 21h12M7 13h6m-3-3v6"/></svg>Outlet flow</h2>
+          <strong id="outRate"></strong><p id="pump"></p>
+        </article>
+        <article>
+          <h2><svg viewBox="0 0 24 24"><path d="M12 2Q5 11 5 15a7 7 0 0 0 14 0q0-4-7-13ZM9 15q0 3 3 3"/></svg>Rain credit</h2>
+          <strong id="credit"></strong><p>Available now</p>
+        </article>
+        <article>
+          <h2><svg viewBox="0 0 24 24"><path d="M6 15a4 4 0 0 1 0-8 6 6 0 0 1 11 1 3.5 3.5 0 0 1 1 7M10 14l-2 5m7-5-3 7"/></svg>Forecast</h2>
+          <a id="weatherLink" href="#weather" hidden aria-label="Open forecast and weather settings">↗</a>
+          <strong id="forecast"></strong><p id="horizon"></p>
+        </article>
+      </div>
+      <article class="next previous">
+        <div>
+          <h2><svg viewBox="0 0 24 24"><path d="M3 4v6h6M3 10a9 9 0 1 1 2 8M12 7v5l3 2"/></svg>Last scheduled watering</h2>
+          <strong id="lastWhen"></strong>
+        </div>
+        <div><strong id="lastAmount"></strong><p id="lastReason"></p></div>
+      </article>
+      <article class="next">
+        <div>
+          <h2><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v5m10-5v5M3 11h18m-13 5h3"/></svg>Next watering</h2>
+          <strong id="when"></strong>
+        </div>
+        <div><strong id="amount"></strong><p id="reason"></p></div>
+      </article>
+    </section>
+    <section id="history" hidden aria-label="Water statistics">
+      <div id="periods" role="group" aria-label="Statistics period">
+        <button data-period="day">Daily</button><button data-period="week">Weekly</button>
+        <button data-period="month">Monthly</button><button data-period="year">YTD</button>
+      </div>
+      <div class="historyCard">
+        <div class="historyTools">
+          <select id="metric" aria-label="Statistic">
+            <option value="lawn">Lawn water</option><option value="rain">Estimated rain</option>
+            <option value="watering">Watering</option><option value="tap">Tap fill</option>
+            <option value="pumpOut">Rain pump-out</option>
+          </select>
+          <h2 id="yearTitle" hidden>Year to date</h2>
+          <select id="statUnit" aria-label="Watering unit" hidden>
+            <option value="ml">Litres</option><option value="um">mm</option>
+          </select>
+          <button id="reloadHistory">Refresh</button>
+        </div>
+        <p id="historyStatus" role="status"></p>
+        <div id="historyBody" hidden>
+          <div id="histogram">
+            <div id="barPlot" role="group" aria-label="Select a period for details"></div>
+            <div id="historyPager">
+              <button id="older">‹ Older</button><button id="latest">Latest</button><button id="newer">Newer ›</button>
+            </div>
+            <p id="rangeNote"></p>
+          </div>
+          <div id="historyDetails">
+            <div id="historyDate"></div>
+            <strong id="historyValue"></strong>
+            <p id="historyCoverage"></p>
+            <div id="historyAmounts"></div>
+          </div>
+        </div>
+        <p id="historyNote"></p>
+      </div>
+      <h2 class="meterHeading">Current meter readings</h2>
+    </section>
+    <section id="scheduleEditor" hidden aria-label="Schedule settings">
+      <div class="tools"><span id="savedPlan"></span><button id="reloadPlan">Reload saved</button></div>
+      <form id="plan" hidden autocomplete="off">
+        <div class="planCard">
+          <h2>Weekly watering</h2>
+          <label class="toggle"><input type="checkbox" name="enabled">Enable schedule</label>
+          <div id="weekdays" role="group" aria-label="Watering days"></div>
+          <div class="planPair">
+            <label>Weekly target<input name="target" type="number" required></label>
+            <label>Unit<select name="depth"><option value="1">mm</option><option value="0">Litres</option></select></label>
+            <label>Local start<input name="start" type="time" required></label>
+            <label>Maximum per run (L)<input name="runLimit" type="number" required min="1" max="3000"></label>
+          </div>
+          <label class="toggle"><input name="rain" type="checkbox">Deduct rain credit</label>
+          <p>Changing the weekly schedule clears deferred water.</p>
+        </div>
+        <div class="planCard">
+          <h2>Rain &amp; delivery</h2>
+          <div class="planPair">
+            <label>Collection (m²)<input name="collectArea10" type="number" min=".1" step=".1" max="1000" required></label>
+            <label>Lawn (m²)<input name="waterArea10" type="number" min=".1" step=".1" max="1000" required></label>
+            <div class="mapRow" id="areaLinks" hidden>
+              <a id="areaMap" target="_blank" rel="noopener noreferrer" hidden>Measure in Google Maps ↗</a>
+              <a id="setLocation" href="#weather">Set location in Forecast</a>
+              <button type="button" id="areaHelp" aria-label="How to measure an area" aria-describedby="areaTip">?</button>
+              <div id="areaTip" role="tooltip">On a computer, switch Google Maps to Satellite. Right-click a corner and choose <b>Measure distance</b>. Click around the roof or lawn, then click the first point to close the outline. Enter the area in m² above. For collection, count only the roof area that drains into the tank.</div>
+            </div>
+            <label>Memory (days)<input name="memoryDays" type="number" min="1" max="14" required></label>
+            <label>Retained / day (%)<input name="retentionPermille" type="number" min="0" max="100" step=".1" required></label>
+            <label>Credit cap (mm)<input name="cap10" type="number" min="0" max="999.9" step=".1" required></label>
+            <label>Minimum (mm)<input name="minimum10" type="number" min="0" max="4" step=".2" required></label>
+          </div>
+          <p>Smaller doses carry over to the next scheduled run.</p>
+          <label><span id="pumpUnit"></span><input name="pumpOut" type="number" min="0" max="300" required></label>
+          <p>Set to 0 to turn off. A full tank can start draining immediately when enabled.</p>
+        </div>
+        <button class="primary" id="reviewPlan">Review changes</button>
+      </form>
+      <p role="status" id="planMessage"></p>
+    </section>
+    <section id="locationPanel" hidden aria-label="Location and time"></section>
+    <section id="controllerPanel" hidden aria-label="Controller">
+      <div class="planCard">
+        <div class="weatherHead"><h2>Controller</h2><strong id="panelState"></strong></div>
+        <p id="sensors"></p>
+        <p id="setupMessage" role="status"></p>
+        <details id="alertList">
+          <summary>Alerts <span id="alertCount"></span></summary>
+          <div id="events"></div>
+        </details>
+        <details id="controllerSettings">
+          <summary>Display, meters &amp; protection</summary>
+          <form id="controllerForm" autocomplete="off">
+            <div class="weatherHead"><h3>Display</h3><button type="button" id="reloadSetup">Reload saved</button></div>
+            <fieldset disabled>
+              <div class="planPair">
+                <label>Brightness (%)<input name="brightness" type="number" min="1" max="100" required></label>
+                <label>Sleep (min)<input name="sleep" type="number" min="0" max="10" required></label>
+              </div>
+              <p>Set sleep to 0 to keep the display on.</p>
+              <h3>Meter calibration</h3>
+              <div class="planPair">
+                <label class="toggle"><input name="inlet" type="checkbox">Inlet meter</label>
+                <label class="toggle"><input name="outlet" type="checkbox">Outlet meter</label>
+                <label>Inlet (pulses/L)<input name="inletPpl" type="number" min="1" max="9999" required></label>
+                <label>Outlet (pulses/L)<input name="outletPpl" type="number" min="1" max="9999" required></label>
+                <label>Fill (ms/L)<input name="fill" type="number" min="1" max="999999" required></label>
+                <label>Drain (ms/L)<input name="drain" type="number" min="1" max="999999" required></label>
+              </div>
+              <label>Usable tank between floats (L)<input name="usableMl" type="number" min="0" max="100000" step="0.001" required></label>
+              <h3>Protection</h3>
+              <div class="planPair">
+                <label>No flow (s)<input name="seconds" type="number" min="1" max="10" required></label>
+                <label>Off flow (L)<input name="offLitres" type="number" min="1" max="20" required></label>
+                <label>Cycle limit (%)<input name="timeoutFactor" type="number" min="110" max="200" step="5" required></label>
+                <label>Rain limit (min)<input name="rainMinutes" type="number" min="1" max="121" required></label>
+              </div>
+              <p>121 disables the rain pump time limit.</p>
+              <p id="limits"></p>
+              <button id="reviewSetup" class="primary">Review controller settings</button>
+            </fieldset>
+          </form>
+        </details>
+        <details id="maintenance">
+          <summary>Maintenance</summary>
+          <p>Open a prompt on the controller. Start, confirm or cancel there within 30 seconds.</p>
+          <div class="planPair">
+            <button data-task="calibrate">Calibrate tank</button>
+            <button data-task="clear-rain">Clear rain credit</button>
+            <button data-task="clear-stats">Clear statistics</button>
+            <button data-task="factory">Factory reset</button>
+          </div>
+        </details>
+      </div>
+    </section>
+    <details id="accessPanel" class="planCard" hidden>
+      <summary>Change web password</summary>
+      <form id="passwordForm" autocomplete="off">
+        <p>Use 16–32 printable ASCII characters without spaces. Choose a unique password for this controller. Saving requires a password for access and signs out all browsers.</p>
+        <label>Current password<input type="password" id="currentPassword" autocomplete="current-password" maxlength="32" required></label>
+        <label>New password<input type="password" id="newPassword" autocomplete="new-password" minlength="16" maxlength="32" required></label>
+        <label>Repeat password<input type="password" id="repeatPassword" autocomplete="new-password" minlength="16" maxlength="32" required></label>
+        <button class="primary" id="changePassword">Save and sign out</button>
+        <p id="passwordMessage" role="status"></p>
+      </form>
+    </details>
+    <section id="weatherPanel" hidden aria-label="Open-Meteo">
+      <article class="planCard">
+        <div class="weatherHead"><h2>Rain forecast</h2><button id="refreshWeather" disabled>Refresh</button></div>
+        <p id="provider"></p>
+        <strong id="weatherTotal"></strong>
+        <p id="weatherWindow"></p>
+        <div id="weatherChart"></div>
+        <p id="weatherSource"></p>
+      </article>
+      <form id="weatherForm" class="planCard" autocomplete="off">
+        <div class="weatherHead"><h2 id="weatherHeading">Open-Meteo</h2><button type="button" id="reloadWeather">Reload saved</button></div>
+        <fieldset disabled>
+          <div class="zoneClock"><strong id="zoneName"></strong><span id="zoneClock"></span>
+            <p id="zoneStatus"></p>
+          </div>
+          <label>Time zone<select name="zoneChoice"><option value="auto">Automatic from location</option></select></label>
+          <p id="zoneHint"></p>
+          <div class="planPair">
+            <label>Latitude<input type="number" name="latitude" min="-90" max="90" step="0.000001"></label>
+            <label>Longitude<input type="number" name="longitude" min="-180" max="180" step="0.000001"></label>
+            <div class="mapRow">
+              <a id="locationMap" target="_blank" rel="noopener noreferrer" hidden>Check location in Google Maps ↗</a>
+              <span id="locationHint">Enter both coordinates to check the location.</span>
+            </div>
+          </div>
+          <div id="forecastOptions">
+          <label class="toggle"><input type="checkbox" name="enabled">Use forecast for watering</label>
+          <div class="planPair">
+            <label>Lookahead (h)<input type="number" name="hours" min="6" max="96" step="6" required></label>
+            <label>Min. POP (%)<input type="number" name="minimumPop" min="0" max="100" step="5" required></label>
+          </div>
+          <p>Only hours at or above the minimum probability of precipitation count toward the watering deduction.</p>
+          </div>
+          <button class="primary" id="reviewWeather">Review weather settings</button>
+        </fieldset>
+        <p id="weatherMessage" role="status"></p>
+      </form>
+    </section>
+    <dl id="readings"></dl>
+  </section>
+</main>
+<dialog id="setupDialog" aria-labelledby="setupTitle">
+  <div class="eyebrow">Controller</div>
+  <h2 id="setupTitle"></h2>
+  <p id="setupReview"></p>
+  <div class="dialogActions">
+    <button id="backSetup">Cancel</button>
+    <button id="confirmSetup" class="primary"></button>
+  </div>
+</dialog>
+<dialog id="weatherDialog" aria-labelledby="weatherTitle">
+  <div class="eyebrow">Open-Meteo</div>
+  <h2 id="weatherTitle">Review weather settings</h2>
+  <p id="weatherReview"></p>
+  <div class="dialogActions">
+    <button id="backWeather">Edit</button>
+    <button class="primary" id="saveWeather">Save settings</button>
+  </div>
+</dialog>
+<dialog id="planDialog" aria-labelledby="planTitle">
+  <div class="eyebrow">Controller preview</div>
+  <h2 id="planTitle">Review schedule</h2>
+  <strong id="planDose"></strong>
+  <p id="planDetails"></p>
+  <p id="planWarnings"></p>
+  <div class="dialogActions">
+    <button id="backPlan">Edit</button>
+    <button class="primary" id="savePlan">Save settings</button>
+  </div>
+</dialog>
+<dialog id="waterDialog" aria-labelledby="waterTitle">
+  <div class="eyebrow" id="waterMode"></div>
+  <h2 id="waterTitle">Water now</h2>
+  <div id="editor">
+    <label for="litres">Amount in whole litres</label>
+    <div class="doseInput">
+      <button type="button" id="minus" aria-label="Decrease by one litre">−</button>
+      <input id="litres" type="number" inputmode="numeric" min="1" step="1" required aria-describedby="range">
+      <button type="button" id="plus" aria-label="Increase by one litre">+</button>
+    </div>
+    <p id="range"></p>
+  </div>
+  <div id="confirmation" hidden>
+    <strong id="reviewDose"></strong>
+    <p id="deadline"></p>
+  </div>
+  <p id="method"></p>
+  <p class="advice">The tank may refill automatically. Closing this page won't stop watering.</p>
+  <p id="waterError" role="status"></p>
+  <div class="dialogActions">
+    <button type="button" id="cancel">Cancel</button>
+    <button type="button" class="primary" id="review">Review</button>
+    <button type="button" class="primary" id="start" hidden>Start watering</button>
+  </div>
+</dialog>
+</body>
+</html>

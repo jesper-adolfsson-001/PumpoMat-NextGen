@@ -48,6 +48,8 @@ class FlashStats final : public pumpomat::StatsStorage {
   }
 
  public:
+  bool mountForWeb(bool installing) { return mount(installing); }
+
   bool clearHistory() override {
     if (!mount(false)) return blank;
     char path[32];
@@ -92,13 +94,16 @@ class FlashStats final : public pumpomat::StatsStorage {
     return rename(temp,path)==0;
   }
 };
+
+FlashStats& flashStats() {
+  static FlashStats stats;
+  return stats;
+}
 }  // namespace
 
 #ifdef PM_STATS_FLASH_CHECK
-pumpomat::StatsStorage* benchStorage() {
+pumpomat::StatsStorage* benchStorage() { return &flashStats(); }
 #else
-pumpomat::StatsStorage* Esp32Hal::statsStorage() {
+pumpomat::StatsStorage* Esp32Hal::statsStorage() { return &flashStats(); }
+bool mountWebVolume(bool installing) { return flashStats().mountForWeb(installing); }
 #endif
-  static FlashStats stats;
-  return &stats;
-}

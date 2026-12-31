@@ -21,8 +21,16 @@ pumpomat::MeterRecord Esp32Hal::meterSettings() {
   Preferences store;
   pumpomat::MeterRecord record;
   if (!store.begin("pumpomat",true)) return record;
+  if (store.isKey("meters20")) {
+    if (store.getBytes("meters20",&record,sizeof(record))!=sizeof(record)) return {};
+    return record;
+  }
   if (store.isKey("meters19")) {
-    if (store.getBytes("meters19",&record,sizeof(record))!=sizeof(record)) return {};
+    constexpr size_t oldSize=offsetof(pumpomat::MeterRecord,weather)+offsetof(pumpomat::WeatherSettings,zoneMode);
+    static_assert(oldSize==300,"Unexpected meters19 layout");
+    unsigned char previous[304];
+    if (store.getBytes("meters19",previous,sizeof(previous))!=sizeof(previous)) return {};
+    memcpy(&record,previous,oldSize);
     return record;
   }
   if (store.isKey("meters18")) {
@@ -101,7 +109,7 @@ pumpomat::MeterRecord Esp32Hal::meterSettings() {
 }
 bool Esp32Hal::saveMeterSettings(const pumpomat::MeterRecord& record) {
   Preferences store;
-  return store.begin("pumpomat",false) && store.putBytes("meters19",&record,sizeof(record))==sizeof(record);
+  return store.begin("pumpomat",false) && store.putBytes("meters20",&record,sizeof(record))==sizeof(record);
 }
 
 using namespace pumpomat;
@@ -204,6 +212,7 @@ void Esp32Hal::begin() {
   outputAt(backlight, true);
   for (int pin : inputs) pinMode(pin, INPUT);
   Serial.begin(115200);
+  Serial.println("PMWEB boot");
   for (const auto& meter : counters) startFlowMeter(meter);
   SPI.begin(18, -1, 23, -1);
   // Arduino-ESP32 2.x assigns VSPI MISO to GPIO19 even with miso=-1.

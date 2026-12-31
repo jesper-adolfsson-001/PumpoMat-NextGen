@@ -5,6 +5,7 @@ struct WeatherRequest {
   uint64_t ticket;
   int64_t deadlineUs;
   int32_t latitude,longitude;
+  bool zoneOnly;
 };
 struct WeatherReply {
   uint64_t ticket;

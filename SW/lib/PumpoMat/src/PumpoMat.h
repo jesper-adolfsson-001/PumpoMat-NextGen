@@ -9,8 +9,9 @@ class Application {
  public:
   explicit Application(Hal& target, Network* net=nullptr)
     : hal(target), control(target), dashboard(target.display()), network(net) {}
-  void attachNetwork(Network& net) { network=&net; forecastDirty=true; }
+  void attachNetwork(Network& net) { network=&net; applyZone(); forecastDirty=true; }
   // A request captures the revision before leaving the controller thread.
+  bool resolveZone(unsigned id);
   unsigned weatherRevision() const { return weatherGeneration; }
   bool acceptRainForecast(unsigned revision,const RainForecast& snapshot) {
     if (revision!=weatherGeneration || !weatherPolicy.enabled) return false;
@@ -24,12 +25,25 @@ class Application {
   void forecastStatusChanged() { if (nav.page==Page::Weather || nav.page==Page::NextWatering ||
       (nav.page==Page::Stats && dashboard.stats.screen==StatsView::Forecast)) dashboard.invalidate(); }
 #ifdef PUMPOMAT_SIL
+  uint32_t statisticsDay() const { return eventDay(); }
+  bool statisticsPending() const { return pendingCount!=0; }
+  bool statisticsWarning() const { return control.statsWarning; }
+  const RainForecast& weatherSnapshot() const { return weather; }
+  unsigned scheduleVersion() const { return scheduleRevision; }
+  uint64_t wateringDebt() const { return control.balance.debtUl; }
+  DosePreview previewSchedule(const MeterSettings& settings) const;
+  bool scheduleIdle() const;
+  bool acknowledgeWeb(unsigned age);
+  bool requestMaintenance(Page page);
+  const char* maintenanceState() const;
+  bool saveSchedule(const MeterSettings& settings);
   // Synthetic tests may supply a policy without configuring a real location.
   void setRainForecast(const ForecastPolicy& policy,const RainForecast& snapshot) {
     weatherPolicy=policy;
     replaceForecast(snapshot);
   }
 #endif
+  void readStatistics(StatsView& view) const;
   void setup();
   void loop();
 #ifdef PUMPOMAT_SIL
@@ -53,7 +67,8 @@ class Application {
   unsigned brightness=0;
   bool asleep=false,waking=false;
   int64_t lastUtc=-1;
-  bool lastZone=false;
+  unsigned lastZone=0;
+  void applyZone();
   Schedule schedule;
   ForecastPolicy weatherPolicy;
   unsigned weatherGeneration=0;
@@ -100,6 +115,12 @@ class Application {
   void finishSchedule();
   void playIntro();
   enum class Reset { None, Rain, Factory };
+#ifdef PUMPOMAT_SIL
+  unsigned scheduleRevision=0;
+  bool webPrompt=false;
+#endif
+  WateringBalance balanceFor(const MeterSettings& settings,Reset reset) const;
+  bool applySettings(const MeterSettings& settings,const CalibrationResult& calibration);
   bool persist(const MeterSettings& settings,const CalibrationResult& calibration,Reset reset=Reset::None);
   void clearStatistics();
   void factoryReset();

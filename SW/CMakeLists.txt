@@ -9,6 +9,7 @@ add_custom_target(esp32_check
 
 add_library(pumpomat STATIC
   lib/PumpoMat/src/Stats.cpp
+  lib/PumpoMat/src/WebAccess.cpp
   lib/PumpoMat/src/Network.cpp
   lib/PumpoMat/src/WifiManager.cpp
   lib/PumpoMat/src/WifiDisplay.cpp
@@ -54,6 +55,8 @@ if(sil_python)
     WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}"
     VERBATIM)
   add_dependencies(firmware_size esp32_check)
+  add_test(NAME web_bundle_tests
+    COMMAND "${sil_python}" "${PROJECT_SOURCE_DIR}/tools/test_web_bundle.py")
   add_test(NAME firmware_size_tests
     COMMAND "${sil_python}" "${PROJECT_SOURCE_DIR}/tools/test_firmware_size.py")
 else()
@@ -63,6 +66,9 @@ endif()
 add_executable(controller_tests tests/controller_tests.cpp)
 target_link_libraries(controller_tests PRIVATE pumpomat)
 add_test(NAME controller COMMAND controller_tests)
+add_executable(web_access_tests tests/web_access_tests.cpp)
+target_link_libraries(web_access_tests PRIVATE pumpomat)
+add_test(NAME web_access COMMAND web_access_tests)
 
 add_executable(wifi_tests tests/wifi_tests.cpp)
 target_link_libraries(wifi_tests PRIVATE pumpomat)

@@ -70,6 +70,17 @@ class SizeReport(unittest.TestCase):
                 self.assertEqual((data["free_bytes"], data["target_gap"], data["image_delta"]),
                                  (free, gap, 0))
 
+    def test_web_budget(self):
+        stats = fs.ENTRY.pack(0x50aa, 1, 0x82, 0x290000, 0x160000, b"spiffs", 0)
+        layout = table()[:64] + stats + b"\xff"*32
+        data = self.measure(1201616, layout)
+        self.assertEqual(data["growth_budget_bytes"], 43568)
+        self.assertEqual(data["stats_partition_bytes"], 1441792)
+        self.assertIn("1,441,792", fs.summary({"profiles": {"watercontroller": data}}))
+        full = self.measure(1310720)
+        self.assertEqual(full["growth_budget_bytes"], 0)
+        self.assertIsNone(full["stats_partition_bytes"])
+
     def test_sections_and_rankings(self):
         data = self.measure(4096)
         self.assertEqual(data["flash"]["bytes"], 368)
@@ -96,7 +107,7 @@ class SizeReport(unittest.TestCase):
                         first + partition(0x11, 65536, 65536), table(second=0),
                         table()[:90] + b"bad!!!" + b"\xff"*32):
             with self.subTest(invalid=invalid), self.assertRaises(ValueError):
-                fs.app_slots(invalid)
+                fs.partition_sizes(invalid)
 
     def test_missing_linker_data(self):
         with self.assertRaisesRegex(ValueError, "symbols"):

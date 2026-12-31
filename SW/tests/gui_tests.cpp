@@ -3,6 +3,7 @@
 #include "ForecastMetrics.h"
 #include "StatsFiles.h"
 #include <QApplication>
+#include <QMessageBox>
 #include <QSettings>
 #include <QTemporaryDir>
 #include <QFile>
@@ -55,12 +56,15 @@ static void weatherPersistence() {
   CHECK(dir.isValid());
   const auto path=dir.filePath("firmware.ini");
   {
+    QFile bad(dir.filePath("forecast-source.txt"));
+    CHECK(bad.open(QIODevice::WriteOnly) && bad.write("live-v1-online-truncated")>0);
     QSettings legacy(path,QSettings::IniFormat);
     legacy.setValue("rain/version",2);
     legacy.setValue("rain/debtUl",140000000);
   }
   for (int boot=0;boot<3;++boot) {
     Window win(dir.path());
+    CHECK(!win.runtime().forecast.live());
     auto button=[&](const char* name){ return win.findChild<QPushButton*>(name); };
     button("play")->click();
     auto step=[&](int n){ while (n--) button("loop")->click(); };
@@ -98,10 +102,15 @@ static void weatherPersistence() {
       next(17);
       next(1); edit(); // 54 h
       next(1); edit(); // 35%
-      next(2); edit();
+      next(WeatherRow::Zone-WeatherRow::Pop); edit();
+      CHECK(win.frame().save("zone-choice.png"));
+      edit(); // Automatic for the synthetic location.
+      next(1+WeatherRow::Save); edit();
+      CHECK(w.zoneMode==WeatherSettings::Pending);
       CHECK(button("key0")->text().startsWith("Water"));
       CHECK(w.enabled && w.latitude==-1000000 && w.longitude==0);
     } else {
+      CHECK(w.zoneMode==WeatherSettings::Pending);
       CHECK(w.enabled && w.hours==54 && w.minimumPop==35 && w.latitude==-1000000 && w.longitude==0);
       next(1+SetupRow::Weather);
       edit();
@@ -119,16 +128,47 @@ static void weatherPersistence() {
       mode->setCurrentIndex(1);
       CHECK(!win.runtime().forecast.live()); // Selection alone never sends coordinates.
       link->setCurrentIndex(2);
-      button("applyForecast")->click();
+      CHECK(button("applyForecast")->isEnabled() && !button("refreshForecast")->isEnabled());
+      auto confirm=[&](bool accept){
+        QTimer::singleShot(0,[accept]{
+          auto box=qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+          CHECK(box && box->defaultButton()==box->button(QMessageBox::Cancel));
+          auto allow=box->findChild<QPushButton*>("allowForecast");
+          CHECK(allow);
+          if (accept) allow->click();
+          else box->button(QMessageBox::Cancel)->click();
+        });
+        QTest::mouseClick(button("applyForecast"),Qt::LeftButton);
+      };
+      confirm(false);
+      CHECK(!win.runtime().forecast.live() && !QFile::exists(dir.filePath("forecast-source.txt")));
+      confirm(true);
+      CHECK(button("refreshForecast")->isEnabled());
       step(10);
       CHECK(win.runtime().forecast.live() && win.runtime().forecast.rainUm==-1);
       CHECK(!win.runtime().forecast.ticket());
       CHECK(dialog->grab().save("forecast-live.png"));
+      {
+        Window restored(dir.path());
+        CHECK(restored.runtime().forecast.live());
+        CHECK(restored.runtime().forecast.link==VirtualForecast::Link::Offline);
+        CHECK(!restored.findChild<QDialog*>("forecastDialog"));
+        restored.findChild<QPushButton*>("openForecast")->click();
+        CHECK(restored.findChild<QComboBox*>("forecastSource")->currentIndex()==1);
+        CHECK(restored.findChild<QComboBox*>("forecastLink")->currentIndex()==2);
+        CHECK(restored.findChild<QPushButton*>("refreshForecast")->isEnabled());
+        restored.findChild<QPushButton*>("applyForecast")->click(); // No second prompt.
+        CHECK(restored.findChild<QPushButton*>("applyForecast")->isEnabled());
+      }
       mode->setCurrentIndex(0);
       link->setCurrentIndex(0);
       button("applyForecast")->click();
       step(10);
       CHECK(!win.runtime().forecast.live() && win.runtime().forecast.rainUm==5000);
+      mode->setCurrentIndex(1);
+      CHECK(button("applyForecast")->isEnabled() && !button("refreshForecast")->isEnabled());
+      confirm(false);
+      CHECK(!Window(dir.path()).runtime().forecast.live());
       dialog->close();
       tap("key0");
       next(SetupRow::ClearStats-SetupRow::Weather);
@@ -373,6 +413,14 @@ static void forecastChart() {
   }
 }
 
+static QJsonObject homeSnapshot(Runtime& r) {
+  char body[pumpomat::Network::webBytes];
+  CHECK(r.network().get("/api/v1/status",body,sizeof(body))==200);
+  auto json=QJsonDocument::fromJson(body).object();
+  CHECK(json["home"].isObject());
+  return json;
+}
+
 static void forecastWorkload() {
   constexpr int64_t monday=1736139600;
   for (bool enabled:{false,true}) {
@@ -393,6 +441,15 @@ static void forecastWorkload() {
     r.advance(20000000);
     pumpomat::ForecastMetrics::active()=nullptr;
     CHECK(r.network().forecast.requestLitres==(enabled ? 420u : 700u));
+    const auto home=homeSnapshot(r)["home"].toObject();
+    CHECK(home["nextDepth100"].toInt()==(enabled ? 300 : 500));
+    CHECK(home["forecastHours"].toInt()==(enabled ? 48 : 0));
+    CHECK(home["forecastUm"].toInt()==(enabled ? 2000 : -1));
+    r.setClock(0,false);
+    r.advance(100000);
+    const auto lost=homeSnapshot(r)["home"].toObject();
+    CHECK(lost["localMinute"].toInt()==-1 && lost["forecastUm"].toInt()==-1);
+    CHECK(lost["forecastState"]==(enabled ? "clock" : "off"));
     CHECK(!writes && !r.savedStats().writes && metrics.frames>100);
     // Only the controller publishes previews. Display redraws never plan a dose.
     CHECK(metrics.previews==0 && metrics.evaluations==(enabled ? 20u : 0u));
@@ -441,6 +498,10 @@ static void forecastPanels() {
       r.advance(300000);
     }
     CHECK(r.forecast.rainUm==(name=="stale" ? -1 : int(scenario.rainMm*1000)));
+    const auto web=homeSnapshot(r)["home"].toObject();
+    CHECK(web["forecastState"]==(name=="stale" ? "stale" : "ready"));
+    CHECK(web["forecastUm"].toInt()==r.forecast.rainUm);
+    CHECK(web["credit10"].toInt()==int(scenario.creditL/14));
     CHECK(lcd.pixels.save("weather-home-"+name+".png"));
     // The cloud ends at x=83. The combined reading should have equal
     // margins to within the font's one-pixel trailing space.
@@ -723,6 +784,7 @@ int main(int argc, char** argv) {
     for (int y=15;y<20;++y)
       for (int x=57;x<=69;++x) CHECK(lcd.pixels.pixelColor(x,y)==header);
     CHECK(r.network().tankPercent==0 && lcd.pixels.save("sprinkl-low.png"));
+    CHECK(homeSnapshot(r)["tankPercent"].toInt(-1)==0);
     r.setInput(Input::LowOk,true);
     for (int i=0;i<4;++i) {
       r.pulse(Meter::Inlet,25740);
@@ -730,6 +792,8 @@ int main(int argc, char** argv) {
     }
     r.advance(2600000);
     CHECK(r.network().tankPercent==65);
+    CHECK(homeSnapshot(r)["tankPercent"].toInt()==65);
+    CHECK(homeSnapshot(r)["home"].toObject()["usableMl"].toInt()==240000);
     checkFloats(true,false);
     CHECK(lcd.pixels.save("sprinkl-partial.png"));
     auto water=lcd.pixels.copy(15,43,48,6);
@@ -741,6 +805,8 @@ int main(int argc, char** argv) {
     r.pulse(Meter::Outlet,180);
     r.advance(430000);
     CHECK(lcd.pixels.save("sprinkl-flow.png"));
+    const auto rates=homeSnapshot(r)["home"].toObject();
+    CHECK(rates["inletRate10"].toInt()>0 && rates["outletRate10"].toInt()>0);
     const auto flowingTap=lcd.pixels.copy(69,27,17,17);
     const auto flowingPump=lcd.pixels.copy(69,44,17,15);
     CHECK(flowingTap!=idleTap && flowingPump!=idlePump);
@@ -753,6 +819,7 @@ int main(int argc, char** argv) {
     r.setInput(Input::HighOk,false);
     r.advance(800000);
     CHECK(r.network().tankPercent==100 && !r.network().rainCreditMl);
+    CHECK(homeSnapshot(r)["tankPercent"].toInt()==100);
     checkFloats(true,true);
     for (int x : {15,63}) {
       CHECK(lcd.pixels.pixelColor(x,33)==QColor(Qt::black));
@@ -1071,6 +1138,7 @@ int main(int argc, char** argv) {
     key(edit); // Pump without outlet pulses
     r.advance(5500000);
     CHECK(r.network().outletTrip && r.alerts().size()==3);
+    CHECK(homeSnapshot(r)["outletTrip"].toInt()==1 && homeSnapshot(r)["tankPercent"].toInt()==-1);
     key(less); // Leave Test without acknowledging
     key(next); // Setup
     key(edit); // Alerts, newest first

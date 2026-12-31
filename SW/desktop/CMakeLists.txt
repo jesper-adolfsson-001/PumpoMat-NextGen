@@ -1,5 +1,10 @@
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
 add_library(controller_ui STATIC Window.cpp ForecastDialog.cpp TestRunner.cpp Faults.cpp Power.cpp Tank.cpp NetworkHost.cpp WifiPanel.cpp WifiPortal.cpp PhoneSetup.cpp WifiFiles.cpp)
+# Bundle the offline web client in the simulator, including packaged releases.
+set(web_root "${PROJECT_SOURCE_DIR}/web")
+qt_add_resources(controller_ui sprinkl_web
+  PREFIX "/app" BASE "${web_root}"
+  FILES "${web_root}/index.html" "${web_root}/app.css" "${web_root}/app.js" "${web_root}/garden.svg")
 target_link_libraries(controller_ui PUBLIC sil_weather Qt6::Widgets Qt6::Network PRIVATE crypt32)
 target_compile_definitions(controller_ui PRIVATE _CRT_SECURE_NO_WARNINGS)
 if(MSVC)
@@ -46,3 +51,12 @@ add_executable(network_tests ../tests/network_tests.cpp)
 target_link_libraries(network_tests PRIVATE controller_ui Qt6::Test)
 add_test(NAME network_loopback COMMAND network_tests -platform offscreen)
 set_tests_properties(network_loopback PROPERTIES TIMEOUT 30)
+
+# Run the ESP32 asset store against the exact bundle built by PlatformIO.
+set(web_output "${PROJECT_SOURCE_DIR}/.pio/build/network_check/web")
+add_executable(web_assets_tests ../tests/web_assets_tests.cpp ../src/WebAssets.cpp)
+add_dependencies(web_assets_tests esp32_check)
+target_link_libraries(web_assets_tests PRIVATE Qt6::Core)
+target_include_directories(web_assets_tests PRIVATE ../src "${web_output}")
+target_compile_definitions(web_assets_tests PRIVATE PUMPOMAT_SIL _CRT_SECURE_NO_WARNINGS)
+add_test(NAME web_asset_storage COMMAND web_assets_tests "${web_output}/sprinkl.pmw")

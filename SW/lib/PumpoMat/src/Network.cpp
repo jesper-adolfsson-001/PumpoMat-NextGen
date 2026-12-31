@@ -15,30 +15,48 @@ static int stockholmOffset(int64_t utc) {
   return utc>=sunday(march) && utc<sunday(march+214) ? 120 : 60;
 }
 
+const char* Network::zoneName() const {
+  return zoneId ? LocalZone::name(zoneId) : stockholm ? "Europe/Stockholm" : "UTC";
+}
+
+int Network::offsetAt(int64_t instant) const {
+  if (instant<=0) return 0;
+  if (zoneId) return LocalZone::offset(zoneId,instant);
+  return stockholm ? stockholmOffset(instant) : 0;
+}
+
 int Network::offsetMinutes() const {
-  return stockholm && utc>0 ? stockholmOffset(utc) : 0;
+  return offsetAt(utc);
 }
 
 int64_t Network::localTime(int64_t instant) const {
-  return stockholm && instant>0 ? instant+stockholmOffset(instant)*60 : instant;
+  return instant+offsetAt(instant)*60;
 }
 
 int64_t Network::startUtc(unsigned localDay,unsigned minute) const {
   if (utc<=0 || !localDay || minute>=1440) return 0;
   const int64_t local=int64_t(localDay)*86400+minute*60;
-  // Try the earlier UTC instant first on a repeated Stockholm hour. A
-  // nonexistent spring minute has no matching instant. During the actual
-  // start minute exclude seconds that have already elapsed.
-  for (int offset=stockholm ? 120 : 0;offset>=(stockholm ? 60 : 0);offset-=60) {
+  // Try both sides of a transition, earlier UTC first. Round-trip validation
+  // rejects a missing spring minute and handles fractional-hour changes.
+  const int before=offsetAt(local-86400),after=offsetAt(local+86400);
+  for (int i=0;i<(before==after ? 1 : 2);++i) {
+    const int offset=(before>after) != (i!=0) ? before : after;
     const auto candidate=local-offset*60;
-    if (candidate+60<=utc || (stockholm && stockholmOffset(candidate)!=offset)) continue;
+    if (candidate+60<=utc || offsetAt(candidate)!=offset) continue;
     return candidate<utc ? utc : candidate;
   }
   return 0;
 }
 
+unsigned Network::manualMax() const {
+  if (outletEnabled) return runLimit;
+  const unsigned limit=drainMsPerL ? Watering::maxDuration/drainMsPerL : 0;
+  return limit<runLimit ? limit : runLimit;
+}
+
 int Network::post(const char* path,bool local) {
   if (!ready) return 503;
+  if (zoneId && !strncmp(path,"/api/zone/",10)) return 409;
   if (!strcmp(path,"/api/zone/utc")) { stockholm=false; return 200; }
   if (!strcmp(path,"/api/zone/stockholm")) { stockholm=true; return 200; }
   // New dose requests must be confirmed locally. Never replay cloud headers as jobs.
@@ -54,17 +72,20 @@ int Network::post(const char* path,bool local) {
     if (!litres) return 400;
     if (!manualAllowed || pending!=Command::None) return 409;
     // A metered request must never silently become an unmonitored dose.
-    if (timed==outletEnabled || (timed && (!drainMsPerL ||
-        uint64_t(litres)*drainMsPerL>Watering::maxDuration))) return 409;
+    if (timed==outletEnabled || litres>manualMax()) return 409;
     pendingLitres=litres;
     pending=timed ? Command::TimedWater : Command::Water;
     return 202;
   }
   static const struct { const char* path; Command cmd; } actions[] = {
-    {"/api/test/enter",Command::EnterTest},{"/api/stop",Command::Stop},
+    {"/api/stop",Command::Stop},
+#ifdef PUMPOMAT_SIL
+    // Internal SIL scenarios inject these commands. NetworkHost denies HTTP access.
+    {"/api/test/enter",Command::EnterTest},
     {"/api/rearm",Command::Rearm},{"/api/pump/on",Command::PumpOn},
     {"/api/pump/off",Command::PumpOff},{"/api/valve/on",Command::ValveOn},
     {"/api/valve/off",Command::ValveOff}
+#endif
   };
   for (const auto& action : actions) {
     if (strcmp(action.path,path)) continue;
@@ -77,7 +98,32 @@ int Network::post(const char* path,bool local) {
   return 404;
 }
 
-void Network::status(char* buffer, unsigned size) const {
+int Network::get(const char* path,char* buffer,unsigned size,bool localWater) const {
+  if (!strcmp(path,"/api/status")) return status(buffer,size) ? 200 : 500;
+  if (!strcmp(path,"/api/v1/status")) return status(buffer,size,true) ? 200 : 500;
+  if (!strcmp(path,"/api/v1/info")) {
+    const int n=snprintf(buffer,size,
+        "{\"apiVersion\":1,\"features\":[\"status\",\"home\"%s],\"statusMaxBytes\":%u}",
+        localWater ? ",\"watering\",\"schedule\",\"weather\",\"stats\",\"setup\",\"alerts\"" : "",webBytes-1);
+    return n>=0 && unsigned(n)<size ? 200 : 500;
+  }
+  return 404;
+}
+
+const char* Network::forecastState(ForecastResult::Status state) {
+  using S=ForecastResult::Status;
+  switch (state) {
+    case S::Disabled: return "off";
+    case S::InvalidClock: return "clock";
+    case S::Missing: return "missing";
+    case S::Stale: return "stale";
+    case S::Incomplete: return "incomplete";
+    case S::Ready: return "ready";
+    default: return "invalid";
+  }
+}
+
+bool Network::status(char* buffer,unsigned size,bool includeHome) const {
   char ids[128]={};
   unsigned used=0;
   for (unsigned i=1;i<32;++i) {
@@ -86,7 +132,7 @@ void Network::status(char* buffer, unsigned size) const {
     memcpy(ids+used,alertId(Alert(i)),3);
     used+=3;
   }
-  snprintf(buffer,size,
+  const int n=snprintf(buffer,size,
     "{\"ready\":%d,\"utc\":%lld,\"offsetMinutes\":%d,\"zone\":\"%s\","
     "\"activeAlerts\":\"%s\",\"latestAlert\":\"%s\","
     "\"field\":%d,\"lowClosed\":%d,\"highClosed\":%d,"
@@ -106,7 +152,7 @@ void Network::status(char* buffer, unsigned size) const {
     "\"nextDebtMl\":%llu,\"nextRainMl\":%llu,\"nextLitres\":%u,\"nextCarryMl\":%llu,"
     "\"jobTimed\":%d,\"drainMsPerL\":%u,\"inletMl\":%llu,\"outletMl\":%llu,"
     "\"inletPulses\":%llu,\"outletPulses\":%llu}",
-    ready,(long long)utc,offsetMinutes(),stockholm?"Europe/Stockholm":"UTC",
+    ready,(long long)utc,offsetMinutes(),zoneName(),
     ids,alertId(Alert(latestAlert)),
     field,low,high,!field,field && !low && !high,inletEnabled,outletEnabled,fillVolumeTrip,drainVolumeTrip,fillTimeout,drainTimeout,rainLimitTrip,inletOffFlow,outletOffFlow,rainTimeout,stillFull,draining,testing,inletWarning,outletTrip,
     calibrating,manualAllowed,manualBusy,manualStatus,weeklyEnabled,weeklyJob,requested,delivered,runLimit,pump,valve,pumpRearmed,valveRearmed,
@@ -115,6 +161,21 @@ void Network::status(char* buffer, unsigned size) const {
     forecast.requestLitres,(unsigned long long)((forecast.carryUl+500)/1000),
     jobTimed,drainMsPerL,(unsigned long long)inletMl,(unsigned long long)outletMl,
     (unsigned long long)inlet,(unsigned long long)outlet);
+  if (n<=0 || unsigned(n)>=size) return false;
+  if (!includeHome) return true;
+  // Replace the final brace, keeping the original dashboard and cloud payload intact.
+  const unsigned remaining=size-unsigned(n)+1;
+  const int written=snprintf(buffer+n-1,remaining,
+    ",\"home\":{\"manualMax\":%u,\"manualDefault\":%u,\"waterPending\":%d,"
+    "\"usableMl\":%u,\"inletRate10\":%u,\"outletRate10\":%u,"
+    "\"credit10\":%u,\"nextDepth100\":%u,\"localMinute\":%d,"
+    "\"lastDay\":%u,\"lastMinute\":%u,\"lastMl\":%u,\"lastDepth100\":%u,\"lastOutcome\":\"%s\","
+    "\"forecastHours\":%u,\"forecastState\":\"%s\",\"forecastUm\":%lld}}",
+    manualMax(),manualDefault,pending==Command::Water || pending==Command::TimedWater,
+    usableMl,inletRate10,outletRate10,credit10,nextDepth100,localMinute,
+    lastDay,lastMinute,lastMl,lastDepth100,lastOutcome,
+    forecastHours,forecastState(homeRain.status),homeRain.ready() ? (long long)homeRain.rainUm : -1LL);
+  return written>=0 && unsigned(written)<remaining;
 }
 
 const char* Network::page() {
@@ -129,24 +190,22 @@ b,input{flex:1}button,input{padding:12px;border-radius:8px;font:inherit;border:1
 button{cursor:pointer;background:#006f65;color:white}button:hover{background:#00564c}
 small{color:#426074}#result{color:#92451c}#time{font-variant-numeric:tabular-nums}
 </style><header><h1>PumpoMat</h1><strong id="link">Connecting</strong></header>
-<section><input id="key" type="password" placeholder="Device key" aria-label="Device key">
+<section><input id="key" type="password" placeholder="Web password" aria-label="Web password">
 <button onclick="poll()">Connect</button></section>
 <div id="time"></div><section><b>Time zone</b><button data-path="zone/utc">UTC</button>
 <button data-path="zone/stockholm">Stockholm</button></section>
 <section><b>Water now</b><input type="number" id="dose" aria-label="Litres" min="1" step="1" value="10" required> L <small id="cap"></small>
 <button id="water" disabled>Review</button></section><p id="job"></p>
 <section id="alerts"></section>
-<section><b id="mode">Controller</b><button data-path="test/enter">Enter test</button><button data-path="stop">STOP</button></section>
-<section><b id="field">Supply and floats</b><button data-path="rearm">Rearm</button></section>
-<section><b id="pump">Pump</b><button data-path="pump/on">On</button><button data-path="pump/off">Off</button></section>
-<section><b id="valve">Valve</b><button data-path="valve/on">Open</button><button data-path="valve/off">Close</button></section>
+<section><b id="mode">Controller</b><button data-path="stop">STOP</button></section>
+<section id="field"></section><section id="pump"></section><section id="valve"></section>
 <p id="flow"></p><small>Outputs show firmware commands. Rearm history does not confirm relay operation.</small>
 <p role="status" id="result"></p>
 <script>
 const el=id=>document.getElementById(id);
 async function request(path,method){
  const r=await fetch('/api/'+path,{method,headers:{'X-PumpoMat-Key':el('key').value},cache:'no-store'});
- if(!r.ok)throw Error(r.status===403?'Check device key':'HTTP '+r.status);
+ if(!r.ok)throw Error(r.status===403?'Check web password':'HTTP '+r.status);
  return r;
 }
 let busy=false,timed=false,drainMs=0,refill="";

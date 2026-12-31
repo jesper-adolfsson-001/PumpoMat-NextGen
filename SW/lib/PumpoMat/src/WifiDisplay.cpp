@@ -34,20 +34,69 @@ const char* reason(WifiError error) {
   }
 }
 
-void drawCode(Display& d,const WifiUi& w) {
+void drawCode(Display& d,const WifiUi& w,const char* url=nullptr) {
   // A version 4 URL fits the 160 x 128 display at two pixels per module.
   uint8_t scratch[qrcodegen_BUFFER_LEN_FOR_VERSION(4)],code[sizeof(scratch)];
   char payload[56];
   snprintf(payload,sizeof(payload),"WIFI:T:WPA;S:%s;P:%s;;",w.hotspot,w.password);
-  const int version=w.phoneMode ? 4 : 3;
-  if (!qrcodegen_encodeText(w.phoneMode ? w.setupUrl : payload,scratch,code,
+  const bool link=url || w.phoneMode;
+  const int version=link ? 4 : 3;
+  if (!qrcodegen_encodeText(url ? url : w.phoneMode ? w.setupUrl : payload,scratch,code,
                             qrcodegen_Ecc_LOW,version,version,qrcodegen_Mask_AUTO,true)) return;
-  const int n=qrcodegen_getSize(code),left=w.phoneMode ? 1 : 3,top=w.phoneMode ? 19 : 26;
+  const int n=qrcodegen_getSize(code),left=link ? 1 : 3,top=link ? 19 : 26;
   d.fillRect(left,top,2*(n+8),2*(n+8),white);
   for (int y=0;y<n;++y)
     for (int x=0;x<n;++x)
       if (qrcodegen_getModule(code,x,y)) d.fillRect(left+8+2*x,top+8+2*y,2,2,0);
 }
+}
+
+void Dashboard::webPanel(const Navigation& nav,unsigned pressed) {
+  if (!wifi || !wifi->web.ready) {
+    text(5,40,"Access unavailable",amber);
+    keys("Back","","",pressed);
+    return;
+  }
+  const auto& v=wifi->web;
+  char line[40];
+  if (wifi->pending!=WifiAction::None) {
+    text(5,40,"Updating...",muted);
+    keys("","","",pressed);
+  } else if (nav.wifiScreen==WifiScreen::Help) {
+    text(6,27,"Web password",aqua);
+    snprintf(line,sizeof(line),"%.16s",v.password);
+    text(6,48,line,white);
+    if (strlen(v.password)>16) text(6,62,v.password+16,white);
+    text(6,86,"Hidden after 20 s",muted);
+    keys("Back","","",pressed);
+  } else if (nav.wifiScreen==WifiScreen::Code) {
+    if (v.url[0]) {
+      drawCode(d,*wifi,v.url);
+      text(87,30,wifi->simulated ? "PC only" : "Scan once",aqua);
+      snprintf(line,sizeof(line),"%u s",v.seconds);
+      text(87,50,line,white);
+      text(87,70,"Private",amber);
+    } else text(5,42,"Used, offline or expired",muted);
+    keys("Back","","",pressed);
+  } else if (nav.wifiScreen==WifiScreen::Confirm) {
+    const char* choices[]={v.locked ? "Allow public viewing?" : "Require password?",
+      "Generate new password?", "Disconnect all clients?",v.enabled ? "Turn web server off?" : "Turn web server on?"};
+    text(5,34,choices[nav.wifiRow-2],white);
+    text(5,58,"Ends all sessions",amber);
+    if (nav.wifiRow==2 && v.locked) text(5,76,"Read only without login",aqua);
+    keys("Back","Yes","",pressed);
+  } else {
+    const char* rows[]={"Pair with QR","Show password",v.locked ? "Password required: ON" : "Password required: OFF",
+                       "New password","Disconnect all",v.enabled ? "Web server: ON" : "Web server: OFF"};
+    for (unsigned i=0;i<6;i++) {
+      const unsigned bg=i==nav.wifiRow ? teal : 0;
+      d.fillRect(2,20+12*i,156,12,bg);
+      text(5,22+12*i,rows[i],white,bg);
+    }
+    snprintf(line,sizeof(line),"Sessions: %u",v.clients);
+    text(5,96,v.failed ? "Save failed" : line,v.failed ? amber : aqua);
+    keys("Back","Next",!nav.wifiRow && !v.enabled ? "" : "Open",pressed);
+  }
 }
 
 void Application::wifiInput(bool left,bool middle,bool right) {

@@ -42,11 +42,11 @@ struct Channel {
 // full can qualify once without that interval, never on boot or after Stop.
 class RainTrigger {
  public:
-  void onEnable(unsigned key) { enableKey=key; }
+  void onEnable(unsigned key) { enabling=true; enableKey=key; }
   bool poll(bool eligible, bool full, unsigned pressed, uint32_t now);
  private:
   unsigned enableKey=0;
-  bool armed=false, timing=false;
+  bool armed=false, timing=false, enabling=false;
   uint32_t since=0;
 };
 
@@ -61,6 +61,14 @@ class Controls {
   CalibrationResult calibration;
   TankLevel level;
   WateringBalance balance;
+  unsigned rainTenths() const { return unsigned((balance.credit.depthNm()+50000)/100000); }
+  unsigned rateTenths(bool outlet) const {
+    const auto& cfg=flow.settings;
+    if (outlet ? cfg.outlet : cfg.inlet)
+      return (outlet ? flow.outlet : flow.inlet).tenthsPerMinute;
+    const unsigned timing=outlet ? cfg.timing.drain : cfg.timing.fill;
+    return timing && (outlet ? pump.command : valve.command) ? 600000u/timing : 0;
+  }
   uint64_t creditUl() const { return flow.settings.rain.volumeUl(balance.credit.depthNm()); }
   bool storageWarning=false,statsWarning=false;
   AlertLog alerts;

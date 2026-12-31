@@ -32,7 +32,7 @@ class WifiMailbox {
   void publish(WifiAction handled,WifiUi next) {
     if (request==handled) request=WifiAction::None;
     next.revision=published.revision;
-    if (handled!=WifiAction::None || next.state!=published.state || next.error!=published.error ||
+    if (webChanged(next.web,published.web) || handled!=WifiAction::None || next.state!=published.state || next.error!=published.error ||
         next.available!=published.available || next.saved!=published.saved ||
         next.signal!=published.signal || next.synced!=published.synced ||
         next.seconds!=published.seconds || std::strcmp(next.ssid,published.ssid) ||

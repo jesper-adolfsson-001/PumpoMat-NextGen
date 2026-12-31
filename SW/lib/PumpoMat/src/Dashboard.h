@@ -8,10 +8,10 @@
 
 namespace pumpomat {
 struct Network;
-enum class Page { Home, Test, Meters, Volume, Alerts, Calibration, Dose, Review, Job, Wizard, RainEdit, ClearRain, Weekly, Days, WeekValue, ConfirmTimed, FactoryReset, Stats, TestHome, Wifi, ClearStats, StatsCleared, NextWatering, Weather };
+enum class Page { Home, Test, Meters, Volume, Alerts, Calibration, Dose, Review, Job, Wizard, RainEdit, ClearRain, Weekly, Days, WeekValue, ConfirmTimed, FactoryReset, Stats, TestHome, Wifi, ClearStats, StatsCleared, NextWatering, Weather, Web };
 namespace SetupRow {
 enum : unsigned {
-  Alerts, Weekly, NextWatering, ClearRain, Wizard, Wifi, Weather, Test,
+  Alerts, Weekly, NextWatering, ClearRain, Wizard, Wifi, Weather, Test, Web,
   Brightness, Timeout,
   Retention, Memory, Cap,
   CollectArea, WaterArea, Minimum,
@@ -31,11 +31,13 @@ namespace WeekRow {
 enum : unsigned { Enable, Units, Target, Days, Time, Rain, Save, Count };
 }
 namespace WeatherRow {
-enum : unsigned { Enable, Location, Hours, Pop, Forget, Save, Refresh, Count };
+enum : unsigned { Enable, Location, Hours, Pop, Forget, Save, Refresh, Zone, Count };
 }
 struct WeatherEditor {
   unsigned row=0,cursor=0;
   bool editing=false,invalid=false;
+  uint16_t zonePage=0,zoneCursor=0;
+  void chooseZone(WeatherSettings&,bool left,bool middle,bool right);
   char coordinates[2][12]={};
   void open(const WeatherSettings&);
   void edit(WeatherSettings&,bool left,bool middle,bool right);
@@ -72,13 +74,13 @@ class Dashboard {
   bool initialized=false;
   uint64_t in=0,out=0, inMl=0,outMl=0;
   bool lit=false;
-  static unsigned rainTenths(const Controls&);
   static void formatRain(char* line,unsigned size,const Controls&);
   void statusLamp(Severity severity,bool led,bool full);
   void scheduleLine(char* line,int y,uint16_t color);
   void home(const Controls&,const Watering&,bool testing,unsigned pressed,const Schedule&,const DosePreview&,uint32_t now,bool full);
   int wifiStrength() const;
   void wifiRing(int y);
+  void webPanel(const Navigation&,unsigned pressed);
   void wifiPanel(const Navigation&,unsigned pressed);
   void weatherPanel(const Navigation&,unsigned pressed);
   void forecastPanel(const RainForecast&,const ForecastPolicy&,const Network*,unsigned pressed);

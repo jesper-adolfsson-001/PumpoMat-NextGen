@@ -48,6 +48,7 @@ void Application::setup() {
   auto& cfg=control.flow.settings;
   if (stored.weather.valid()) cfg.weather=stored.weather;
   else control.storageWarning=true;
+  applyZone();
   weatherPolicy=cfg.weather.policy();
   cfg.protection=stored.protection;
   cfg.protection.validate();
@@ -122,6 +123,75 @@ void Application::startWatering(unsigned litres) {
   hal.log(job.active() ? "Manual watering started\n" : "Manual start blocked\n");
 }
 
+WateringBalance Application::balanceFor(const MeterSettings& settings,Reset reset) const {
+  auto next=control.balance;
+  next.credit.configure(settings.rain.creditSettings());
+  if (reset!=Reset::None) next.credit.clear();
+  if (reset==Reset::Factory || settings.weekly!=control.flow.settings.weekly) next.debtUl=0;
+  return next;
+}
+
+#ifdef PUMPOMAT_SIL
+DosePreview Application::previewSchedule(const MeterSettings& settings) const {
+  auto future=schedule;
+  future.nextRain=rainForStart(future.next(settings.weekly),settings.weekly.minute);
+  return future.preview(settings,balanceFor(settings,Reset::None));
+}
+
+bool Application::scheduleIdle() const {
+  return network && network->ready && network->pending==Command::None &&
+         nav.page==Page::Home && !keys.pressed && !nav.run.active() &&
+         !job.active() && !control.active() && !control.draining();
+}
+
+bool Application::acknowledgeWeb(unsigned age) {
+  if (!scheduleIdle() || age>=control.alerts.size()) return false;
+  const auto& entry=control.alerts.at(age);
+  if (!entry.canAck() && !entry.canClear()) return false;
+  control.acknowledge(entry.code);
+  dashboard.invalidate();
+  publish();
+  return true;
+}
+
+const char* Application::maintenanceState() const {
+  if (nav.page==Page::Wizard) return nav.run.active() ? "Calibration running" : "Calibration";
+  if (nav.page==Page::ClearStats) return "Clear statistics";
+  if (nav.page==Page::ClearRain) return "Clear rain credit";
+  if (nav.page==Page::FactoryReset) return "Factory reset";
+  return scheduleIdle() ? "Ready" : "Busy";
+}
+
+bool Application::requestMaintenance(Page page) {
+  if (!scheduleIdle() || waking) return false;
+  unsigned row;
+  switch (page) {
+    case Page::Wizard: row=SetupRow::Wizard; break;
+    case Page::ClearStats: row=SetupRow::ClearStats; break;
+    case Page::ClearRain: row=SetupRow::ClearRain; break;
+    case Page::FactoryReset: row=SetupRow::FactoryReset; break;
+    default: return false;
+  }
+  nav=Navigation{};
+  nav.draft=control.flow.settings;
+  nav.row=row;
+  nav.page=page;
+  lastKey=hal.millis();
+  asleep=false;
+  webPrompt=true;
+  dashboard.invalidate();
+  publish();
+  return true;
+}
+
+bool Application::saveSchedule(const MeterSettings& settings) {
+  if (!scheduleIdle() || !applySettings(settings,control.calibration)) return false;
+  dashboard.invalidate();
+  publish();
+  return true;
+}
+#endif
+
 bool Application::persist(const MeterSettings& settings,const CalibrationResult& calibration,Reset reset) {
   MeterRecord record;
   record.stats=claim;
@@ -142,10 +212,7 @@ bool Application::persist(const MeterSettings& settings,const CalibrationResult&
   record.tank=calibration.tank;
   record.lastCalibration=calibration.info;
   record.timing=settings.timing;
-  auto next=control.balance;
-  next.credit.configure(settings.rain.creditSettings());
-  if (reset!=Reset::None) next.credit.clear();
-  if (reset==Reset::Factory || settings.weekly!=control.flow.settings.weekly) next.debtUl=0;
+  auto next=balanceFor(settings,reset);
   record.rain.policy=settings.rain;
   record.rain.utc=network ? network->utc : 0;
   record.rain.creditNm=next.credit.depthNm();
@@ -158,6 +225,9 @@ bool Application::persist(const MeterSettings& settings,const CalibrationResult&
   control.storageWarning=!ok;
   control.alerts.observe(Alert::Save,control.storageError(),now);
   if (ok) {
+#ifdef PUMPOMAT_SIL
+    if (reset!=Reset::None || settings!=control.flow.settings) ++scheduleRevision;
+#endif
     if (reset==Reset::Factory || settings.weather!=control.flow.settings.weather) {
       ++weatherGeneration;
       replaceForecast(RainForecast{});
@@ -176,6 +246,13 @@ bool Application::persist(const MeterSettings& settings,const CalibrationResult&
     schedule.dirty=false;
   }
   return ok;
+}
+
+void Application::readStatistics(StatsView& view) const {
+  const auto& settings=control.flow.settings;
+  const auto area=settings.rain.waterArea10;
+  view.targetUm=(uint64_t(settings.weekly.hundredths(area))*100+area/2)/area;
+  view.refresh(eventDay(),hal.statsStorage(),area);
 }
 
 void Application::clearStatistics() {
@@ -213,6 +290,7 @@ void Application::factoryReset() {
   control.stop();
   if (dashboard.wifi) dashboard.wifi->pending=WifiAction::Reset;
   control.flow.settings=defaults;
+  applyZone();
   control.flow.rain=RainBalance{};
   control.level=TankLevel{};
   control.calibration=CalibrationResult{};
@@ -254,18 +332,21 @@ void Application::save(const MeterSettings& settings,const CalibrationResult& ca
     nav.saveFailed=false;
     return;
   }
-  if (persist(settings,calibration)) {
-    control.calibration=calibration;
-    auto& flow=control.flow;
-    if (flow.settings.inletPpl!=settings.inletPpl || flow.settings.outletPpl!=settings.outletPpl)
-      flow.rain=RainBalance{};
-    if (!flow.settings.rainSetting() && settings.rainSetting() && !control.high)
-      control.rainEnabled(keys.pressed);
-    flow.settings=settings;
-    nav=Navigation{};
-  } else {
-    nav.saveFailed=true;
-  }
+  if (applySettings(settings,calibration)) nav=Navigation{};
+  else nav.saveFailed=true;
+}
+
+bool Application::applySettings(const MeterSettings& settings,const CalibrationResult& calibration) {
+  if (!persist(settings,calibration)) return false;
+  control.calibration=calibration;
+  auto& flow=control.flow;
+  if (flow.settings.inletPpl!=settings.inletPpl || flow.settings.outletPpl!=settings.outletPpl)
+    flow.rain=RainBalance{};
+  if (!flow.settings.rainSetting() && settings.rainSetting() && !control.high)
+    control.rainEnabled(keys.pressed);
+  flow.settings=settings;
+  applyZone();
+  return true;
 }
 
 void Application::navigate(unsigned edges,unsigned step) {
@@ -273,6 +354,32 @@ void Application::navigate(unsigned edges,unsigned step) {
   if (nav.page==Page::NextWatering) {
     if (left) nav.page=Page::Meters;
     else if (right && !(nav.draft!=control.flow.settings)) nav=Navigation{};
+    return;
+  }
+  if (nav.page==Page::Web) {
+    auto* ui=dashboard.wifi;
+    auto& screen=nav.wifiScreen;
+    if (!ui || !ui->web.ready) nav.page=Page::Meters;
+    else if (ui->pending==WifiAction::None) {
+      if (screen==WifiScreen::Menu) {
+        if (left) nav.page=Page::Meters;
+        else if (middle) nav.wifiRow=(nav.wifiRow+1)%6;
+        else if (right) {
+          if (!nav.wifiRow) {
+            if (ui->web.enabled) { ui->pending=WifiAction::PairWeb; screen=WifiScreen::Code; }
+          } else screen=nav.wifiRow==1 ? WifiScreen::Help : WifiScreen::Confirm;
+        }
+      } else if (left) {
+        if (screen==WifiScreen::Code) ui->pending=WifiAction::CancelWeb;
+        screen=WifiScreen::Menu;
+      } else if (screen==WifiScreen::Confirm && middle && keys.pressed==2) {
+        const WifiAction actions[]={WifiAction::TogglePassword,WifiAction::GenerateWeb,
+                                    WifiAction::DisconnectWeb,WifiAction::ToggleWeb};
+        ui->pending=actions[nav.wifiRow-2];
+        screen=WifiScreen::Menu;
+      }
+    }
+    dashboard.invalidate();
     return;
   }
   if (nav.page==Page::Wifi) {
@@ -283,7 +390,8 @@ void Application::navigate(unsigned edges,unsigned step) {
   if (nav.page==Page::Weather) {
     auto& editor=nav.weather;
     auto& w=nav.draft.weather;
-    if (editor.editing) editor.edit(w,left,middle,right);
+    if (editor.zonePage) editor.chooseZone(w,left,middle,right);
+    else if (editor.editing) editor.edit(w,left,middle,right);
     else if (left) { nav.page=Page::Meters; nav.saveFailed=false; }
     else if (middle) editor.row=(editor.row+1)%(dashboard.provider ? WeatherRow::Count : WeatherRow::Refresh);
     else if (right) {
@@ -296,8 +404,13 @@ void Application::navigate(unsigned edges,unsigned step) {
         case WeatherRow::Forget:
           w.latitude=w.longitude=WeatherSettings::unset;
           w.enabled=0;
+          if (w.automatic()) w.locate();
           break;
         case WeatherRow::Save: save(nav.draft,control.calibration); break;
+        case WeatherRow::Zone:
+          editor.zonePage=1;
+          editor.zoneCursor=0;
+          break;
         case WeatherRow::Refresh:
           if (dashboard.provider) dashboard.provider->refresh=true;
           break;
@@ -559,6 +672,11 @@ void Application::navigate(unsigned edges,unsigned step) {
           if (nav.wifiScreen==WifiScreen::Code && dashboard.wifi->phoneMode && !dashboard.wifi->setupUrl[0])
             dashboard.wifi->pending=WifiAction::Setup;
           break;
+        case SetupRow::Web:
+          nav.wifiRow=0;
+          nav.wifiScreen=WifiScreen::Menu;
+          nav.page=Page::Web;
+          break;
         case SetupRow::Test:
           enterTest();
           break;
@@ -715,18 +833,43 @@ bool Application::resetSimulationHistory(int64_t utc) {
 }
 #endif
 
+void Application::applyZone() {
+  if (!network) return;
+  const auto& w=control.flow.settings.weather;
+  network->zoneId=w.zoneMode==WeatherSettings::Legacy ? 0 :
+                  LocalZone::find(w.zone[0] ? w.zone : "Europe/Stockholm");
+  forecastDirty=true;
+}
+
+bool Application::resolveZone(unsigned id) {
+  auto& w=control.flow.settings.weather;
+  if (w.zoneMode!=WeatherSettings::Pending || !LocalZone::name(id) || !network ||
+      nav.page!=Page::Home || job.active() || control.active() || control.draining()) return false;
+  // Persist the result without invalidating the forecast that supplied it.
+  const auto previous=w;
+  strcpy(w.zone,LocalZone::name(id));
+  w.zoneMode=WeatherSettings::Automatic;
+  if (!persist(control.flow.settings,control.calibration)) { w=previous; return false; }
+#ifdef PUMPOMAT_SIL
+  ++scheduleRevision;
+#endif
+  applyZone();
+  dashboard.invalidate();
+  return true;
+}
+
 void Application::updateCalendar() {
   const auto now=hal.millis();
   const auto utc=network->utc;
-  if (lastUtc!=utc || lastZone!=network->stockholm) {
+  if (lastUtc!=utc || lastZone!=network->clockId()) {
     // Only Home slides with every second. A fixed future start changes on
     // clock corrections, minute changes, forecast expiry or new inputs.
     if (weatherPolicy.enabled) {
-      if (utc<=0 || utc-1!=lastUtc || lastZone!=network->stockholm) forecastDirty=true;
+      if (utc<=0 || utc-1!=lastUtc || lastZone!=network->clockId()) forecastDirty=true;
       currentRain(utc);
     }
     lastUtc=utc;
-    lastZone=network->stockholm;
+    lastZone=network->clockId();
     clockChanged=now;
     zoneMinutes=network->offsetMinutes();
     const auto local=utc/60+zoneMinutes;
@@ -746,7 +889,7 @@ void Application::updateAlertClock() {
   const auto now=hal.millis();
   const auto& weekly=control.flow.settings.weekly;
   const bool moving=network && network->utc!=lastUtc;
-  const unsigned next=moving && schedule.minute>=0 && network->stockholm==lastZone
+  const unsigned next=moving && schedule.minute>=0 && network->clockId()==lastZone
                       ? schedule.next(weekly) : 0;
   const auto oldDay=schedule.today;
   const auto oldMinute=schedule.minute;
@@ -879,8 +1022,12 @@ void Application::publish() {
   n.testing=nav.testing();
   n.calibrating=nav.page==Page::Wizard && nav.run.active();
   n.manualBusy=job.active();
-  n.manualAllowed=!job.active() && nav.page==Page::Home && !keys.pressed &&
+  const bool allowed=!job.active() && nav.page==Page::Home && !keys.pressed &&
                   Watering::check(control)==Watering::Result::None;
+  // A review cannot outlive an intervening job, panel edit or lost interlock.
+  if (n.manualAllowed!=allowed) ++n.manualEpoch;
+  n.manualAllowed=allowed;
+  n.manualDefault=manualLitres;
   n.testAllowed=!job.active() && nav.page==Page::Home;
   n.requested=job.target;
   n.delivered=job.deliveredMl;
@@ -890,6 +1037,12 @@ void Application::publish() {
   n.runLimit=control.flow.settings.runLimit;
   n.drainMsPerL=control.flow.settings.timing.drain;
   n.tankPercent=control.level.percent();
+  n.usableMl=control.flow.settings.usableMl;
+  n.inletRate10=control.rateTenths(false);
+  n.outletRate10=control.rateTenths(true);
+  n.credit10=control.rainTenths();
+  n.localMinute=schedule.minute;
+  n.forecastHours=weatherPolicy.enabled ? weatherPolicy.hours : 0;
   n.rainCreditMl=unsigned(control.creditUl()/1000);
   if (forecastDirty) {
     const auto& weekly=control.flow.settings.weekly;
@@ -903,8 +1056,20 @@ void Application::publish() {
       dashboard.invalidate();
     schedule.nextRain=next;
     n.forecast=schedule.preview(control.flow.settings,control.balance);
+    const auto area=control.flow.settings.rain.waterArea10;
+    n.nextDepth100=Schedule::hundredthsMm(n.forecast.requestLitres*1000,area);
     forecastDirty=false;
   }
+  // Home slides every second even when the fixed next-dose preview is unchanged.
+  const auto& last=schedule.last;
+  n.lastDay=last.day;
+  n.lastMinute=last.minute;
+  n.lastMl=last.deliveredMl;
+  n.lastDepth100=Schedule::hundredthsMm(last.deliveredMl,last.area10 ? last.area10 : control.flow.settings.rain.waterArea10);
+  n.lastOutcome=job.active() && job.scheduled && last.outcome==Occurrence::Claimed ? "In progress" : schedule.lastStatus();
+  n.homeRain=schedule.homeRain;
+  if (!weatherPolicy.enabled) n.homeRain={ForecastResult::Status::Disabled,0};
+  else if (schedule.minute<0) n.homeRain={ForecastResult::Status::InvalidClock,0};
   n.inletMl=control.flow.inlet.microlitres/1000;
   n.outletMl=control.flow.outlet.microlitres/1000;
   n.manualStatus=job.status();
@@ -941,6 +1106,10 @@ void Application::refresh() {
 }
 
 void Application::loop() {
+  // A changed zone can land exactly on the start minute. Claim it as
+  // missed through the usual durable path, including across a reboot.
+  const bool shifted=network && lastUtc>0 && lastZone!=network->clockId() &&
+                     zoneMinutes!=network->offsetMinutes();
   const bool wasBusy=job.active() || control.active() || nav.testing();
   const bool wasDraining=control.draining();
   const bool backgroundTest=nav.page==Page::TestHome;
@@ -987,6 +1156,25 @@ void Application::loop() {
   if (filling) tapUl+=control.flow.inlet.microlitres-inlet;
   const auto now=hal.millis();
   unsigned edges=keys.poll(hal,now);
+  if (nav.page==Page::Web && nav.wifiScreen==WifiScreen::Help && now-lastKey>=20000) {
+    nav.wifiScreen=WifiScreen::Menu;
+    dashboard.invalidate();
+  }
+#ifdef PUMPOMAT_SIL
+  // Require a fresh local press after rendering a web-requested prompt.
+  if (nav.page==Page::Home) webPrompt=false;
+  if (webPrompt) {
+    if (now-lastKey>=30000u || schedule.due(cfg.weekly)) {
+      nav=Navigation{};
+      dashboard.invalidate();
+      webPrompt=false;
+      edges=0;
+    } else if (now-lastKey<500u) {
+      if (keys.pressed) waking=true;
+      edges=0;
+    } else if (edges && !waking) webPrompt=false;
+  }
+#endif
   // Never acknowledge a different trip from the one displayed. Keep Stop
   // and the output keys responsive when an unrelated warning changes.
   if (control.alerts.revision()!=revision &&
@@ -1074,7 +1262,7 @@ void Application::loop() {
   const bool idle=idleContext && !keys.pressed;
   if (wasDraining && !control.draining()) accountDrain(eventDay());
   // Keep flash writes outside active actuator commands and calibration.
-  tickSchedule(idle && !wasBusy && !edges && dashboardIdle);
+  tickSchedule(idle && !shifted && !wasBusy && !edges && dashboardIdle);
   if ((schedule.dirty || (balanceDirty && (!balanceRetry || now-balanceFailedAt>=30000))) && !control.active() && !nav.run.active() &&
       !persist(control.flow.settings,control.calibration)) {
     schedule.dirty=false;
@@ -1088,17 +1276,19 @@ void Application::loop() {
       auto& stats=dashboard.stats;
       if (!viewingStats || previousDay!=eventDay() || queued!=pendingCount) stats.dirty=true;
       if (stats.dirty && stats.mode!=StatsView::Options) {
-        const auto& settings=control.flow.settings;
-        const auto area=settings.rain.waterArea10;
-        stats.targetUm=(uint64_t(settings.weekly.hundredths(area))*100+area/2)/area;
-        stats.refresh(eventDay(),hal.statsStorage(),area);
+        readStatistics(stats);
         dashboard.invalidate();
       }
     }
     control.alerts.checkpoint(hal,hal.millis());
     control.alerts.observe(Alert::Save,control.storageError(),hal.millis());
   }
-  control.checkRain(idleContext && !job.active(),keys.pressed);
+  bool rainIdle=idleContext && !job.active();
+#ifdef PUMPOMAT_SIL
+  // A prompt awaiting the first local gesture must not suppress a full tank.
+  if (webPrompt && !job.active() && !wasDraining && remote==Command::None) rainIdle=true;
+#endif
+  control.checkRain(rainIdle,keys.pressed);
   if (control.draining()) {
     if (!wasDraining) drainStartUl=control.flow.outlet.microlitres;
     nav=Navigation{};

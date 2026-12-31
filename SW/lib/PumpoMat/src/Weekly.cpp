@@ -106,6 +106,19 @@ DosePreview Schedule::preview(const MeterSettings& cfg,const WateringBalance& ba
   return result;
 }
 
+const char* Schedule::lastStatus() const {
+  if (!last.day) return "None";
+  switch (last.outcome) {
+    case Occurrence::Done: return "Delivered";
+    case Occurrence::Estimated: return "Estimated";
+    case Occurrence::Rain: return "Rain";
+    case Occurrence::Deferred: return "Deferred";
+    case Occurrence::Missed: return "Skipped";
+    case Occurrence::Failed: return "Blocked";
+    default: return "Stopped";
+  }
+}
+
 void Schedule::describe(char* line,unsigned size,const MeterSettings& cfg,const DosePreview* upcoming) const {
   const auto& w=cfg.weekly;
   const unsigned day=upcoming ? upcoming->day : last.day;
@@ -117,9 +130,7 @@ void Schedule::describe(char* line,unsigned size,const MeterSettings& cfg,const 
   const auto time=upcoming ? w.minute : last.minute;
   const bool estimated=!upcoming && last.outcome==Occurrence::Estimated;
   if (!upcoming && last.outcome!=Occurrence::Done && !estimated) {
-    const char* result=last.outcome==Occurrence::Rain ? "Rain" :
-        last.outcome==Occurrence::Deferred ? "Deferred" :
-        last.outcome==Occurrence::Missed ? "Skipped" : last.outcome==Occurrence::Failed ? "Blocked" : "Stopped";
+    const char* result=lastStatus();
     snprintf(line,size,"Lst: %s %02u:%02u %s",name(day),time/60,time%60,result);
     return;
   }
@@ -140,7 +151,7 @@ void Schedule::describe(char* line,unsigned size,const MeterSettings& cfg,const 
     ml=dose.requestLitres*1000;
   }
   const unsigned area=!upcoming && last.area10 ? last.area10 : cfg.rain.waterArea10;
-  const unsigned depth=unsigned((uint64_t(ml)+area/2)/area); // hundredths of a mm
+  const unsigned depth=hundredthsMm(ml,area);
   char mm[16];
   if (ml && !depth) snprintf(mm,sizeof(mm),"<0.01");
   else if (depth>=9995 || !(depth%100)) snprintf(mm,sizeof(mm),"%u",(depth+50)/100);

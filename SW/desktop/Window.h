@@ -29,6 +29,11 @@ class Window final : public QWidget {
  private:
   QDialog* forecastDialog=nullptr;
   void openForecast();
+  QString forecastPath;
+  QTimer forecastTimer;
+  void restoreForecast(const QString& settingsDir);
+  void startForecastClient();
+  bool saveForecastSource(bool live,int connection);
   QHBoxLayout* workspace;
   QTabWidget* tabs;
   QWidget* panes[4];

@@ -4,8 +4,12 @@
 #include "Dropdown.h"
 #include <QDateTime>
 #include <QDialog>
+#include <QDir>
+#include <QFile>
+#include <QSaveFile>
 #include <QFormLayout>
 #include <QLabel>
+#include <QMessageBox>
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QSpinBox>
@@ -15,6 +19,43 @@ namespace {
 QString stamp(qint64 seconds) {
   return seconds>0 ? QDateTime::fromSecsSinceEpoch(seconds,Qt::UTC).toString("dd MMM HH:mm:ss") : "-";
 }
+}
+
+// Only an explicit, versioned consent record enables external traffic.
+// Keep it separate from firmware settings, coordinates and replay data.
+namespace {
+const QByteArray liveSources[]={"live-v1-router","live-v1-online","live-v1-offline"};
+}
+
+void Window::restoreForecast(const QString& settingsDir) {
+  if (settingsDir.isEmpty()) return;
+  forecastPath=QDir(settingsDir).filePath("forecast-source.txt");
+  QFile file(forecastPath);
+  if (!file.open(QIODevice::ReadOnly)) return;
+  const auto saved=file.read(64);
+  for (int i=0;i<3;++i) {
+    if (saved!=liveSources[i]) continue;
+    sim.forecast.link=static_cast<sil::VirtualForecast::Link>(i);
+    sim.forecast.useLive();
+    startForecastClient();
+    return;
+  }
+}
+
+bool Window::saveForecastSource(bool live,int connection) {
+  if (forecastPath.isEmpty() || connection<0 || connection>=3) return false;
+  if (!live) return !QFile::exists(forecastPath) || QFile::remove(forecastPath);
+  QSaveFile file(forecastPath);
+  const auto& choice=liveSources[connection];
+  return file.open(QIODevice::WriteOnly) && file.write(choice)==choice.size() && file.commit();
+}
+
+void Window::startForecastClient() {
+  // One client per simulator, even when the forecast window is never opened.
+  if (forecastTimer.isActive()) return;
+  auto client=new sil::OpenMeteo(this);
+  connect(&forecastTimer,&QTimer::timeout,client,[this,client]{client->poll(sim);});
+  forecastTimer.start(100);
 }
 
 void Window::openForecast() {
@@ -30,12 +71,13 @@ void Window::openForecast() {
   auto form=new QFormLayout(d);
   form->setContentsMargins(20,18,20,18);
   form->setSpacing(10);
-  form->addRow(new QLabel("Enable and save Open-Meteo in Setup. Tank rain is independent."));
+  form->addRow(new QLabel("Choose Live for automatic time zone detection or forecasts."));
   auto mode=makeDropdown("forecastSource");
   mode->addItems({"Simulated hourly rain","Live / Open-Meteo"});
+  mode->setCurrentIndex(sim.forecast.live() ? 1 : 0);
   form->addRow("Source",mode);
   auto notice=new QLabel("Live requests send your saved coordinates to Open-Meteo.<br>"
-                         "Use current time at 1x speed. Live mode ends when you exit.<br>"
+                         "Source and connection are restored on restart. Use 1x and current time.<br>"
                          "Weather data by <a href='https://open-meteo.com/'>Open-Meteo</a>"
                          " &nbsp; <a href='https://creativecommons.org/licenses/by/4.0/'>CC BY 4.0</a>");
   notice->setOpenExternalLinks(true);
@@ -52,6 +94,7 @@ void Window::openForecast() {
   form->addRow(rows);
   auto link=makeDropdown("forecastLink");
   link->addItems({"Follow virtual router","Force online","Force offline"});
+  link->setCurrentIndex(int(sim.forecast.link));
   form->addRow("Connection",link);
   auto delay=new QSpinBox;
   delay->setRange(0,600000);
@@ -64,6 +107,7 @@ void Window::openForecast() {
   auto refresh=new QPushButton("Refresh active source");
   apply->setAutoDefault(false);
   refresh->setAutoDefault(false);
+  refresh->setObjectName("refreshForecast");
   form->addRow(apply,refresh);
   auto info=new QLabel("Applying fixes the hour times until you apply again.");
   form->addRow(info);
@@ -72,29 +116,45 @@ void Window::openForecast() {
   auto showSource=[=]{
     const bool live=mode->currentIndex()==1;
     form->setRowVisible(notice,live);
+    refresh->setEnabled(live==sim.forecast.live() && link->currentIndex()==int(sim.forecast.link));
     form->setRowVisible(anchor,!live);
     form->setRowVisible(instructions,!live);
     form->setRowVisible(rows,!live);
     form->setRowVisible(delay,!live);
     form->setRowVisible(fail,!live);
     apply->setText(live ? "Apply live forecast" : "Apply and refresh");
-    info->setText(live ? "Apply to use the PC internet connection when online." :
+    info->setText(sim.forecast.live() ? "Apply Simulated to stop live requests and forget permission." :
+                  live ? "Select Apply live forecast to review and allow location sharing." :
                          "Applying fixes the hour times until you apply again.");
     d->adjustSize();
   };
   connect(mode,&QComboBox::currentIndexChanged,d,showSource);
+  connect(link,&QComboBox::currentIndexChanged,d,showSource);
   showSource();
-  auto client=new sil::OpenMeteo(d);
-  auto networkTimer=new QTimer(d);
-  connect(networkTimer,&QTimer::timeout,d,[this,client]{client->poll(sim);});
-  networkTimer->start(100);
   connect(apply,&QPushButton::clicked,d,[=]{
     if (mode->currentIndex()==1) {
       auto& source=sim.forecast;
+      if (!source.live()) {
+        QMessageBox permission(QMessageBox::Question,"Allow live forecasts?",
+            "Allow PumpoMat to send your saved location to Open-Meteo for forecasts and automatic time zone detection?",
+            QMessageBox::Cancel,d);
+        permission.setInformativeText("Connection: "+link->currentText()+
+            "\nThis applies now and on future launches. Apply Simulated hourly rain to revoke permission.");
+        auto allow=permission.addButton("Allow and remember",QMessageBox::AcceptRole);
+        allow->setObjectName("allowForecast");
+        permission.setDefaultButton(QMessageBox::Cancel);
+        permission.exec();
+        if (permission.clickedButton()!=allow) return;
+      }
+      if (!saveForecastSource(true,link->currentIndex())) {
+        info->setText("Could not save the source. Previous settings still apply.");
+        return;
+      }
+      startForecastClient();
       source.link=static_cast<sil::VirtualForecast::Link>(link->currentIndex());
       source.useLive();
       source.request();
-      info->setText("Live selected. Apply Simulated to stop live requests.");
+      showSource();
       return;
     }
     const auto now=sim.network().utc;
@@ -121,12 +181,15 @@ void Window::openForecast() {
       timeline.push_back({base+offset*3600,int(std::round(rain*1000)),int(std::round(showers*1000)),pop});
     }
     auto& source=sim.forecast;
+    const bool forgotten=saveForecastSource(false,link->currentIndex());
     source.configure(std::move(timeline));
     source.link=static_cast<sil::VirtualForecast::Link>(link->currentIndex());
     source.fail=fail->isChecked();
     source.latencyMs=delay->value();
     source.request();
-    info->setText("Hour zero fixed at "+stamp(base)+" UTC");
+    showSource();
+    info->setText(forgotten ? "Hour zero fixed at "+stamp(base)+" UTC" :
+                  "Live stopped for now. Could not clear permission for restart.");
   });
   connect(refresh,&QPushButton::clicked,d,[this]{sim.forecast.request();});
   auto timer=new QTimer(d);

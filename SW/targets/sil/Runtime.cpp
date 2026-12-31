@@ -252,6 +252,10 @@ int64_t Runtime::nextWateringUtc() const {
   return 0;
 }
 
+pumpomat::Application* Runtime::scheduleController() const {
+  return !state->running && !state->failure && !frozen() && state->network.ready ? state->app.get() : nullptr;
+}
+
 void Runtime::setRainForecast(const ForecastPolicy& policy,const RainForecast& snapshot) {
   if (!state->app || state->running) throw std::logic_error("Forecast requires an idle controller loop");
   state->app->setRainForecast(policy,snapshot);

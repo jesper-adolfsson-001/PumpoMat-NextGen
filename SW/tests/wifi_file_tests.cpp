@@ -30,6 +30,16 @@ static void recover() {
   CHECK(dir.isValid());
   const auto path=dir.filePath("wifi-station.dat");
   WifiFiles files(dir.path());
+  WebConfig initial;
+  WebAccess auth(files);
+  CHECK(files.loadWeb(initial) && auth.init(initial,true));
+  CHECK(auth.toggle(false));
+  const auto record=contents(dir.filePath("web-access.dat"));
+  CHECK(!record.isEmpty() && !record.contains(auth.password()));
+  WifiFiles reopened(dir.path());
+  WebAccess restored(reopened);
+  CHECK(reopened.loadWeb(initial) && restored.init(initial,false));
+  CHECK(restored.enabled() && !restored.locked() && !strcmp(restored.password(),auth.password()));
   WifiConfig original;
   CHECK(files.load(original) && original.enabled && !original.network.ssid[0]);
   sil::VirtualWifi radio(&files);

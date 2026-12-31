@@ -93,11 +93,22 @@ void alertIds() {
     n.activeAlerts|=1u<<unsigned(e.code);
   }
   n.latestAlert=unsigned(Alert::RainLimit);
-  char json[pumpomat::Network::statusBytes];
-  n.status(json,sizeof(json));
+  char json[pumpomat::Network::webBytes];
+  n.inlet=n.outlet=n.inletMl=n.outletMl=UINT64_MAX;
+  n.requested=n.delivered=n.rainCreditMl=n.runLimit=n.drainMsPerL=UINT32_MAX;
+  n.utc=4107542399LL;
+  n.manualStatus="Checking valve";
+  n.pending=Command::Stop;
+  CHECK(n.get("/api/v1/status",json,sizeof(json))==200);
+  CHECK(n.pending==Command::Stop);
   const std::string status=json;
   CHECK(status.find("W07 W08 W09 E01")!=std::string::npos);
   CHECK(status.find("E14 E15")!=std::string::npos && status.back()=='}');
+  CHECK(n.get("/api/v1/status",json,unsigned(status.size()))==500);
+  CHECK(n.get("/api/v1/status",json,unsigned(status.size()+1))==200);
+  CHECK(n.get("/api/v1/info",json,8)==500);
+  CHECK(n.get("/api/v1/status/extra",json,sizeof(json))==404);
+  CHECK(n.get("/api/valve/on",json,sizeof(json))==404 && n.pending==Command::Stop);
 }
 
 void calendarBoundaries() {

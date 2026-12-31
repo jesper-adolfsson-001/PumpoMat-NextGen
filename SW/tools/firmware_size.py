@@ -22,18 +22,19 @@ RAM = {".dram0.data", ".dram0.bss", ".noinit"}
 ENTRY = struct.Struct("<HBBII16sI")
 
 
-def app_slots(table):
-    """Validate the ESP32 partition records and return OTA sizes in subtype order."""
+def partition_sizes(table):
+    """Return validated OTA sizes in subtype order and the optional stats capacity."""
     if len(table) % ENTRY.size:
         raise ValueError("truncated partition table")
     slots, spans = {}, []
+    stats_bytes = None
     for pos in range(0, len(table), ENTRY.size):
         row = table[pos:pos + ENTRY.size]
         if row == b"\xff" * ENTRY.size:
             if table[pos:].strip(b"\xff"):
                 raise ValueError("unexpected records after terminator")
             break
-        magic, kind, subtype, start, size, _, _ = ENTRY.unpack(row)
+        magic, kind, subtype, start, size, label, _ = ENTRY.unpack(row)
         if magic == 0xebeb:
             if row[16:] != hashlib.md5(table[:pos], usedforsecurity=False).digest():
                 raise ValueError("partition checksum mismatch")
@@ -45,13 +46,17 @@ def app_slots(table):
         if any(start < end and start + size > begin for begin, end in spans):
             raise ValueError("overlapping partitions")
         spans.append((start, start + size))
+        if kind == 1 and subtype == 0x82 and label.rstrip(b"\0") == b"spiffs":
+            if stats_bytes is not None:
+                raise ValueError("duplicate statistics partition")
+            stats_bytes = size
         if kind == 0:
             if subtype not in (0x10, 0x11) or subtype in slots or start % 65536:
                 raise ValueError("unexpected, duplicate or misaligned app slot")
             slots[subtype] = size
     if set(slots) != {0x10, 0x11}:
         raise ValueError("expected both OTA app slots")
-    return [slots[0x10], slots[0x11]]
+    return [slots[0x10], slots[0x11]], stats_bytes
 
 
 def rank(rows):
@@ -137,7 +142,7 @@ def measure(profile, build, objdump):
         if not path.is_file() or not path.stat().st_size:
             raise ValueError(f"missing or empty {name}")
     image = (folder / "firmware.bin").stat().st_size
-    slots = app_slots((folder / "partitions.bin").read_bytes())
+    slots, stats_bytes = partition_sizes((folder / "partitions.bin").read_bytes())
     free = min(slots) - image
     if free < 0:
         raise ValueError(f"image exceeds smallest app slot by {-free} bytes")
@@ -147,7 +152,8 @@ def measure(profile, build, objdump):
     base_image, base_ram = BASELINE[profile]
     data.update(image_bytes=image, slot_bytes=slots, free_bytes=free,
                 image_delta=image - base_image, ram_delta=data["ram"]["bytes"] - base_ram,
-                target_gap=max(0, TARGET - free))
+                target_gap=max(0, TARGET - free),
+                growth_budget_bytes=max(0, free - TARGET), stats_partition_bytes=stats_bytes)
     return data
 
 
@@ -175,7 +181,14 @@ def summary(report):
         lines.append(f"| {name} | {p['image_bytes']:,} | {p['image_delta']:+,} | {slot:,} | "
                      f"{p['free_bytes']:,} | {p['image_bytes']/slot:.2%} | {p['ram']['bytes']:,} | "
                      f"{p['ram_delta']:+,} | {p['target_gap']:,} |")
-    lines.extend(["", f"Changes relative to {BASE[:7]}. Positive deltas mean growth. "
+    lines.extend(["", "| Profile | Growth before 64 KiB reserve (B) | Statistics partition capacity (B) |",
+                  "|---|---:|---:|"])
+    for name, p in report["profiles"].items():
+        size = p["stats_partition_bytes"]
+        capacity = "unknown" if size is None else f"{size:,}"
+        lines.append(f"| {name} | {p['growth_budget_bytes']:,} | {capacity} |")
+    lines.extend(["", "Partition capacity includes history and filesystem overhead. Free space requires a mounted device.",
+                  "", f"Changes relative to {BASE[:7]}. Positive deltas mean growth. "
                   "The 64 KiB reserve is advisory. Static RAM excludes runtime allocations.", ""])
     return "\n".join(lines)
 

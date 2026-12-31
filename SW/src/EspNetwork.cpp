@@ -6,6 +6,16 @@
 #include <esp_timer.h>
 #include <esp_sntp.h>
 #include <WebServer.h>
+#include <Preferences.h>
+#include <esp_system.h>
+#include <WebPin.h>
+#include "WebAssets.h"
+#include <esp_littlefs.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#include <errno.h>
+
+bool mountWebVolume(bool installing);
 #include "CloudPost.h"
 #include <memory>
 #include <new>
@@ -52,32 +62,143 @@ int submit(const char* path,bool local=false) {
   return result;
 }
 
+webassets::Store webStore;
+
+// USB only, once after the intro, before the controller loop and Wi-Fi.
+// A normal boot never waits for a serial client or modifies the filesystem.
+void prepareWeb() {
+  uint8_t request[7+32];
+  const bool install=Serial.available()>=int(sizeof(request)) &&
+    Serial.readBytes(request,sizeof(request))==sizeof(request) && !memcmp(request,"PMWEB1\n",7);
+  const bool matching=install && !memcmp(request+7,webPin,32);
+  const bool mounted=mountWebVolume(matching);
+  const bool current=mounted && webStore.select(webPin);
+  if (!install) return;
+  if (!matching) { Serial.println("PMWEB failed: firmware mismatch"); return; }
+  if (current) { Serial.println("PMWEB current"); return; }
+  if (!mounted || (mkdir("/stats/web",0755) && errno!=EEXIST)) {
+    Serial.println("PMWEB failed: volume unavailable");
+    return;
+  }
+  // Reclaim only an interrupted web upload. Never remove week records.
+  unlink("/stats/web/stage.tmp");
+  size_t total=0,used=0;
+  if (esp_littlefs_info("spiffs",&total,&used)!=ESP_OK || used>total) {
+    Serial.println("PMWEB failed: capacity unavailable");
+    return;
+  }
+  struct SerialReader final : webassets::Reader {
+    uint32_t start=millis();
+    bool receive(uint8_t* data,unsigned length) override {
+      Serial.printf("PMWEB read %u\n",length);
+      unsigned got=0;
+      const uint32_t blockStart=millis();
+      while (got<length) {
+        if (millis()-blockStart>2000 || millis()-start>20000) return false;
+        const int n=Serial.available();
+        if (n<=0) { delay(1); continue; }
+        got+=Serial.readBytes(data+got,unsigned(n)<length-got ? unsigned(n) : length-got);
+      }
+      return true;
+    }
+  } source;
+  Serial.println(webStore.install(source,webBytesOnDisk,webPin,total-used) ?
+                 "PMWEB installed" : "PMWEB failed: transfer, integrity or free space");
+}
+
+void sendAsset(WebServer& server,int index) {
+  const unsigned length=webStore.size(index);
+  if (!length) {
+    server.send(503,"text/html; charset=utf-8","Sprinkl assets unavailable. <a href='/'>Open recovery dashboard</a>");
+    return;
+  }
+  server.sendHeader("Content-Encoding",webassets::encoding);
+  server.sendHeader("X-Content-Type-Options","nosniff");
+  server.sendHeader("Content-Security-Policy",
+    "default-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'");
+  server.setContentLength(length);
+  server.send(200,webassets::assets[index].type,"");
+  struct ClientWriter final : webassets::Writer {
+    WiFiClient client;
+    uint32_t start=millis();
+    explicit ClientWriter(WiFiClient socket):client(socket) {}
+    bool send(const uint8_t* bytes,unsigned n) override {
+      return millis()-start<5000 && client.connected() && client.write(bytes,n)==n;
+    }
+  } writer(server.client());
+  if (!webStore.stream(index,writer)) writer.client.stop();
+}
+
+class DeviceAccess final : public WebStorage {
+ public:
+  bool load(WebConfig& cfg) {
+    Preferences n;
+    if (!n.begin("pmweb",false)) return false;
+    if (!n.isKey("access")) return true;
+    return n.getBytesLength("access")==sizeof(cfg) &&
+           n.getBytes("access",&cfg,sizeof(cfg))==sizeof(cfg) && cfg.valid();
+  }
+  bool saveWeb(const WebConfig& cfg) override {
+    Preferences n;
+    return n.begin("pmweb",false) && n.putBytes("access",&cfg,sizeof(cfg))==sizeof(cfg);
+  }
+  void randomWeb(uint8_t* bytes,size_t size) override { esp_fill_random(bytes,size); }
+};
+DeviceAccess webStorage;
+WebAccess auth(webStorage);
+uint64_t accessTime() { return uint64_t(esp_timer_get_time())/1000; }
+
 void serve(void*) {
   if (!radio.begin()) { vTaskDelete(nullptr); return; }
+  WebConfig initial;
+  if (webStorage.load(initial)) auth.init(initial,strlen(PM_DEVICE_KEY)>=16);
   manager.boot(millis());
   sntp_set_time_sync_notification_cb([](struct timeval*){ synced=true; });
   WebServer server(80);
-  const char* keys[] = {"X-PumpoMat-Key","X-Setup-Key","Origin","Content-Type"};
-  server.collectHeaders(keys,4);
+  const char* keys[] = {"X-PumpoMat-Key","X-Setup-Key","Origin","Content-Type",
+                        "X-PumpoMat-Proof","X-PumpoMat-New","X-PumpoMat-Remember"};
+  server.collectHeaders(keys,sizeof(keys)/sizeof(*keys));
   server.onNotFound([&]{
-    server.sendHeader("Cache-Control","no-store");
+    server.sendHeader("Cache-Control",webassets::cache);
     server.sendHeader("X-Frame-Options","DENY");
     server.sendHeader("Referrer-Policy","no-referrer");
     if (radio.hotspot()) return radio.portal(server,manager);
-    if (!connected || strlen(PM_DEVICE_KEY)<16 || server.client().localIP()!=radio.address())
+    if (!connected || !auth.enabled() || server.client().localIP()!=radio.address() ||
+        (server.hostHeader()!=radio.address().toString() && server.hostHeader()!=radio.address().toString()+":80"))
       return server.send(403,"application/json","{}");
     if (server.method()==HTTP_GET && server.uri()=="/") {
       server.send(200,"text/html",Network::page());
       return;
     }
-    if (server.header("X-PumpoMat-Key")!=PM_DEVICE_KEY) {
-      server.send(403,"application/json","{}");
-      return;
+    if (server.method()==HTTP_GET && server.uri().startsWith("/app/")) {
+      const int index=webassets::route(server.uri().c_str());
+      if (index<0) return server.send(404,"application/json","{}");
+      return sendAsset(server,index);
     }
-    if (server.method()==HTTP_GET && server.uri()=="/api/status") {
-      char body[pumpomat::Network::statusBytes];
-      latest().status(body,sizeof(body));
-      server.send(200,"application/json",body);
+    const String origin=server.header("Origin");
+    if ((server.method()==HTTP_POST || origin.length()) && origin!="http://"+radio.address().toString())
+      return server.send(403,"application/json","{}");
+    const auto now=accessTime();
+    const String token=server.header("X-PumpoMat-Key");
+    if (server.method()==HTTP_POST && server.uri().startsWith("/api/v1/access/")) {
+      const char* issued=nullptr;
+      const int status=auth.request(server.uri().c_str()+sizeof("/api/v1/access/")-1,token.c_str(),
+        server.header("X-PumpoMat-Proof").c_str(),server.header("X-PumpoMat-New").c_str(),
+        server.header("X-PumpoMat-Remember")=="1",now,issued);
+      if (issued) server.sendHeader("X-PumpoMat-Session",issued);
+      return server.send(status,"application/json","{}");
+    }
+    const bool anonymous=!auth.locked() && !token.length() && server.method()==HTTP_GET &&
+      (server.uri()=="/api/v1/info" || server.uri()=="/api/v1/status");
+    const bool legacy=!server.uri().startsWith("/api/v1/");
+    if (!anonymous && !auth.valid(token.c_str(),now) && (!legacy || auth.verify(token.c_str(),now)!=200))
+      return server.send(403,"application/json","{}");
+    if (server.method()==HTTP_POST && (!legacy || strlen(PM_DEVICE_KEY)<16))
+      return server.send(403,"application/json","{}");
+    if (server.method()==HTTP_GET) {
+      char body[pumpomat::Network::webBytes];
+      const int code=latest().get(server.uri().c_str(),body,sizeof(body));
+      server.send(code,"application/json",code==200 ? body : "{}");
       return;
     }
     int code = server.method()==HTTP_POST ? submit(server.uri().c_str(),true) : 404;
@@ -91,7 +212,9 @@ void serve(void*) {
     const auto action=mailbox.action();
     portEXIT_CRITICAL(&guard);
     const auto now=millis();
-    if (action!=WifiAction::None) connected.set(false,cloudEnabled);
+    const bool radioAction=action!=WifiAction::None && action<=WifiAction::Reset;
+    webAction(auth,action,accessTime(),false);
+    if (radioAction) connected.set(false,cloudEnabled);
     switch (action) {
       case WifiAction::Renew: manager.cancel(now); manager.startSetup(now); break;
       case WifiAction::Setup: manager.startSetup(now); break;
@@ -116,6 +239,7 @@ void serve(void*) {
     connected.set(online,cloudEnabled);
     if (action!=WifiAction::None || displayed!=manager.state() || now-lastDisplay>=250 || !lastDisplay) {
       auto ui=radio.display(manager,synced);
+      ui.web=auth.view(accessTime(),online ? ui.address : "");
       displayed=ui.state;
       lastDisplay=now;
       portENTER_CRITICAL(&guard);
@@ -123,8 +247,8 @@ void serve(void*) {
       portEXIT_CRITICAL(&guard);
     }
 
-    const bool needed=radio.hotspot() || (online && strlen(PM_DEVICE_KEY)>=16);
-    if (serving && (!needed || action!=WifiAction::None)) {
+    const bool needed=radio.hotspot() || (online && auth.enabled());
+    if (serving && (!needed || radioAction)) {
       server.stop();
       serving=false;
     }
@@ -144,7 +268,7 @@ void exchange() {
   std::unique_ptr<cloud::Buffer> buffer(new(std::nothrow) cloud::Buffer);
   if (!buffer) return;
   char body[Network::statusBytes];
-  data.status(body,sizeof(body));
+  if (!data.status(body,sizeof(body))) return;
   const auto action=cloud::post(stream,*buffer,PM_CLOUD_URL,PM_CLOUD_CA,PM_CLOUD_TOKEN,body);
   if (action && stream.remaining()) submit(action);
 }
@@ -188,6 +312,7 @@ bool currentRequest(const WeatherRequest& request) {
 }
 
 bool beginNetwork() {
+  prepareWeb();
   if (xTaskCreate(serve,"web",14336,nullptr,1,nullptr)!=pdPASS) return false;
   if (cloudEnabled) ensureWorker();
   return true;
@@ -212,7 +337,7 @@ void pollForecast(pumpomat::Application& app,const pumpomat::Network& net,
     portEXIT_CRITICAL(&guard);
     if (ticket) {
       const auto& loc=app.forecastSettings().weather;
-      WeatherRequest request{ticket,now+12000000,loc.latitude,loc.longitude};
+      WeatherRequest request{ticket,now+12000000,loc.latitude,loc.longitude,!loc.enabled};
       if (ensureWorker()) xQueueOverwrite(requests,&request);
       else source.receive(ticket,pumpomat::RainForecast{},net.utc,"No memory");
     }

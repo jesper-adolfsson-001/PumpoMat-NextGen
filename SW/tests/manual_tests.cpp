@@ -352,6 +352,7 @@ void timedDose() {
   CHECK(r.network().post("/api/water/timed/10")==403);
   CHECK(r.network().post("/api/water/10",true)==409);
   start(r,"/api/water/timed/10");
+  CHECK(!r.network().outletEnabled && r.network().outletRate10==600000/1530);
   r.pulse(Meter::Outlet,10000);
   r.advance(15280000);
   CHECK(r.network().manualBusy && r.network().jobTimed && r.output(Output::Pump));

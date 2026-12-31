@@ -16,42 +16,64 @@ bool depth(JsonVariantConst value,int32_t& um) {
 }
 
 namespace {
-struct Zone { const char* names; uint16_t first,count; };
+struct Zone { uint16_t first; uint8_t count,initial; };
+struct ZoneName { const char* name; uint8_t group; };
 #include "ForecastZones.inc"
+constexpr unsigned names=sizeof(zoneNames)/sizeof(*zoneNames);
+int minutes(unsigned code) { return (int(code & 127)-64)*15; }
+int64_t instant(unsigned i) { return (epochMinute+(changes[i]>>8))*60; }
+}
+
+unsigned LocalZone::find(const char* name) {
+  if (!name) return 0;
+  unsigned lo=0,hi=names;
+  while (lo<hi) {
+    unsigned mid=(lo+hi)/2;
+    int order=strcmp(name,zoneNames[mid].name);
+    if (!order) return mid+1;
+    if (order<0) hi=mid;
+    else lo=mid+1;
+  }
+  return 0;
+}
+const char* LocalZone::name(unsigned id) {
+  return id && id<=names ? zoneNames[id-1].name : nullptr;
+}
+bool LocalZone::covered(int64_t utc) { return utc>=epochMinute*60 && utc<2240611200LL; }
+int LocalZone::offset(unsigned id,int64_t utc,bool* daylight) {
+  if (daylight) *daylight=false;
+  if (!name(id)) return 0;
+  const auto& z=zones[zoneNames[id-1].group];
+  unsigned lo=z.first,hi=lo+z.count;
+  while (lo<hi) {
+    unsigned mid=(lo+hi)/2;
+    if (instant(mid)<=utc) lo=mid+1;
+    else hi=mid;
+  }
+  const auto code=lo==z.first ? z.initial : changes[lo-1];
+  if (daylight) *daylight=(code&128)!=0;
+  return minutes(code);
 }
 
 void RainForecast::setZone(int offsetMinutes,const char* name) {
   offset=offsetMinutes;
   transition=0;
   shift=0;
-  // The provider offset is authoritative at fetch time, including for
-  // unknown zone names. Only look for a change within this snapshot.
-  if (!name || !*name || strchr(name,'|')) return;
-  const size_t length=strlen(name);
-  for (const auto& zone:zones) {
-    const char* pos=zone.names+1;
-    while ((pos=strstr(pos,name))) {
-      if (pos[-1]=='|' && pos[length]=='|') {
-        for (unsigned i=zone.first;i<zone.first+zone.count;++i) {
-          // High 24 bits are minutes since epochMinute. Low byte is a
-          // signed change in quarter hours (including Lord Howe's 30 min).
-          const auto value=changes[i];
-          const auto instant=(epochMinute+(value>>8))*60;
-          if (instant<=fetched) continue;
-          if (instant-fetched<=capacity*3600) {
-            transition=instant;
-            shift=int8_t(value & 255)*15;
-          }
-          break;
-        }
-        return;
-      }
-      ++pos;
+  zoneId=LocalZone::find(name);
+  if (!zoneId) return;
+  const auto& z=zones[zoneNames[zoneId-1].group];
+  // Keep the provider's current offset and apply the next relative change.
+  for (unsigned i=z.first;i<z.first+z.count;++i) {
+    if (instant(i)<=fetched) continue;
+    if (instant(i)-fetched<=capacity*3600) {
+      transition=instant(i);
+      shift=minutes(changes[i])-minutes(i==z.first ? z.initial : changes[i-1]);
     }
+    break;
   }
 }
 
-bool parseForecast(const char* bytes,size_t length,int64_t received,RainForecast& result) {
+bool parseForecast(const char* bytes,size_t length,int64_t received,RainForecast& result,bool zoneOnly) {
   constexpr unsigned count=RainForecast::capacity;
   // Fixed arena sized for four hourly arrays, metadata, keys and unit strings.
   // Do not spend the arena on unrelated hourly fields such as snowfall.
@@ -60,11 +82,11 @@ bool parseForecast(const char* bytes,size_t length,int64_t received,RainForecast
   filter["longitude"]=true;
   filter["utc_offset_seconds"]=true;
   filter["timezone"]=true;
-  for (const char* key:{"time","rain","showers","precipitation_probability"}) {
+  if (!zoneOnly) for (const char* key:{"time","rain","showers","precipitation_probability"}) {
     filter["hourly_units"][key]=true;
     filter["hourly"][key]=true;
   }
-  DynamicJsonDocument doc(4*JSON_ARRAY_SIZE(count)+JSON_OBJECT_SIZE(40)+1024);
+  DynamicJsonDocument doc(zoneOnly ? 1024 : 4*JSON_ARRAY_SIZE(count)+JSON_OBJECT_SIZE(40)+1024);
   if (!doc.capacity() || filter.overflowed() ||
       deserializeJson(doc,bytes,length,DeserializationOption::Filter(filter),
                       DeserializationOption::NestingLimit(4)))
@@ -74,8 +96,17 @@ bool parseForecast(const char* bytes,size_t length,int64_t received,RainForecast
   const JsonObjectConst hourly=root["hourly"];
   if (!root["latitude"].is<double>() || !root["longitude"].is<double>() ||
       !(fabs(root["latitude"].as<double>())<=90 && fabs(root["longitude"].as<double>())<=180) ||
-      !root["utc_offset_seconds"].is<int>() ||
-      units["time"]!="unixtime" || units["rain"]!="mm" || units["showers"]!="mm" ||
+      !root["utc_offset_seconds"].is<int>() || received<=0) return false;
+  const int offset=root["utc_offset_seconds"];
+  if (offset < -12*3600 || offset > 14*3600 || offset%60) return false;
+  RainForecast candidate(received);
+  candidate.setZone(offset/60,root["timezone"].as<const char*>());
+  if (zoneOnly) {
+    if (!candidate.locationZone()) return false;
+    result=candidate;
+    return true;
+  }
+  if (units["time"]!="unixtime" || units["rain"]!="mm" || units["showers"]!="mm" ||
       units["precipitation_probability"]!="%") return false;
   const JsonArrayConst times=hourly["time"],rain=hourly["rain"],showers=hourly["showers"];
   const JsonArrayConst pop=hourly["precipitation_probability"];
@@ -84,10 +115,6 @@ bool parseForecast(const char* bytes,size_t length,int64_t received,RainForecast
   // Accept an hour boundary during retrieval. append checks the entire grid.
   const int64_t first=times[0].as<int64_t>(),hour=received/3600*3600;
   if (received<=0 || first<hour-3600 || first>hour+3600) return false;
-  const int offset=root["utc_offset_seconds"];
-  if (offset < -12*3600 || offset > 14*3600 || offset%60) return false;
-  RainForecast candidate(received);
-  candidate.setZone(offset/60,root["timezone"].as<const char*>());
   auto a=rain.begin(),b=showers.begin(),p=pop.begin();
   for (JsonVariantConst t:times) {
     int32_t r,s;

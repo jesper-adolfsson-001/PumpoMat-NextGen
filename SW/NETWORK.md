@@ -1,11 +1,78 @@
 # PumpoMat networking and time
 
+## Sprinkl web app on Windows
+
+1. Launch the Release simulator and let it finish starting. Open **Network…** in the toolbar.
+2. Choose **Pair this PC** to open a signed-in tab in the default browser. Alternatively copy **Web password** and open [Sprinkl](http://127.0.0.1:8080/app/) using the port shown in Network if 8080 is occupied.
+3. For manual login, paste the password and select **Connect**. Browse **Home**, **Schedule**, **Stats**, **Forecast** and **Setup**. Home shows the tank, flow rates, output commands, active alerts, rain credit, qualifying forecast, the last scheduled watering outcome and the next planned dose. The **H** and **L** circles show the high and low floats. Green means wet, white means dry and a dashed amber ring means the supply is off or the floats disagree. A diagonal blue triangle with a question mark means the water is between the floats and the exact level is unknown. It does not imply a half-full tank. Moving dashes indicate measured inlet or outlet flow. Timed rates and approximate litres are marked ≈. Stats shows history and current meter readings. Use **Water now** on Home for manual watering. Use **Schedule** to edit weekly watering and rain settings. Use **Forecast** for rain and Open-Meteo settings. Use **Setup** for controller settings, alerts and maintenance. Its **Maximum per run** reading links to **Schedule → Weekly watering**.
+4. Toggle **Internet** off to verify local use. Toggle **Wi-Fi** off to see the last readings marked as disconnected. Restore Wi-Fi for automatic retry. Reload to reconnect to the current page using the same tab. Unsaved edits and confirmations are discarded. Use **Disconnect** to sign out.
+
+The new app is bundled into PumpoMat.exe. No web development server or external assets are needed. The simulator serves this app only to the same PC. Use a narrow window for a mobile preview. The temporary phone setup portal remains separate. The original control page below still opens with the adjacent address button.
+
+### Browser access and Dev.Mode
+
+In **Setup → Web access** on the TFT, turn on the web server and choose **Pair with QR**. On hardware, scan from a phone on the same trusted LAN. The simulator listens on this PC only. Use **Pair this PC** there. Treat the QR as private. It grants one login, expires after two minutes and is cancelled by Back or a new code. Wi-Fi setup uses a different QR.
+
+**Show password** reveals the password for 20 seconds. Windows protects the saved configuration with per-user DPAPI in `web-access.dat`. ESP32 stores it in NVS so the TFT can show it again. Browser Setup → **Change web password** requires the current password and a new one of 16–32 printable ASCII characters without spaces. **New password** on the TFT generates a fresh 16-character password. Both operations enable protection and sign out everyone.
+
+Sessions last 30 minutes or up to 30 days with **Remember this browser** on password login. Only the session token is remembered. Restart, **Disconnect all** and access setting changes revoke sessions. Up to eight are active at once. The next login replaces the session closest to expiry.
+
+Password protection is on by default. Turning it off allows anyone who can reach the server to view Home and supported statistics. Sign in for operator controls. Plain HTTP exposes credentials and sessions to network observers. Use a trusted isolated LAN, a unique password and no internet port forwarding.
+
+Open **Setup → Dev.Mode** on the controller to test the pump and valve. Browser Setup shows whether Dev.Mode is active. Test entry, rearm and raw output commands are available only on the controller. The general STOP command remains available. Revoking browser sessions leaves a locally operated test under TFT control.
+
+### Controller and alerts
+
+Open **Setup** with the simulator running. Check the field supply, float contacts, valve and pump in the Controller panel. Return the TFT to Home before making changes.
+
+- **Alerts** shows recent events. Select **Dismiss** or **Acknowledge** on an eligible active event and confirm. Its history remains available.
+- **Display, meters & protection** lets you change brightness, sleep, meter calibration, usable tank volume, timing and protection limits. Choose **Review controller settings**, check any change to timed watering or automatic pump-out, then **Save settings** within 30 seconds. **Reload saved** discards the draft.
+- **Maintenance** opens calibration, clear rain credit, clear statistics or factory reset on the simulator TFT. Choose **Open on TFT**, then use the buttons under the simulated display. Use the left button to back out. Unanswered prompts expire after 30 seconds of simulated time, so use 1× speed for testing.
+
+Factory reset restores defaults and resets Wi-Fi while retaining statistics and diagnostic history. Clear statistics has its own confirmation. Opening a calibration prompt leaves the outputs idle until the local operator starts the wizard.
+
+### Statistics
+
+Choose **Stats**, select a period and tap a bar for its breakdown. **Older** and **Newer** move between pages. **Latest** returns to the current period. Daily history covers seven days, weekly history covers 52 weeks and monthly history covers 12 months. **YTD** starts on January 1 in the controller’s calendar.
+
+**Lawn water** combines rainfall, rain pump-out, scheduled and manual watering. **Watering** compares delivered and saved water in litres or mm. The savings percentage excludes manual watering. The other charts show estimated rain in mm, tap fill and rain pump-out in litres. The ≈ symbol indicates an estimate. A dash means no recorded activity. Gaps indicate incomplete coverage. **Refresh** reads committed records without interrupting watering.
+
+### Open-Meteo
+
+Open the **Forecast** tab or follow the arrow on the Home forecast card. Operator access is required for the chart and location settings. Each six-hour row shows qualifying rain in green, total precipitation from rain and showers, and peak hourly probability. Times follow the forecast location when available. **Refresh** asks the active source for a new forecast using the saved settings. A valid cached forecast can still be used while offline.
+
+### Location & Time
+
+In the simulator web app, open **Setup → Location & Time**. The same location and clock selection are available alongside the Open-Meteo options on **Forecast**. Review and save while the controller is idle on Home. For the ESP32 use the physical **Setup → Open-Meteo → Time zone** picker, then **Save setup**. Choose Automatic or browse a region, initial and zone. Existing installations retain their clock until configured.
+
+- **Automatic** uses the saved coordinates. With forecast watering off, a location-only request sends the coordinates to Open-Meteo when live access is available. With it on, the regular forecast supplies the zone. The simulator needs the live source and consent in its Forecast window. Replay and offline operation retain the previous clock while detection is pending. Clearing the automatic location restores Stockholm.
+- **Manual** works without a location or network. A clock source is still required to know the current UTC instant. The controller applies local rules for 2024 through 2040. Update the firmware if time zone legislation changes or before the rules expire. Outside that range the table holds its nearest end offset.
+- Home, daily totals and scheduled watering use the controller clock. Forecast intervals use the forecast location. A repeated hour can only claim one watering for a date. Changing the zone directly into a due minute records a missed start to prevent an unexpected pump run. Earlier records retain their original dates.
+
+Use **Check location in Google Maps** to preview the coordinates before saving. In **Schedule → Rain & delivery**, **Measure in Google Maps** opens the saved location. Hover over or tap **?** for instructions on tracing the roof or lawn. Opening either link shares the coordinates with Google and may leave them in browser history.
+
+Edit the location in decimal degrees, choose 6–96 hours in six-hour steps and set minimum precipitation probability from 0–100% in five-point steps. Choose **Review weather settings** and confirm with **Save settings**. Keep the TFT idle on Home when saving. The simulator’s [Forecast dialog](SIL.md#live-forecasts) controls consent and live versus simulated data.
+
+### Schedule and rain
+
+Leave the running simulator idle with the TFT on Home. In **Schedule**, select the watering days, local start, weekly target and maximum per run. Adjust rain credit and the minimum delivery. Automatic pump-out uses litres with the outlet meter enabled or seconds with it disabled. Zero turns it off.
+
+Choose **Review changes** to preview the next dose. Check the rain deductions, deferred amount and warnings. **Edit** returns to the draft. Confirm within 30 seconds to save. Changing the weekly schedule clears existing debt. Enabling automatic pump-out with a full tank can start the pump after the floats qualify. **Reload saved** discards the draft and reads the controller again. Use it after a conflict or uncertain save.
+
+### Water now
+
+Run the simulator and leave its TFT on Home. Choose **Water now**, enter whole litres, select **Review** and check the amount and mode. Choose **Start watering** within 30 seconds. A disabled outlet meter uses timed delivery and an estimated volume. **Cancel** dismisses the review. It never starts a job.
+
+The progress panel and **STOP** stay available across tabs. A disconnect or reload does not cancel watering. A reload reads the current job again without repeating the start command. After Disconnect, sign in again to reconnect. If communication fails, use the controller's middle STOP key. Wait for the controller to confirm the result before trying another dose.
+
+The [versioned watering routes](WEB-PLAN.md#web-4--water-now) are restricted to the local simulator. ESP32 web deployment remains a later phase.
+
 ## First run on Windows
 
 1. From `SW`, run `.\build.ps1 -Release -Gui`. Leave the simulation running through the startup animation.
-2. Click **Network...** in the toolbar. Copy the **Browser key**. Open the address shown in Chrome, normally [http://127.0.0.1:8080/](http://127.0.0.1:8080/). If another process owns 8080 the dialog shows a free port. Each simulator instance has its own port and session key.
-3. Paste the key into **Device key** and choose **Connect**. With healthy inputs, choose **Enter test**, then **Rearm**, then **Pump → On**. Watch the firmware command and hardware relay separately. Trip the low float and check that the pump stops. Try rearming after the float recovers.
-4. Close the Network dialog to keep working. Networking continues until you exit PumpoMat. A restarted process requires a fresh key.
+2. Click **Network...** in the toolbar. Copy the **Web password**. Open the address shown in Chrome, normally [http://127.0.0.1:8080/](http://127.0.0.1:8080/). If another process owns 8080 the dialog shows a free port. Each simulator instance has its own port.
+3. Paste the web password into **Device key** and choose **Connect**. For hardware tests follow [Browser access and Dev.Mode](#browser-access-and-devmode).
+4. Close the Network dialog to keep working. Networking continues until you exit PumpoMat.
 
 The Windows controller dashboard listens only on IPv4 loopback. The page contains no key. The browser keeps the key in its input field and sends it in the `X-PumpoMat-Key` header. No browser access from other machines is needed. Keep the local HTTP service off the public internet.
 
@@ -77,7 +144,7 @@ On [ESP32](#esp32), the QR joins the temporary hotspot directly. No Windows adap
 
 The Windows controller clock starts from Windows UTC. **Sync NTP** sends a real UDP request to the selected host on port 123. The client checks the response against the request, ignores invalid replies and retains the current clock on timeout. This is a seconds-resolution simulation clock, not a change to Windows time. NTP requires a reachable time source. The automated tests use an isolated UDP responder.
 
-**Set UTC** applies the editable UTC date and time. **Follow simulation speed** is on by default. It advances this clock with simulated microseconds, including pause, step and acceleration. With the option off, elapsed wall time advances the clock even while paused. The **Advance** commands restore simulation timing. The clock-only shortcut moves the calendar without simulating the skipped interval. The time zone can be set in the browser to UTC or Europe/Stockholm with EU summer time rules. A simulated MCU restart resets the Windows clock source to host time and the zone to Stockholm. The firmware's monotonic timers and debounce logic are independent of clock adjustments.
+**Set UTC** applies the editable UTC date and time. **Follow simulation speed** is on by default. It advances this clock with simulated microseconds, including pause, step and acceleration. With the option off, elapsed wall time advances the clock even while paused. The **Advance** commands restore simulation timing. The clock-only shortcut moves the calendar without simulating the skipped interval. A simulated MCU restart resets the Windows clock source to host time and restores the saved time zone. The firmware's monotonic timers and debounce logic are independent of clock adjustments.
 
 | Simulator control | Effect |
 |---|---|
@@ -91,20 +158,18 @@ A pause allows monitoring and blocks new commands. Network traffic uses wall tim
 
 ## REST contract
 
-The same [portable code](lib/PumpoMat/src/Network.cpp) supplies the dashboard, status JSON and operation names for both transports. All API requests need the device key. POST requests have an empty body.
+The same [portable code](lib/PumpoMat/src/Network.cpp) supplies the dashboard, status JSON and operation names for both transports. Legacy dashboard requests use the web password. POST requests have an empty body. Windows requires a matching Origin on every POST. [Dev.Mode controls](#browser-access-and-devmode) are local to the controller on both platforms.
 
 | Method and path | Effect |
 |---|---|
 | GET / | Browser dashboard |
+| GET /api/v1/info | [Web API version and features](WEB-PLAN.md#web-1-contract) for an authenticated client |
+| GET /api/v1/status | Legacy fields plus [live Home readings](WEB-PLAN.md#web-3-live-home) from the same controller iteration |
 | GET /api/status | UTC Unix seconds, zone, offset in minutes, readiness, supply and float inputs, alarm flags, command outputs, rearm history and accumulated inlet/outlet pulses |
 | POST /api/water/{litres} | Request one local dose with automatic low-level refill in whole litres up to the shared Max/run setting from Home. Requires the outlet meter and qualified inputs. Cloud responses cannot start this operation |
-| POST /api/test/enter | Enter Hardware Test from Home |
 | POST /api/water/timed/{litres} | Explicit local timed dose after warning and confirmation. Requires the outlet meter off, a dose within Max/run and a pump duration of at most 30 minutes. Cloud commands cannot start a dose. |
 | POST /api/stop | Stop both commands and exit Test, cancel manual watering or cancel a rain pump-out. Overrides a queued request |
-| POST /api/rearm | Request rearm of eligible channels |
-| POST /api/pump/on or /api/pump/off | Request a specific pump command |
-| POST /api/valve/on or /api/valve/off | Request a specific valve command |
-| POST /api/zone/utc or /api/zone/stockholm | Set the controller display zone in memory |
+| POST /api/zone/utc or /api/zone/stockholm | Legacy in-memory zone selection. Returns 409 once a location or manual zone controls the clock. |
 
 Status flags are 0 or 1. `activeAlerts` contains space-separated [permanent alert IDs](PHASE-A.md#warning-and-error-history) and `latestAlert` identifies the newest event, including restored history. Empty strings indicate no active alerts or no history respectively. The draining flag indicates an automatic rain pump-out. The stillFull flag reports pumping beyond the volume target, and rainTimeout indicates a latched unmetered timeout. The rainLimitTrip flag indicates that the absolute rain pump time was reached. The inletOffFlow and outletOffFlow flags report independent warnings for measured flow with the corresponding command off. Entering Test is blocked during rain pump-out. Zero UTC means no sync yet on ESP32. A supply alarm means field power is low. A float conflict means both float contacts are open with field power present. These are raw observations, not a fault diagnosis. The dashboard has no privileged access to simulated water volume or hardware latches.
 
@@ -112,24 +177,21 @@ The status response includes the read-only forecast shown under **Setup → Next
 
 **Water now** on the dashboard asks for confirmation before posting the dose. Both metered and timed jobs can open the inlet automatically when low. The inlet uses its own meter or configured fill time. During refill manualBusy stays true, manualStatus shows Refilling and STOP cancels the entire job. Status includes manualAllowed, manualBusy, manualStatus, requestedLitres and deliveredMl. The shared job fields also report scheduled delivery. weeklyEnabled indicates an enabled weekly program and weeklyJob identifies the current or most recent job as scheduled. When jobTimed is true, deliveredMl is estimated. The runLimit field supplies the shared maximum in litres to the browser. The current drain setting is drainMsPerL. tankPercent is −1 when unknown and rainCreditMl is the current effective rain depth converted to millilitres over the configured watering area. The inletMl and outletMl totals accumulate separately, using meter pulses when the corresponding inletEnabled or outletEnabled flag is true and elapsed command time otherwise. The last delivery stays visible until another job or a reboot. A malformed dose returns 400, an unavailable start returns 409 and a queued start returns 202. Confirm the actual outcome in status. A browser disconnect does not cancel an accepted dose. See [manual watering](PHASE-B.md).
 
-Raw hardware controls require Test. An inactive remote test expires after 45 simulated seconds without a command. Status polling does not prolong it. Missing outlet flow requires local acknowledgement. See the [Phase A guide](PHASE-A.md).
-
 HTTP 202 queues one request for the firmware loop. Interlocks can still reject it. Check status after the next loop. A busy slot returns 409. A bad device key returns 403. Time zone changes return 200. Commands do not bypass input qualification or the independent hardware latches.
 
 ```powershell
 $base = 'http://127.0.0.1:8080'
-$headers = @{ 'X-PumpoMat-Key' = (Read-Host 'Browser key') }
+$headers = @{ 'X-PumpoMat-Key' = (Read-Host 'Web password') }
 Invoke-RestMethod "$base/api/status" -Headers $headers
-Invoke-RestMethod "$base/api/test/enter" -Headers $headers -Method Post
-Start-Sleep -Milliseconds 100
-Invoke-RestMethod "$base/api/rearm" -Headers $headers -Method Post
+$headers['Origin'] = $base
+Invoke-RestMethod "$base/api/stop" -Headers $headers -Method Post
 ```
 
 ## Outbound REST for a future Railway service
 
 The device initiates a POST to the exact endpoint you configure. It sends the same status JSON with `Authorization: Bearer <token>`. Use a separate service token. Endpoint and token are session-only in Windows. Use **Exchange now** or enable **Every 30 seconds**. Leave it off until the endpoint is trusted. The Windows client permits HTTP only for a test service on literal 127.0.0.1. Use HTTPS elsewhere. Verification is enabled and redirects are not followed.
 
-Return HTTP 204 for no action or HTTP 200 with one optional response header such as `X-PumpoMat-Command: /api/valve/off`. Only the shared POST paths are recognized. No port forwarding or inbound cloud connection is required. This preliminary protocol has no durable command queue, command IDs or delivery acknowledgements. Define those, device enrollment, authorization and logging when implementing the Railway backend. No Railway resources are created here.
+Return HTTP 204 for no action or HTTP 200 with one optional response header such as `X-PumpoMat-Command: /api/stop`. Windows accepts only STOP and time zone changes from this exchange. Legacy ESP32 behavior remains separate. No port forwarding or inbound cloud connection is required. This preliminary protocol has no durable command queue, command IDs or delivery acknowledgements. Define those, device enrollment, authorization and logging when implementing the Railway backend. No Railway resources are created here.
 
 ## ESP32
 
@@ -139,7 +201,23 @@ Choose a 2.4 GHz router or enter the name manually. The controller keeps the las
 
 Older builds used `PM_SSID` and `PM_PASSWORD`. These are ignored. Provision once on the TFT after upgrading. The Wi-Fi record uses the separate `pmwifi` NVS namespace. This build does not enable flash encryption. Review storage protection before deployment.
 
-Phone setup and SNTP work without a dashboard key. For the optional dashboard, copy [NetworkConfig.example.h](src/NetworkConfig.example.h) to the Git-ignored `src/NetworkConfig.h`, set a unique `PM_DEVICE_KEY` of at least 16 characters and rebuild. Use port 80 at the TFT address on a trusted isolated LAN. The dashboard uses plain HTTP. Keep verbose HTTP logging disabled to avoid recording form data. Set `PM_NTP` to change the time server. A configured HTTPS URL, bearer token and trusted CA PEM also enable the 30-second cloud exchange once the clock is valid. Only the firmware loop applies commands.
+The ESP32 server starts disabled on a fresh standard build. Enable it under **Setup → Web access**. Use port 80 at the TFT address. Configuring a private `PM_DEVICE_KEY` of at least 16 characters enables the legacy write routes and changes the first-boot server default. The web password is generated separately. Keep verbose HTTP logging disabled to avoid recording form data. Set `PM_NTP` to change the time server. A configured HTTPS URL, bearer token and trusted CA PEM also enable the 30-second cloud exchange once the clock is valid. Only the firmware loop applies commands.
+
+### ESP32 Sprinkl assets
+
+The ESP32 serves Sprinkl at /app/ with read-only status and Home data plus local password management. Install the matching asset package after updating firmware. The temporary Wi-Fi setup portal is separate.
+
+**Bench procedure for a supervised controller with outputs isolated**
+
+1. Build the configured watercontroller profile from SW. Keep firmware.bin and web/sprinkl.pmw from the same .pio/build/watercontroller directory together. Flash only the intended private controller firmware. Never flash network_check or use uploadfs over statistics.
+2. Close the serial monitor. Run the USB installer below from SW, replacing COM5 with the controller port. Reset the board when prompted. USB is required for installing assets in this phase. This procedure does not install firmware over Wi-Fi.
+
+       uv run --with pyserial python tools/web_bundle.py --port COM5 --bundle .pio/build/watercontroller/web/sprinkl.pmw
+
+3. During the startup animation the tool sends the bundle identity. After the animation the board requests blocks over USB. Installation delays normal startup. It ends on verification, a 2-second stalled block or the 20-second transfer limit. A successful run reports a verified matching bundle. Normal operation resumes after the attempt.
+4. On the same trusted LAN, open http://DEVICE-IP/app/ using the TFT address. Include the trailing slash. The legacy dashboard at / remains available even if the bundle is missing. A 503 recovery page indicates that neither retained release matches the firmware. Retry with the matching bundle. If space is low, inspect usage before retrying and preserve the statistics files.
+
+Firmware rollback selects a matching prior bundle automatically when available. Archive the original bundle with every firmware release for recovery. Actual board validation is pending.
 
 ### ESP32 cloud exchange
 

@@ -96,11 +96,11 @@ bool RainTrigger::poll(bool eligible, bool full, unsigned pressed, uint32_t now)
   // Wait for the original Save key to be released before timing the full
   // signal. Any interruption consumes this opportunity without a later retry.
   if (enableKey && !timing && eligible && full && pressed==enableKey) return false;
-  if (!eligible || pressed || (enableKey && !full)) {
+  if (!eligible || pressed || (enabling && !full)) {
     *this=RainTrigger{};
     return false;
   }
-  if (enableKey) armed=true;
+  if (enabling) armed=true;
   // First qualify below-full, then full. A held float cannot retrigger.
   if (full!=armed) {
     timing=false;
@@ -112,6 +112,7 @@ bool RainTrigger::poll(bool eligible, bool full, unsigned pressed, uint32_t now)
   }
   if (now-since<500) return false;
   timing=false;
+  enabling=false;
   enableKey=0;
   armed=!armed;
   return full;

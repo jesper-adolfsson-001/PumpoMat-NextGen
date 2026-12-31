@@ -1,4 +1,5 @@
 #include "Runtime.h"
+#include "PumpoMat.h"
 #include "Dashboard.h"
 #include "DatedRainCredit.h"
 #include <cstdio>
@@ -549,6 +550,84 @@ static void stalledWeather() {
   }
 }
 
+static void locationTime() {
+  using namespace pumpomat;
+  constexpr int64_t monday=1736139600;
+  MeterRecord rec;
+  rec.weather.latitude=rec.weather.longitude=0;
+  rec.weather.locate();
+  Runtime r;
+  r.configureMeters(rec);
+  r.setClock(monday,false);
+  auto& source=r.forecast;
+  source.routerOnline=false;
+  source.useLive();
+  r.advance(4200000);
+  CHECK(!source.ticket() && r.network().offsetMinutes()==60);
+  source.routerOnline=true;
+  r.advance(50000);
+  auto ticket=source.ticket();
+  CHECK(ticket && !rec.weather.enabled);
+  RainForecast reply(monday);
+  reply.setZone(345,"Asia/Kathmandu");
+  source.receive(ticket+1,reply,monday,nullptr);
+  CHECK(source.ticket()==ticket);
+  source.receive(ticket,reply,monday,nullptr);
+  r.advance(50000);
+  CHECK(r.network().offsetMinutes()==345 && source.rainUm==-1 && !source.updated);
+  CHECK(r.savedMeters().weather.zoneMode==WeatherSettings::Automatic);
+  CHECK(!r.savedMeters().weather.enabled && !source.ticket());
+  r.setClock(monday+4*3600,true);
+  r.advance(50000);
+  CHECK(source.requests==1);
+  source.routerOnline=false;
+  r.cyclePower(1000000);
+  r.advance(4200000);
+  CHECK(r.network().offsetMinutes()==345 && !source.ticket());
+  auto app=r.scheduleController();
+  CHECK(app);
+  auto settings=app->forecastSettings();
+  settings.weather.zoneMode=WeatherSettings::Manual;
+  strcpy(settings.weather.zone,"America/New_York");
+  r.setClock(monday-2*3600,false);
+  r.advance(50000);
+  const auto original=app->statisticsDay();
+  CHECK(app->saveSchedule(settings));
+  r.advance(50000);
+  CHECK(r.network().offsetMinutes()==-300 && app->statisticsDay()+1==original);
+  CHECK(!source.ticket() && r.network().post("/api/zone/utc")==409);
+  settings.weather.latitude=settings.weather.longitude=WeatherSettings::unset;
+  settings.weather.locate();
+  CHECK(app->saveSchedule(settings));
+  r.advance(50000);
+  CHECK(r.network().offsetMinutes()==60 && app->statisticsDay()==original);
+  CHECK(!LocalZone::find("Invalid/Place"));
+  // Jumping from 06:00 Stockholm to a due 05:00 UTC must not start a job.
+  r.setClock(monday,true);
+  r.advance(50000);
+  settings.weekly.enabled=1;
+  settings.weather.zoneMode=WeatherSettings::Manual;
+  strcpy(settings.weather.zone,"UTC");
+  CHECK(app->saveSchedule(settings));
+  r.advance(50000);
+  CHECK(!r.network().manualBusy && app->lastWateringDay()==monday/86400);
+  r.cyclePower(1000000);
+  r.advance(4200000);
+  CHECK(!r.network().manualBusy && r.network().offsetMinutes()==0);
+  Network clock;
+  clock.zoneId=LocalZone::find("America/New_York");
+  constexpr int64_t fall=1762063200;
+  clock.utc=fall-3600;
+  CHECK(clock.startUtc(fall/86400,90)==fall-1800);
+  clock.utc=fall;
+  CHECK(clock.startUtc(fall/86400,90)==fall+1800);
+  clock.utc=1741503600-3600;
+  CHECK(clock.startUtc(1741503600/86400,150)==0);
+  bool daylight=false;
+  CHECK(LocalZone::offset(clock.zoneId,fall-1,&daylight)==-240 && daylight);
+  CHECK(LocalZone::offset(clock.zoneId,fall,&daylight)==-300 && !daylight);
+}
+
 static void forecastWindows() {
   constexpr int64_t monday=1736139600;
   constexpr auto fetched=monday-6*3600-30;
@@ -624,6 +703,8 @@ static void forecastRefresh() {
   rec.weekly.days=64;
   rec.weekly.target=50;
   rec.weekly.minute=150;
+  rec.weather.zoneMode=pumpomat::WeatherSettings::Manual;
+  strcpy(rec.weather.zone,"Europe/Stockholm");
   dst.configureMeters(rec);
   dst.network().stockholm=true;
   dst.forecast.configure({});
@@ -645,6 +726,7 @@ static void forecastRefresh() {
 }
 
 int main() {
+  locationTime();
   forecastWindows();
   forecastRefresh();
   stalledWeather();

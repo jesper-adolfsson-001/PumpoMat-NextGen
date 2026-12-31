@@ -232,12 +232,8 @@ void Dashboard::statusLamp(Severity severity,bool led,bool full) {
   else d.present(141,4,11,11);
 }
 
-unsigned Dashboard::rainTenths(const Controls& c) {
-  return unsigned((c.balance.credit.depthNm()+50000)/100000);
-}
-
 void Dashboard::formatRain(char* line,unsigned size,const Controls& c) {
-  const auto depth=rainTenths(c);
+  const auto depth=c.rainTenths();
   snprintf(line,size,"%u.%u mm",depth/10,depth%10);
 }
 
@@ -248,7 +244,7 @@ void Dashboard::render(const Navigation& nav,const Controls& c,const Watering& j
   const int minute=schedule.minute;
   const auto& f=c.flow;
   const bool calibrating=nav.page==Page::Wizard;
-  const bool setup=nav.page==Page::Weather || nav.page==Page::Wifi || nav.weeklyPage() || calibrating || nav.page==Page::ClearStats || nav.page==Page::StatsCleared || nav.page==Page::FactoryReset || nav.page==Page::ClearRain || nav.page==Page::RainEdit || nav.page==Page::Meters || nav.page==Page::Volume || nav.page==Page::Calibration;
+  const bool setup=nav.page==Page::Web || nav.page==Page::Weather || nav.page==Page::Wifi || nav.weeklyPage() || calibrating || nav.page==Page::ClearStats || nav.page==Page::StatsCleared || nav.page==Page::FactoryReset || nav.page==Page::ClearRain || nav.page==Page::RainEdit || nav.page==Page::Meters || nav.page==Page::Volume || nav.page==Page::Calibration;
   const bool manual=nav.page==Page::Dose || nav.page==Page::Review || nav.page==Page::Job;
   const bool log=nav.page==Page::Alerts || nav.page==Page::Stats || nav.page==Page::NextWatering;
   const auto& cfg=setup ? nav.draft : f.settings;
@@ -262,10 +258,10 @@ void Dashboard::render(const Navigation& nav,const Controls& c,const Watering& j
     int(nav.run.stage),nav.run.settling,int(cfg.usableMl),int(cfg.timeoutFactor),int(cfg.protection.rainMinutes),int(cfg.protection.offLitres),int(cfg.timing.fill),int(cfg.timing.drain),
     int(cfg.rain.collectArea10),int(cfg.rain.waterArea10),int(cfg.rain.retentionPermille),
     int(cfg.rain.memoryDays),int(cfg.rain.minimum10),int(cfg.rain.cap10),int(c.severity()),
-    (nav.page==Page::ClearRain || nav.page==Page::Meters) ? int(rainTenths(c)) : 0,
+    (nav.page==Page::ClearRain || nav.page==Page::Meters) ? int(c.rainTenths()) : 0,
     int(nav.weekRow),int(nav.day),int(w.enabled),int(w.depth),int(w.target),int(w.days),int(w.minute),
     int(cfg.screen.brightness),int(cfg.screen.minutes),int(w.rain),int(cfg.runLimit),int(schedule.today),int(schedule.last.outcome),
-    int(nav.wifiScreen),int(nav.wifiRow),wifiStrength(),wifi && (nav.page==Page::Wifi || nav.page==Page::Home || nav.page==Page::Meters) ? int(wifi->revision) : 0}};
+    int(nav.wifiScreen),int(nav.wifiRow),wifiStrength(),wifi && (nav.page==Page::Web || nav.page==Page::Wifi || nav.page==Page::Home || nav.page==Page::Meters) ? int(wifi->revision) : 0}};
   if (nav.page==Page::Home || nav.page==Page::TestHome) {
     const bool redraw=!initialized || previous!=view;
     if (redraw || now-lastHome>=150) {
@@ -299,7 +295,7 @@ void Dashboard::render(const Navigation& nav,const Controls& c,const Watering& j
     d.fillScreen(0);
     d.fillRect(0,0,160,18,nav.page==Page::Test ? teal : navy);
     const char* titles[]={"Sprinkl","DEV.MODE","SETUP","RAIN PUMP-OUT","ALERT HISTORY",
-      "CALIBRATION","WATER NOW","REVIEW","MANUAL JOB","FLOW / TIMING","RAIN CREDIT","CLEAR RAIN","WEEKLY WATER","WATERING DAYS","WEEKLY WATER","TIMED WEEKLY","FACTORY RESET","STATS.","","WI-FI","CLEAR STATS","CLEAR STATS","NEXT WATERING","OPEN-METEO"};
+      "CALIBRATION","WATER NOW","REVIEW","MANUAL JOB","FLOW / TIMING","RAIN CREDIT","CLEAR RAIN","WEEKLY WATER","WATERING DAYS","WEEKLY WATER","TIMED WEEKLY","FACTORY RESET","STATS.","","WI-FI","CLEAR STATS","CLEAR STATS","NEXT WATERING","OPEN-METEO","WEB ACCESS"};
     const uint16_t bg=nav.page==Page::Test ? teal : navy;
     const char* title=nav.page==Page::Stats ? (stats.screen==StatsView::Forecast ? "RAIN FORECAST" : stats.mode==StatsView::Options ? "CHART OPTIONS" : stats.screen==StatsView::Year ? "YEAR TO DATE" :
                       stats.screen==StatsView::Tap ? "TAP FILL" : stats.screen==StatsView::Rain ? "ESTIMATED RAIN" :
@@ -324,6 +320,8 @@ void Dashboard::render(const Navigation& nav,const Controls& c,const Watering& j
       weatherPanel(nav,pressed);
     } else if (nav.page==Page::Wifi) {
       wifiPanel(nav,pressed);
+    } else if (nav.page==Page::Web) {
+      webPanel(nav,pressed);
     } else if (nav.page==Page::Stats) {
       if (stats.screen==StatsView::Forecast)
         forecastPanel(weather,f.settings.weather.policy(),minute>=0 ? network : nullptr,pressed);
@@ -503,7 +501,7 @@ void Dashboard::render(const Navigation& nav,const Controls& c,const Watering& j
       keys(cfg.outlet ? "-1 L":"-1 s","Done",cfg.outlet ? "+1 L":"+1 s",pressed);
     } else if (nav.page==Page::Meters) {
       const char* options[]={
-        "Alerts","Weekly watering","Next watering","Clear rain meter","Calib. FlowMet./Timing","Wi-Fi","Open-Meteo","Dev.Mode",
+        "Alerts","Weekly watering","Next watering","Clear rain meter","Calib. FlowMet./Timing","Wi-Fi","Open-Meteo","Dev.Mode","Web access",
         "Backlight","Screen timeout",
         "Rain retention","Rain memory","Rain cap",
         "Collect area","Water area","Minimum dose",
@@ -526,6 +524,7 @@ void Dashboard::render(const Navigation& nav,const Controls& c,const Watering& j
         const auto value=[&](const char* str,uint16_t color) {
           text(155-6*int(strlen(str)),y+3,str,color,shade);
         };
+        if (i==SetupRow::Web && wifi && wifi->web.ready) value(wifi->web.enabled ? "ON" : "OFF",cyan);
         if (i==SetupRow::Wifi && wifi && wifi->available)
           value(wifi->online() ? "ONLINE" : wifi->setup() ? "SETUP" : wifi->state==WifiState::Off ? "OFF" : "OFFLINE",wifi->online() ? cyan : amber);
         if (i==SetupRow::Weekly) value(cfg.timedWeekly() ? "TIMED" : w.enabled ? "ON" : "OFF",cfg.timedWeekly() ? amber : cyan);
@@ -588,7 +587,7 @@ void Dashboard::render(const Navigation& nav,const Controls& c,const Watering& j
           value(line,cyan);
         }
       }
-      keys(cfg!=f.settings ? "Cancel" : "Home","Next",nav.row==SetupRow::Save ? "Save" : (nav.row<=SetupRow::Test || nav.row==SetupRow::ClearStats || nav.row==SetupRow::FactoryReset) ? "Open" :
+      keys(cfg!=f.settings ? "Cancel" : "Home","Next",nav.row==SetupRow::Save ? "Save" : (nav.row<=SetupRow::Web || nav.row==SetupRow::ClearStats || nav.row==SetupRow::FactoryReset) ? "Open" :
            (nav.row==SetupRow::MaxFill || nav.row==SetupRow::MaxDrain) ? "" :
            nav.row==SetupRow::Timeout ? (cfg.screen.minutes==10 ? "Never" : "+1 min") :
            nav.row==SetupRow::Delay ? "+1 s" : (nav.row==SetupRow::Inlet || nav.row==SetupRow::Outlet) ? "Change" : "Edit",pressed);

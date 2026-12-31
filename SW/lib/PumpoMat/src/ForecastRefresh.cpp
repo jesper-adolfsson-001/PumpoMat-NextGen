@@ -6,7 +6,7 @@ namespace {
 constexpr int64_t interval=3*3600,lead=300;
 
 // Only look at local dates touched by the next five minutes. startUtc
-// resolves Stockholm's time changes using the scheduler's own clock rules.
+// resolves the controller zone's time changes using the scheduler's own clock rules.
 int64_t imminent(const Network& n,const Weekly& w,unsigned lastDay) {
   if (!w.enabled || !w.rain) return 0;
   const unsigned today=unsigned((n.utc+n.offsetMinutes()*60)/86400);
@@ -85,19 +85,21 @@ void ForecastRefresh::tick(Application& app,const Network& n,
   ui.refresh=changed=false;
   lastUtc=now;
   wasOnline=online;
-  if (!settings.weather.enabled || !configured || now<=0) {
+  const bool locating=external && settings.weather.zoneMode==WeatherSettings::Pending;
+  const bool lookup=locating && !settings.weather.enabled;
+  if ((!settings.weather.enabled && !lookup) || !configured || now<=0) {
     ui.state=!settings.weather.enabled ? "Off" : !configured ? "No scenario" : "No clock";
     busy=false;
     rainUm=-1;
     return;
   }
 
-  const auto start=imminent(n,settings.weekly,app.lastWateringDay());
+  const auto start=lookup ? 0 : imminent(n,settings.weekly,app.lastWateringDay());
   const bool pre=start && start!=prefetched;
   if (online && pre) prefetched=start;
   // Coalesce manual, periodic and pre-start triggers while a fetch is pending.
   if (!busy && online && (pre || manual || now>=nextRefresh)) {
-    reason=pre ? "pre-start" : manual ? "manual" : retries ? "retry" : updated ? "periodic" : "initial";
+    reason=lookup ? "location" : pre ? "pre-start" : manual ? "manual" : retries ? "retry" : updated ? "periodic" : "initial";
     if (pre || manual) retries=0;
     ++requests;
     ++sequence;
@@ -112,15 +114,24 @@ void ForecastRefresh::tick(Application& app,const Network& n,
   }
   if (busy && (!online || (!waiting && us>=completeUs))) {
     busy=false;
-    if (online && !failedRequest && pending.evaluate(settings.weather.policy(),now,now).ready()
-        && app.acceptRainForecast(revision,pending)) {
+    const bool usable=online && !failedRequest &&
+        (lookup || (pending.evaluate(settings.weather.policy(),now,now).ready() &&
+                    app.acceptRainForecast(revision,pending)));
+    const bool resolved=usable && locating && app.resolveZone(pending.locationZone());
+    if (usable && (!lookup || resolved)) {
+      if (lookup) {
+        ++successes;
+        clearCache();
+        ui.state="Off";
+        return;
+      }
       problem=nullptr;
       updated=started;
       ++successes;
       retries=0;
       nextRefresh=now+interval;
     } else {
-      if (external && online && !failedRequest) problem="Clock mismatch";
+      if (external && online && !failedRequest) problem=lookup ? "Zone pending" : "Clock mismatch";
       ++failures;
       constexpr int delays[]={60,300,900};
       if (!online) nextRefresh=now;

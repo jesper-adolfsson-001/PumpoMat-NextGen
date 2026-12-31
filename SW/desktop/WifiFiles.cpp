@@ -1,5 +1,6 @@
 #include "WifiFiles.h"
 #include <QDir>
+#include <QRandomGenerator>
 #include <QFile>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -63,6 +64,29 @@ bool decode(const QJsonObject& data,WifiCredentials& out) {
   std::strcpy(out.password,pass.constData());
   return (name.isEmpty() && pass.isEmpty()) || out.valid();
 }
+}
+
+bool WifiFiles::loadWeb(WebConfig& config) {
+  if (directory.isEmpty()) return true;
+  QJsonObject record;
+  if (!readRecord(directory,"web-access.dat",record)) return false;
+  if (record.isEmpty()) return true;
+  const auto secret=record["password"].toString().toLatin1();
+  if (!record["locked"].isBool() || secret.contains(char(0)) || !WebConfig::validPassword(secret.constData())) return false;
+  config.enabled=record["enabled"].toBool();
+  config.locked=record["locked"].toBool();
+  strcpy(config.password,secret.constData());
+  return true;
+}
+
+bool WifiFiles::saveWeb(const WebConfig& config) {
+  if (directory.isEmpty()) return true;
+  return writeRecord(directory,"web-access.dat",{{"enabled",bool(config.enabled)},{"locked",bool(config.locked)},
+    {"password",QString::fromLatin1(config.password)}});
+}
+
+void WifiFiles::randomWeb(uint8_t* dest,size_t n) {
+  while (n--) *dest++=uint8_t(QRandomGenerator::system()->generate());
 }
 
 bool WifiFiles::load(WifiConfig& config) {

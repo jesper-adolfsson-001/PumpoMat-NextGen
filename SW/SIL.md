@@ -37,8 +37,8 @@ Only new `milestone-*` tag pushes trigger publication. The workflow rebuilds the
 
 1. In **Setup → Open-Meteo**, set the location, enable **Use forecast** and select **Save setup**. Run the simulator at 1× with the current Windows time.
 2. In **Forecast...**, select **Live / Open-Meteo**. Choose **Force online** to use your PC connection directly, or **Follow virtual router** to require virtual Wi-Fi and internet as well.
-3. Select **Apply live forecast**. This sends the saved coordinates to Open-Meteo. The status shows the source, qualifying rainfall, last successful update and next regular attempt in UTC. A live forecast does not add water to the tank.
-4. Closing the dialog leaves live updates running. Apply **Simulated hourly rain**, save **Use forecast** off or exit to stop requests. The source returns to simulation on restart.
+3. Select **Apply live forecast**, then **Allow and remember** to permit sharing the saved location with Open-Meteo now and on future launches. **Cancel** keeps the existing source. The simulator remembers Live and its connection choice, including **Force offline**. When enabled and online, it requests a fresh forecast at startup without opening the dialog. The status shows the source, qualifying rainfall, last successful update and next regular attempt in UTC. A live forecast does not add water to the tank.
+4. Closing the dialog leaves live updates running. To pause requests, turn **Use forecast** off and save. To revoke permission and return to simulated weather on future launches, select **Simulated hourly rain** and choose **Apply and refresh**. Enabling Live again requires fresh permission. Simulated rain rows, response delays and faults remain session-only.
 
 **Check clock** means simulator time differs from Windows by more than five minutes. **Wait 1 min** limits repeated real requests. Network failures, invalid data or rate limiting retain the previous usable result until expiry. See [refresh timing](OPEN-METEO-PLAN.md#3-refresh-and-dispatch).
 
