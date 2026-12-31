@@ -1,4 +1,5 @@
 #include "NetworkHost.h"
+#include "PumpoMat.h"
 #include "OpenMeteo.h"
 #include <QJsonArray>
 #include <QTcpSocket>
@@ -59,6 +60,7 @@ static void weatherLoopback() {
   MeterRecord rec;
   rec.weather.enabled=1;
   rec.weather.latitude=rec.weather.longitude=0;
+  rec.weather.locate();
   r.configureMeters(rec);
   r.setClock(hour-60,true);
   r.forecast.useLive();
@@ -111,31 +113,24 @@ static void weatherLoopback() {
     client.poll(r); r.advance(10000);
     return r.forecast.successes==1;
   },2000));
-  CHECK(r.forecast.rainUm==2000);
+  CHECK(r.forecast.rainUm==2000 && r.network().offsetMinutes()==345);
   r.forecast.configure({});
   r.advance(10000);
   CHECK(!r.forecast.live() && r.forecast.rainUm==0);
-  // No live network traffic. A zone-only lookup omits hourly rain and does not
-  // enable the forecast or overwrite history.
+  // Upgrade a disabled Web 10.2 record with a pending lookup.
   Runtime zone;
   rec.weather.enabled=0;
-  rec.weather.locate();
+  strcpy(rec.weather.zone,"Asia/Kathmandu");
   zone.configureMeters(rec);
-  zone.setClock(hour,false);
+  zone.setClock(hour,true);
   zone.forecast.useLive();
   zone.advance(4200000);
+  zone.forecast.request();
+  zone.advance(50000);
   client.poll(zone);
-  CHECK(QTest::qWaitFor([&]{return server.hasPendingConnections();},2000));
-  auto socket=server.nextPendingConnection();
-  QByteArray query;
-  CHECK(QTest::qWaitFor([&]{query+=socket->readAll();return query.contains("\r\n\r\n");},2000));
-  CHECK(query.contains("timezone=auto") && !query.contains("hourly"));
-  QByteArray body=R"({"latitude":0,"longitude":0,"timezone":"Asia/Kathmandu","utc_offset_seconds":20700})";
-  socket->write("HTTP/1.1 200 OK\r\nContent-Length: "+QByteArray::number(body.size())+"\r\n\r\n"+body);
-  socket->disconnectFromHost();
-  CHECK(QTest::qWaitFor([&]{client.poll(zone);zone.advance(10000);return zone.network().offsetMinutes()==345;},2000));
-  CHECK(zone.forecast.rainUm==-1 && !zone.savedMeters().weather.enabled);
-
+  CHECK(!zone.forecast.ticket() && !zone.forecast.requests && !server.hasPendingConnections());
+  CHECK(zone.network().offsetMinutes()==345);
+  CHECK(!zone.scheduleController()->forecastSettings().weather.automatic());
 }
 
 // Explicit operator smoke test only. CI uses the loopback service above.
@@ -1010,9 +1005,9 @@ int main(int argc, char** argv) {
     bad[key]=181000001;
     weatherReview(bad,422);
   }
-  auto invalidZone=cfg;
-  invalidZone["zoneChoice"]="Unknown/Place";
-  weatherReview(invalidZone,422);
+  CHECK(initial["zoneChoice"]!="location");
+  for (auto name:{"Unknown/Place","location"})
+    weatherReview(QJsonObject{{"revision",initial["revision"]},{"zoneChoice",name}},422);
   auto token=weatherReview(cfg);
   CHECK(!saved.weather.enabled);
   request(savePath,409,true,true,origin,token);

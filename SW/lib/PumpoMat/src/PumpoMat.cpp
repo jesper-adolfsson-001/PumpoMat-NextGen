@@ -46,7 +46,9 @@ void Application::setup() {
   control.flow.settings.timing=stored.timing;
   control.flow.settings.timing.resolve(stored.tank);
   auto& cfg=control.flow.settings;
-  if (stored.weather.valid()) cfg.weather=stored.weather;
+  auto restoredWeather=stored.weather;
+  if (!restoredWeather.enabled && restoredWeather.automatic()) restoredWeather.manual();
+  if (restoredWeather.valid()) cfg.weather=restoredWeather;
   else control.storageWarning=true;
   applyZone();
   weatherPolicy=cfg.weather.policy();
@@ -387,30 +389,41 @@ void Application::navigate(unsigned edges,unsigned step) {
     dashboard.invalidate();
     return;
   }
-  if (nav.page==Page::Weather) {
+  if (nav.page==Page::Zone) {
     auto& editor=nav.weather;
     auto& w=nav.draft.weather;
     if (editor.zonePage) editor.chooseZone(w,left,middle,right);
-    else if (editor.editing) editor.edit(w,left,middle,right);
+    else if (left) { nav.page=Page::Meters; nav.saveFailed=false; }
+    else if (middle) editor.row=editor.row==0 && w.automatic() ? 2 : (editor.row+1)%3;
+    else if (right) {
+      if (editor.row==0) {
+        if (w.automatic()) w.manual();
+        else if (w.enabled && w.located()) w.locate();
+      } else if (editor.row==1) {
+        editor.openZone(w);
+      } else save(nav.draft,control.calibration);
+    }
+    dashboard.invalidate();
+    return;
+  }
+  if (nav.page==Page::Weather) {
+    auto& editor=nav.weather;
+    auto& w=nav.draft.weather;
+    if (editor.editing) editor.edit(w,left,middle,right);
     else if (left) { nav.page=Page::Meters; nav.saveFailed=false; }
     else if (middle) editor.row=(editor.row+1)%(dashboard.provider ? WeatherRow::Count : WeatherRow::Refresh);
     else if (right) {
       nav.saveFailed=false;
       switch (editor.row) {
-        case WeatherRow::Enable: w.enabled=!w.enabled; break;
+        case WeatherRow::Enable: w.setEnabled(!w.enabled); break;
         case WeatherRow::Location: editor.open(w); break;
         case WeatherRow::Hours: w.hours=w.hours==96 ? 6 : w.hours+6; break;
         case WeatherRow::Pop: w.minimumPop=w.minimumPop==100 ? 0 : w.minimumPop+5; break;
         case WeatherRow::Forget:
           w.latitude=w.longitude=WeatherSettings::unset;
-          w.enabled=0;
-          if (w.automatic()) w.locate();
+          w.setEnabled(false);
           break;
         case WeatherRow::Save: save(nav.draft,control.calibration); break;
-        case WeatherRow::Zone:
-          editor.zonePage=1;
-          editor.zoneCursor=0;
-          break;
         case WeatherRow::Refresh:
           if (dashboard.provider) dashboard.provider->refresh=true;
           break;
@@ -661,9 +674,11 @@ void Application::navigate(unsigned edges,unsigned step) {
           nav.weekRow=0;
           nav.page=Page::Weekly;
           break;
+        case SetupRow::Zone:
         case SetupRow::Weather:
-          nav.page=Page::Weather;
+          nav.page=nav.row==SetupRow::Zone ? Page::Zone : Page::Weather;
           nav.weather=WeatherEditor{};
+          nav.weather.legacyUtc=network && !network->zoneId && !network->stockholm;
           nav.saveFailed=false;
           break;
         case SetupRow::Wifi:
@@ -843,7 +858,7 @@ void Application::applyZone() {
 
 bool Application::resolveZone(unsigned id) {
   auto& w=control.flow.settings.weather;
-  if (w.zoneMode!=WeatherSettings::Pending || !LocalZone::name(id) || !network ||
+  if (!w.enabled || w.zoneMode!=WeatherSettings::Pending || !LocalZone::name(id) || !network ||
       nav.page!=Page::Home || job.active() || control.active() || control.draining()) return false;
   // Persist the result without invalidating the forecast that supplied it.
   const auto previous=w;

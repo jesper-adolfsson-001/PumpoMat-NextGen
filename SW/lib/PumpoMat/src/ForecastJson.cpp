@@ -73,7 +73,7 @@ void RainForecast::setZone(int offsetMinutes,const char* name) {
   }
 }
 
-bool parseForecast(const char* bytes,size_t length,int64_t received,RainForecast& result,bool zoneOnly) {
+bool parseForecast(const char* bytes,size_t length,int64_t received,RainForecast& result) {
   constexpr unsigned count=RainForecast::capacity;
   // Fixed arena sized for four hourly arrays, metadata, keys and unit strings.
   // Do not spend the arena on unrelated hourly fields such as snowfall.
@@ -82,11 +82,11 @@ bool parseForecast(const char* bytes,size_t length,int64_t received,RainForecast
   filter["longitude"]=true;
   filter["utc_offset_seconds"]=true;
   filter["timezone"]=true;
-  if (!zoneOnly) for (const char* key:{"time","rain","showers","precipitation_probability"}) {
+  for (const char* key:{"time","rain","showers","precipitation_probability"}) {
     filter["hourly_units"][key]=true;
     filter["hourly"][key]=true;
   }
-  DynamicJsonDocument doc(zoneOnly ? 1024 : 4*JSON_ARRAY_SIZE(count)+JSON_OBJECT_SIZE(40)+1024);
+  DynamicJsonDocument doc(4*JSON_ARRAY_SIZE(count)+JSON_OBJECT_SIZE(40)+1024);
   if (!doc.capacity() || filter.overflowed() ||
       deserializeJson(doc,bytes,length,DeserializationOption::Filter(filter),
                       DeserializationOption::NestingLimit(4)))
@@ -101,11 +101,6 @@ bool parseForecast(const char* bytes,size_t length,int64_t received,RainForecast
   if (offset < -12*3600 || offset > 14*3600 || offset%60) return false;
   RainForecast candidate(received);
   candidate.setZone(offset/60,root["timezone"].as<const char*>());
-  if (zoneOnly) {
-    if (!candidate.locationZone()) return false;
-    result=candidate;
-    return true;
-  }
   if (units["time"]!="unixtime" || units["rain"]!="mm" || units["showers"]!="mm" ||
       units["precipitation_probability"]!="%") return false;
   const JsonArrayConst times=hourly["time"],rain=hourly["rain"],showers=hourly["showers"];

@@ -414,6 +414,7 @@ Window::Window(const QString& settingsDir, bool enableNetwork) {
     w.zoneMode=stored.value("weather/zoneMode",0).toUInt();
     const auto zone=stored.value("weather/zone").toByteArray();
     qstrncpy(w.zone,zone.constData(),sizeof(w.zone));
+    if (!w.enabled && w.automatic()) w.manual(); // Web 10.2 compatibility
     if (!ok || !w.valid()) w=pumpomat::WeatherSettings{};
   }
   initial.word=stored.value("meters").toULongLong();

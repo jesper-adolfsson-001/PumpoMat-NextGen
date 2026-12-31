@@ -57,6 +57,8 @@ if(sil_python)
   add_dependencies(firmware_size esp32_check)
   add_test(NAME web_bundle_tests
     COMMAND "${sil_python}" "${PROJECT_SOURCE_DIR}/tools/test_web_bundle.py")
+  add_test(NAME esp32_partition_layout
+    COMMAND "${sil_python}" "${PROJECT_SOURCE_DIR}/tools/test_partition_layout.py")
   add_test(NAME firmware_size_tests
     COMMAND "${sil_python}" "${PROJECT_SOURCE_DIR}/tools/test_firmware_size.py")
 else()

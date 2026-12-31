@@ -71,7 +71,7 @@ void Window::openForecast() {
   auto form=new QFormLayout(d);
   form->setContentsMargins(20,18,20,18);
   form->setSpacing(10);
-  form->addRow(new QLabel("Choose Live for automatic time zone detection or forecasts."));
+  form->addRow(new QLabel("Location mode uses the time zone from live forecasts."));
   auto mode=makeDropdown("forecastSource");
   mode->addItems({"Simulated hourly rain","Live / Open-Meteo"});
   mode->setCurrentIndex(sim.forecast.live() ? 1 : 0);

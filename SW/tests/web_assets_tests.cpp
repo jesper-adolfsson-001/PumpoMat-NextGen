@@ -71,11 +71,15 @@ int main(int argc,char** argv) {
   const char* old="web/prior.pmw";
   Store store;
   CHECK(!store.select(webPin) && !store.size(0));
-  constexpr unsigned free=512*1024;
+  // Simulate the Web 10.3 data volume after budgeting one block per
+  // retained week, one replacement and two maximum-size web bundles.
+  constexpr unsigned free=640*1024-55*4096-2*maximum;
+  const unsigned required=reserve+((webBytesOnDisk+4095u)&~4095u)+8192u;
+  CHECK(required<=free);
   Input init(original);
-  CHECK(!store.install(init,webBytesOnDisk,webPin,reserve+webBytesOnDisk));
+  CHECK(!store.install(init,webBytesOnDisk,webPin,required-1));
   CHECK(init.offset==0 && !QFile::exists(live));
-  CHECK(store.install(init,webBytesOnDisk,webPin,free));
+  CHECK(store.install(init,webBytesOnDisk,webPin,required));
   CHECK(init.offset==webBytesOnDisk && store.select(webPin));
   Input repeat(original);
   CHECK(store.install(repeat,webBytesOnDisk,webPin,free) && repeat.offset==0);

@@ -250,7 +250,6 @@
       </form>
       <p role="status" id="planMessage"></p>
     </section>
-    <section id="locationPanel" hidden aria-label="Location and time"></section>
     <section id="controllerPanel" hidden aria-label="Controller">
       <div class="planCard">
         <div class="weatherHead"><h2>Controller</h2><strong id="panelState"></strong></div>
@@ -293,6 +292,26 @@
             </fieldset>
           </form>
         </details>
+        <details id="zoneSettings" hidden>
+          <summary>Time zone</summary>
+          <form id="locationPanel" aria-label="Time zone" autocomplete="off">
+            <div class="weatherHead"><h3>Controller clock</h3><button type="button" id="reloadZone">Reload saved</button></div>
+            <fieldset disabled>
+              <div class="zoneClock"><strong id="zoneName"></strong><span id="zoneClock"></span>
+                <p id="zoneStatus"></p>
+              </div>
+              <div class="planPair">
+                <label>Mode<select name="zoneMode">
+                  <option value="manual">Manual</option><option value="location" disabled>Location</option>
+                </select></label>
+                <label id="manualZone">Time zone<select name="zoneChoice"></select></label>
+              </div>
+              <p id="zoneHint"></p>
+              <button class="primary" id="reviewZone">Review time zone</button>
+            </fieldset>
+            <p id="zoneMessage" role="status"></p>
+          </form>
+        </details>
         <details id="maintenance">
           <summary>Maintenance</summary>
           <p>Open a prompt on the controller. Start, confirm or cancel there within 30 seconds.</p>
@@ -328,11 +347,7 @@
       <form id="weatherForm" class="planCard" autocomplete="off">
         <div class="weatherHead"><h2 id="weatherHeading">Open-Meteo</h2><button type="button" id="reloadWeather">Reload saved</button></div>
         <fieldset disabled>
-          <div class="zoneClock"><strong id="zoneName"></strong><span id="zoneClock"></span>
-            <p id="zoneStatus"></p>
-          </div>
-          <label>Time zone<select name="zoneChoice"><option value="auto">Automatic from location</option></select></label>
-          <p id="zoneHint"></p>
+          <label class="toggle"><input type="checkbox" name="enabled">Use forecast for watering</label>
           <div class="planPair">
             <label>Latitude<input type="number" name="latitude" min="-90" max="90" step="0.000001"></label>
             <label>Longitude<input type="number" name="longitude" min="-180" max="180" step="0.000001"></label>
@@ -341,14 +356,11 @@
               <span id="locationHint">Enter both coordinates to check the location.</span>
             </div>
           </div>
-          <div id="forecastOptions">
-          <label class="toggle"><input type="checkbox" name="enabled">Use forecast for watering</label>
           <div class="planPair">
             <label>Lookahead (h)<input type="number" name="hours" min="6" max="96" step="6" required></label>
             <label>Min. POP (%)<input type="number" name="minimumPop" min="0" max="100" step="5" required></label>
           </div>
           <p>Only hours at or above the minimum probability of precipitation count toward the watering deduction.</p>
-          </div>
           <button class="primary" id="reviewWeather">Review weather settings</button>
         </fieldset>
         <p id="weatherMessage" role="status"></p>

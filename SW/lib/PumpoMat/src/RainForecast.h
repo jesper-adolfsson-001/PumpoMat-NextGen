@@ -30,9 +30,17 @@ struct WeatherSettings {
   uint32_t zoneMode=Legacy;
   char zone[40]={};
   bool automatic() const { return zoneMode==Automatic || zoneMode==Pending; }
+  void manual() {
+    if (!zone[0]) strcpy(zone,"Europe/Stockholm");
+    zoneMode=Manual;
+  }
   void locate() {
-    if (!located()) { zoneMode=Automatic; zone[0]=0; }
-    else zoneMode=Pending;
+    if (enabled && located()) zoneMode=Pending;
+    else manual();
+  }
+  void setEnabled(bool on) {
+    enabled=on;
+    if (!on && automatic()) manual();
   }
   ForecastPolicy policy() const {
     ForecastPolicy p;
@@ -47,7 +55,7 @@ struct WeatherSettings {
   }
   bool valid() const {
     return zoneMode<=Pending && !zone[39] && (zone[0] ? LocalZone::find(zone)!=0 : zoneMode!=Manual) &&
-           (zoneMode!=Pending || located()) && enabled<=1 && policy().valid() &&
+           (!automatic() || (enabled && located())) && enabled<=1 && policy().valid() &&
            (located() || (!enabled && latitude==unset && longitude==unset));
   }
   bool operator!=(const WeatherSettings& other) const {

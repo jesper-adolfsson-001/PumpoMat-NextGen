@@ -13,7 +13,7 @@ The immediate constraint is **application flash**, especially with the optional 
 | watercontroller | 1,200,153 B | 1,206,736 B | 92.07% | 103,984 B | 54,512 B (16.6%) |
 | network_check | 1,262,709 B | 1,269,280 B | 96.84% | 41,440 B | 55,736 B (17.0%) |
 
-Both generated partition tables contain two 1,310,720-byte application slots. Each image must fit one slot. The separate 1,441,792-byte partition labelled `spiffs` holds [LittleFS statistics](src/Esp32Stats.cpp). Preserve both slots, NVS and history. The network check uses dummy configuration and must never be flashed. Actual private deployment settings may change the size.
+The optimization baseline used two 1,310,720-byte application slots and 1,441,792 bytes for LittleFS. [Web 10.3](WEB-PLAN.md#web-103--esp32-flash-layout) now provides 1,703,936 bytes per application slot and 655,360 bytes for [LittleFS statistics](src/Esp32Stats.cpp) and web assets. Each image must fit one slot. Preserve both slots, NVS and history. The network check uses dummy configuration and must never be flashed. Actual private deployment settings may change the size.
 
 PlatformIO reports linked sections. Use the length of the generated binary for the remaining space calculation. Static RAM excludes task stacks allocated at runtime, the optional 40,960-byte TFT framebuffer, Wi-Fi, TLS, HTTP and JSON heap allocations. Measure their combined peak.
 

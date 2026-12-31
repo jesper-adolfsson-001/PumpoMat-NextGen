@@ -16,7 +16,7 @@ constexpr const char* filename="/stats/pm3-week-%u.bin";
 constexpr const char* previous="/stats/pm2-week-%u.bin";
 constexpr const char* temp="/stats/pm2-week.tmp";
 #endif
-// The default esp32dev table calls the data partition "spiffs". Never
+// The PumpoMat table keeps the LittleFS partition label "spiffs". Never
 // reformat an existing filesystem (including an old SPIFFS volume) on error.
 bool erased(const esp_partition_t* partition) {
   uint8_t bytes[256];

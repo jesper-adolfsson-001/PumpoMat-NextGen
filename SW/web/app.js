@@ -396,16 +396,9 @@ function render() {
     setupActions();
   } else setupDialog.close();
   $('#weatherPanel').hidden = !forecastPage;
-  const locationPage = link.hash === '#setup' && session.weather;
-  $('#locationPanel').hidden = !locationPage;
+  const locationPage = !$('#controllerPanel').hidden && session.weather;
+  $('#zoneSettings').hidden = !locationPage;
   if (forecastPage || locationPage) {
-    const host = $(locationPage ? '#locationPanel' : '#weatherPanel');
-    if (weatherForm.parentElement !== host) host.append(weatherForm);
-    $('#weatherHeading').textContent = locationPage ? 'Location & Time' : 'Open-Meteo';
-    $('#reviewWeather').textContent = locationPage ? 'Review location & time' : 'Review weather settings';
-    $('#forecastOptions').hidden = locationPage && !(weatherDirty && weatherData &&
-      (wf.enabled.checked !== !!weatherData.enabled || wf.hours.valueAsNumber !== weatherData.hours ||
-       wf.minimumPop.valueAsNumber !== weatherData.minimumPop));
     renderZone();
     if (!weatherData || Date.now() - weatherReadAt >= 10000) loadWeather();
     weatherActions();
@@ -966,9 +959,37 @@ function mapLink(link, hint, lat, lon) {
   hint.hidden = valid;
 }
 
-const zoneNames = new Set(['UTC','Europe/Stockholm','Asia/Kathmandu','America/New_York',
+const zoneForm = $('#locationPanel'), zf = zoneForm.elements;
+let zoneData, zoneDirty = false;
+const regions = ['Africa','America','Antarctica','Arctic','Asia','Atlantic','Australia','Europe','Indian','Pacific'];
+const browserZones = new Set(['Europe/Stockholm','Asia/Kathmandu','America/New_York',
+  'Africa/Nairobi','Antarctica/McMurdo','Arctic/Longyearbyen','Atlantic/Reykjavik',
+  'Australia/Sydney','Indian/Maldives','Pacific/Auckland',
   ...(Intl.supportedValuesOf?.('timeZone') || [])]);
-for (const name of [...zoneNames].sort()) wf.zoneChoice.add(new Option(name, name));
+const zoneNames = [...browserZones].sort();
+for (const region of regions) {
+  const group = document.createElement('optgroup');
+  group.label = region;
+  for (const name of zoneNames) {
+    if (name.startsWith(region + '/')) group.append(new Option(name.replaceAll('_',' '), name));
+  }
+  if (group.children.length) zf.zoneChoice.append(group);
+}
+zf.zoneChoice.add(new Option('UTC', 'UTC'));
+
+function selectCurrentZone(name) {
+  const select = zf.zoneChoice;
+  const previous = select.querySelector('[data-current]');
+  if (previous && previous.value !== name) previous.remove();
+  select.value = name;
+  // A saved alias or a newer IANA city may be absent from this browser.
+  if (select.selectedIndex < 0) {
+    const current = new Option('Keep current · ' + name, name);
+    current.dataset.current = 'true';
+    select.prepend(current);
+    select.value = name;
+  }
+}
 
 function renderZone() {
   if (!snapshot) return;
@@ -977,7 +998,7 @@ function renderZone() {
   const stamp = new Date((utc + offset * 60) * 1000).toISOString();
   $('#zoneClock').textContent = utc > 0 ? stamp.slice(0,16).replace('T',' ') + ' · UTC' +
     (offset < 0 ? '−' : '+') + time(Math.abs(offset)) : 'Waiting for clock';
-  const data = weatherData;
+  const data = zoneData;
   $('#zoneStatus').textContent = !data ? '' : [
     data.zonePending ? (data.live ? 'Detection pending' : 'Detection needs Live / Open-Meteo in the simulator') : '',
     utc > 0 ? (data.rulesCovered ? 'Daylight saving ' + (data.daylight ? 'active' : 'inactive') :
@@ -985,10 +1006,22 @@ function renderZone() {
   ].filter(Boolean).join(' · ');
 }
 
+function showZoneChoice() {
+  const manual = zf.zoneMode.value === 'manual';
+  $('#manualZone').hidden = !manual;
+  zf.zoneChoice.disabled = !manual;
+  $('#zoneHint').textContent = !zoneData?.enabled ?
+    'Enable Open-Meteo in Forecast to use Location.' : manual ?
+    'This time zone controls watering and daily totals, even offline.' :
+    'Use the time zone from the forecast location. Turning off Open-Meteo keeps the current zone in Manual mode.';
+}
+
+function zoneMessage(text, error = false) {
+  $('#zoneMessage').textContent = text;
+  $('#zoneMessage').dataset.error = error;
+}
+
 function checkLocation() {
-  $('#zoneHint').textContent = wf.zoneChoice.value === 'auto' ?
-    'Automatic uses Open-Meteo even when watering forecasts are off. With no location the clock uses Stockholm.' :
-    'This time zone controls watering and daily totals, even offline.';
   mapLink($('#locationMap'), $('#locationHint'), wf.latitude.valueAsNumber, wf.longitude.valueAsNumber);
 }
 
@@ -997,6 +1030,11 @@ $('#areaHelp').onclick = event => event.currentTarget.focus();
 function clearWeather() {
   closeWeather();
   weatherForm.reset();
+  zoneForm.reset();
+  zoneForm.querySelector('fieldset').disabled = true;
+  zoneData = null;
+  zoneDirty = false;
+  zoneMessage('');
   for (const id of ['zoneName','zoneClock','zoneHint','zoneStatus']) $('#' + id).textContent = '';
   checkLocation();
   mapLink($('#areaMap'), $('#setLocation'));
@@ -1015,9 +1053,10 @@ function weatherMessage(text, error = false) {
 }
 
 function weatherActions() {
-  if ($('#weatherPanel').hidden && $('#locationPanel').hidden) return;
+  if ($('#weatherPanel').hidden && $('#zoneSettings').hidden) return;
   const ready = settingsReady() && !weatherBusy && !!weatherData;
-  $('#reloadWeather').disabled = weatherBusy;
+  $('#reloadZone').disabled = $('#reloadWeather').disabled = weatherBusy;
+  $('#reviewZone').disabled = !zoneDirty || !zoneData || !settingsReady() || weatherBusy;
   $('#refreshWeather').disabled = !ready || !weatherData.canRefresh || weatherDirty;
   $('#reviewWeather').disabled = !ready;
   if (weatherTicket && !settingsReady()) closeWeather();
@@ -1097,12 +1136,23 @@ async function loadWeather(reload = false) {
     mapLink($('#areaMap'), $('#setLocation'), data.latitudeE6 == null ? null : data.latitudeE6 / 1e6,
       data.longitudeE6 == null ? null : data.longitudeE6 / 1e6);
     $('#areaLinks').hidden = false;
-    if (!weatherDirty || reload) {
-      if (data.zoneChoice !== 'auto' && !zoneNames.has(data.zoneChoice)) {
-        zoneNames.add(data.zoneChoice);
-        wf.zoneChoice.add(new Option(data.zoneChoice, data.zoneChoice));
-      }
-      wf.zoneChoice.value = data.zoneChoice;
+    if (!zoneDirty || reload === 'zone') {
+      const location = data.zoneChoice === 'location';
+      const name = location ? snapshot.zone : data.zoneChoice;
+      selectCurrentZone(name);
+      zf.zoneMode.options[1].disabled = !data.enabled;
+      zf.zoneMode.value = location ? 'location' : 'manual';
+      zoneData = data;
+      zoneDirty = false;
+      zoneForm.querySelector('fieldset').disabled = false;
+      if (reload === 'zone' || $('#zoneMessage').dataset.error === 'true') zoneMessage('');
+      showZoneChoice();
+    } else if (data.revision !== zoneData.revision) {
+      zoneMessage('Settings changed. Reload the saved time zone.', true);
+      zf.zoneMode.options[1].disabled = !data.enabled;
+    }
+    renderZone();
+    if (!weatherDirty || reload === true) {
       wf.enabled.checked = data.enabled;
       wf.latitude.value = data.latitudeE6 === null ? '' : data.latitudeE6 / 1e6;
       wf.longitude.value = data.longitudeE6 === null ? '' : data.longitudeE6 / 1e6;
@@ -1110,10 +1160,9 @@ async function loadWeather(reload = false) {
       wf.hours.value = data.hours;
       wf.minimumPop.value = data.minimumPop;
       weatherData = data;
-      renderZone();
       weatherDirty = false;
       weatherForm.querySelector('fieldset').disabled = false;
-      if (reload || $('#weatherMessage').dataset.error === 'true') weatherMessage('');
+      if (reload === true || $('#weatherMessage').dataset.error === 'true') weatherMessage('');
     } else if (data.revision !== weatherData.revision) {
       weatherMessage('Saved settings changed. Reload saved settings before editing.',true);
     }
@@ -1124,6 +1173,7 @@ async function loadWeather(reload = false) {
       if (weatherData) weatherData.canRefresh = false;
       $('#weatherTotal').textContent = 'Forecast unavailable';
       $('#provider').textContent = $('#weatherWindow').textContent = '';
+      zoneMessage('Could not read the time zone. Reload saved settings.',true);
       weatherMessage('Could not load weather. Reload saved settings.',true);
     }
   } finally {
@@ -1135,37 +1185,50 @@ async function loadWeather(reload = false) {
   }
 }
 
+zoneForm.oninput = () => { zoneDirty = true; showZoneChoice(); zoneMessage(''); weatherActions(); };
+$('#reloadZone').onclick = () => loadWeather('zone');
+zoneForm.onsubmit = event => {
+  event.preventDefault();
+  if (!zoneData || !zoneDirty) return;
+  const zoneChoice = zf.zoneMode.value === 'location' ? 'location' : zf.zoneChoice.value;
+  weatherAction('review', {revision:zoneData.revision, zoneChoice}, true);
+};
 weatherForm.oninput = () => { checkLocation(); weatherDirty = true; weatherMessage(''); weatherActions(); };
 $('#reloadWeather').onclick = () => loadWeather(true);
 $('#backWeather').onclick = closeWeather;
 weatherDialog.oncancel = closeWeather;
 
-async function weatherAction(action, fields) {
+async function weatherAction(action, fields, zone = false) {
+  const message = zone ? zoneMessage : weatherMessage;
   const client = session;
-  if (!client || weatherBusy || !settingsReady() || !weatherData) return;
+  if (!client || weatherBusy || !settingsReady() || !(zone ? zoneData : weatherData)) return;
   weatherBusy = true;
+  zoneForm.querySelector('fieldset').disabled = true;
   weatherForm.querySelector('fieldset').disabled = true;
   weatherActions();
   try {
     const result = await settingsRequest(client, '/' + action, fields, 'weather');
     if (client !== session) return;
     if (action === 'review') {
-      if (!settingsReady() || ($('#weatherPanel').hidden && $('#locationPanel').hidden)) return;
-      $('#weatherTitle').textContent = $('#reviewWeather').textContent;
-      weatherTicket = result;
-      $('#weatherReview').textContent = (fields.enabled ? 'On' : 'Off') + ' \u00b7 ' + fields.hours +
+      if (!settingsReady() || (zone ? $('#zoneSettings').hidden : $('#weatherPanel').hidden)) return;
+      $('#weatherTitle').textContent = $(zone ? '#reviewZone' : '#reviewWeather').textContent;
+      weatherTicket = {...result, zone};
+      $('#weatherReview').textContent = zone ?
+        (fields.zoneChoice === 'location' ? 'Location · Use the time zone from Open-Meteo.' : 'Manual · ' + fields.zoneChoice) +
+        '\nThis changes the clock for watering and daily totals.' :
+        (fields.enabled ? 'On' : 'Off') + ' · ' + fields.hours +
         ' hours \u00b7 Minimum POP ' + fields.minimumPop + '%\n' +
         (fields.latitudeE6 === null ? 'No location' : fields.latitudeE6 / 1e6 + ', ' + fields.longitudeE6 / 1e6) +
         '\n\n' + (fields.enabled && result.live ? 'Live forecasts send this location to Open-Meteo.' :
           fields.enabled ? 'Using simulated weather.' : 'Watering will ignore forecast rain.') +
-        '\nTime zone: ' + (fields.zoneChoice === 'auto' ? 'Automatic' : fields.zoneChoice) +
-        (result.lookup ? '\nAutomatic detection sends coordinates to Open-Meteo when live access is available, even with watering forecasts off.' : '') +
+        (result.manualFallback ? '\nTime zone switches to Manual and keeps ' + snapshot.zone + '.' : '') +
         '\nChanging settings clears the cached forecast.';
       weatherDialog.showModal();
-      weatherExpiry = setTimeout(() => { closeWeather(); weatherMessage('Review expired. Review again.',true); },30000);
+      weatherExpiry = setTimeout(() => { closeWeather(); message('Review expired. Review again.',true); },30000);
     } else {
-      weatherMessage(action === 'save' ? ($('#locationPanel').hidden ? 'Weather settings saved.' : 'Location and time saved.') : 'Refresh requested.');
-      weatherDirty = false;
+      message(action === 'save' ? (zone ? 'Time zone saved.' : 'Weather settings saved.') : 'Refresh requested.');
+      if (zone) zoneDirty = false;
+      else weatherDirty = false;
       weatherReadAt = 0;
       if (action === 'save') {
         $('#weatherChart').replaceChildren();
@@ -1176,11 +1239,12 @@ async function weatherAction(action, fields) {
     }
   } catch (e) {
     if (client !== session) return;
-    weatherMessage(e instanceof AccessError ? e.message : 'Result unknown. Reload saved settings.',true);
+    message(e instanceof AccessError ? e.message : 'Result unknown. Reload saved settings.',true);
     if (!(e instanceof AccessError)) weatherData = null;
   } finally {
     if (client === session) {
       weatherBusy = false;
+      zoneForm.querySelector('fieldset').disabled = !zoneData;
       weatherForm.querySelector('fieldset').disabled = !weatherData;
       weatherActions();
     }
@@ -1194,14 +1258,14 @@ weatherForm.onsubmit = event => {
   const latitudeE6 = coordinate(wf.latitude), longitudeE6 = coordinate(wf.longitude);
   if ((latitudeE6 === null) !== (longitudeE6 === null) || (wf.enabled.checked && latitudeE6 === null))
     return weatherMessage('Enter both coordinates to enable the forecast.',true);
-  weatherAction('review',{revision:weatherData.revision,enabled:wf.enabled.checked,zoneChoice:wf.zoneChoice.value,
+  weatherAction('review',{revision:weatherData.revision,enabled:wf.enabled.checked,
     latitudeE6, longitudeE6, hours:wf.hours.valueAsNumber, minimumPop:wf.minimumPop.valueAsNumber});
 };
 $('#refreshWeather').onclick = () => weatherAction('refresh',{id:weatherData.revision});
 $('#saveWeather').onclick = () => {
   const reviewed = weatherTicket;
   closeWeather();
-  if (reviewed) weatherAction('save',reviewed);
+  if (reviewed) weatherAction('save',reviewed,reviewed.zone);
 };
 
 async function loadPlan(saved = false) {

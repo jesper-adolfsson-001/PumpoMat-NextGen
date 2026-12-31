@@ -337,7 +337,7 @@ void pollForecast(pumpomat::Application& app,const pumpomat::Network& net,
     portEXIT_CRITICAL(&guard);
     if (ticket) {
       const auto& loc=app.forecastSettings().weather;
-      WeatherRequest request{ticket,now+12000000,loc.latitude,loc.longitude,!loc.enabled};
+      WeatherRequest request{ticket,now+12000000,loc.latitude,loc.longitude};
       if (ensureWorker()) xQueueOverwrite(requests,&request);
       else source.receive(ticket,pumpomat::RainForecast{},net.utc,"No memory");
     }

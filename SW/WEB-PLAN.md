@@ -206,7 +206,7 @@ The SIL tests check that browser requests cannot control Dev.Mode even while the
 - The binary manifest starts with PMWEB, format 1, API 1 and a reserved zero byte. Four little-endian 32-bit sizes describe independent gzip streams for HTML, CSS, JavaScript and SVG. The last 32 bytes hold SHA-256 over the manifest and compressed bytes. Only the firmware-pinned digest can be served. A changed bundle requires a matching firmware build.
 - [WebAssets](src/WebAssets.cpp) selects a matching current or previous release at boot. It validates the manifest, bounds, exact EOF and digest before use. The HTTP adapter uses four fixed paths, explicit MIME types, gzip, Content-Length and no-store. Long transfers use 512-byte chunks outside the controller task. The original dashboard at / is independent of LittleFS. The setup hotspot stays separate.
 - The optional serial loader runs after the intro, before Wi-Fi and watering start. A normal boot does not wait for USB. A matching request checks free space, reclaims only an abandoned stage, writes and syncs the candidate, then verifies the stored bytes. Rename preserves a validated current bundle as prior before publishing the stage. A reset between renames can still select prior. Staging files are never published. No whole-partition upload or formatting of a nonblank volume is used.
-- The installer caps each package at 96 KiB. The preflight accounts for the rounded new file, 8 KiB allocation allowance and a provisional 128 KiB reserve in addition to existing usage. The measured 33,213-byte package requires 176,128 free bytes under this rule. Two complete bundles occupy 66,426 payload bytes and a third during staging brings that to 99,639 bytes before allocation overhead.
+- The installer caps each package at 96 KiB. The preflight accounts for the rounded new file, 8 KiB allocation allowance and a provisional 128 KiB reserve in addition to existing usage. The measured 33,993-byte package requires 176,128 free bytes under this rule. Two complete bundles occupy 67,986 payload bytes and a third during staging brings that to 101,979 bytes before allocation overhead.
 - Local tests cover packaged byte parity, USB framing, API mismatch, insufficient space, interrupted writes and renames, corruption, recovery, rollback, short transfers, response metadata, version changes and retained history. Edge loads the gzip streams using a loopback fixture with ESP32 capabilities. Physical USB, LittleFS power cuts and free space, network latency and heap measurements remain Web 12 bench work.
 
 ## Web 10.1 · Local authentication and QR pairing
@@ -220,15 +220,56 @@ The SIL tests check that browser requests cannot control Dev.Mode even while the
 
 ## Web 10.2 – Location & Time
 
+Historical design. [Web 10.4](#web-104--time-zone-simplification) supersedes the menu placement and independent lookup.
+
 - Keep UTC as the clock source. Use a single saved controller zone for Home, scheduled starts, daily rain, local history boundaries and alerts. Forecast blocks still describe the forecast site. Existing controllers keep their previous clock behaviour until configured.
 - In Setup, edit the location and select Automatic or a named manual zone. Preview coordinates in Maps. Show the effective zone, local clock, UTC offset, daylight saving and detection status. Use reviewed settings saves and reject stale drafts.
 - Automatic uses a validated Open-Meteo response for the saved coordinates. With forecast deductions off, request only a time zone lookup, then stop. Never publish lookup rain as credit. The simulator requires an explicitly selected live source. Preserve the previous clock while offline or pending. Clearing an automatic location restores Stockholm. Manual selection works offline without coordinates.
 - Store the IANA name with the controller settings. Use the pinned 2024–2040 rules offline, including fractional offsets, spring gaps and repeated hours. Preserve dated records and the last watering claim. Do not replay missed starts after a zone change. If a change lands on the scheduled minute, record a missed start through the existing claim path.
 - SIL checks cover lookup with forecasting off, stale responses, restart, disabled networking, manual override, invalid zones, clock transitions, duplicate watering protection, historical dates and browser review. Build both ESP32 profiles and run the desktop suite. Physical clock and NVS checks remain bench work.
 
+## Web 10.3 – ESP32 flash layout
+
+The local checkpoint `web-10.2-before-repartition` preserves the previous layout. [pumpomat-4mb.csv](pumpomat-4mb.csv) applies to the production, network check and statistics bench profiles. Each OTA slot gains 384 KiB. Both remain bootable and use 64 KiB aligned offsets. LittleFS retains the `spiffs` label used by the ESP32 adapter.
+
+| Region | Start | Size |
+|---|---:|---:|
+| Bootloader and partition table area | 0x000000 | 36 KiB |
+| NVS | 0x009000 | 20 KiB |
+| OTA selection | 0x00E000 | 8 KiB |
+| Application 0 | 0x010000 | 1,664 KiB |
+| Application 1 | 0x1B0000 | 1,664 KiB |
+| LittleFS for history and web files | 0x350000 | 640 KiB |
+| Core dump | 0x3F0000 | 64 KiB |
+
+**Deployment** requires a [fresh USB install](NETWORK.md#fresh-esp32-installation) on the empty development board. The second slot overlaps the former filesystem. Neither a normal firmware update nor controller Factory reset changes the table. No in-place migration is provided. Reverting to the previous layout also requires a clean installation with matching firmware, table and web assets.
+
+**SIL and build checks** validate the compiled table, checksum, slot alignment, boundaries, storage label and image fit. Test the capacity budget with retained weekly history and three web bundles. Exercise staging, rollback and recovery using the storage tests. Verify the real free space and flash behaviour on hardware before relying on the reserve.
+
+**Measured on the Web 10.3 build**
+
+| Profile | Image | Slot used | Free per slot | Growth before 64 KiB reserve |
+|---|---:|---:|---:|---:|
+| watercontroller | 1,239,520 B | 72.74% | 464,416 B | 398,880 B |
+| network_check | 1,241,952 B | 72.89% | 461,984 B | 396,448 B |
+
+The storage test budgets 55 four-KiB blocks for 54 weekly records plus one temporary replacement, 192 KiB for two prior packages at the 96 KiB limit, and 172 KiB for the current installation including reserve and allocation allowance. That leaves 56 KiB in this model. Three maximum-size bundles are **not** guaranteed to fit with these margins. The installer checks actual free space before staging. Use the bench to measure metadata and fragmentation on the device.
+
+## Web 10.4 – Time zone simplification
+
+This supersedes the Web 10.2 lookup policy. **Setup → Time zone** owns the controller clock on the web and TFT. The factory default is Manual, Europe/Stockholm. Manual opens at the current zone and works offline. The picker offers Africa, America, Antarctica, Arctic, Asia, Atlantic, Australia, Europe, Indian, Pacific and UTC. Preserve other names for saved records and forecast detection. The TFT retains the current region, initial and city until Next changes the selection. Location is available only with Open-Meteo on and saved coordinates. Explain how to enable it when unavailable.
+
+**Forecast → Open-Meteo** owns coordinates, map preview, watering forecast switch, lookahead and probability. Location uses the zone from a validated forecast for the current settings. Keep the current zone until a result is available. Simulated weather without zone metadata cannot detect a location. There is no separate time zone request.
+
+Turning off forecasting or forgetting coordinates switches Location to Manual while preserving the effective zone. Older disabled automatic configurations follow the same rule on load. Re-enabling forecasts leaves Manual selected. Keep the existing calendar, history and duplicate-start safeguards.
+
+**SIL verification** covers no requests when disabled, migration and restart, rejection of unavailable Location mode, delayed and stale replies, manual override, independent settings saves, TFT navigation and browser controls. Run the complete release and ESP32 build checks.
+
+**Web 10.4 measurement.** The controller uses 1,240,448 bytes (72.80%) with 463,488 bytes free per OTA slot. The network check uses 1,242,896 bytes (72.94%). The compressed web bundle is 33,993 bytes.
+
 ## Memory and storage
 
-Baseline from milestone 3 (`a9772fa`). Both builds have two 1,310,720-byte application slots. Keep both for later OTA. Budget against the smaller slot and review both builds at every phase.
+Baseline from milestone 3 (`a9772fa`). Both builds originally used two 1,310,720-byte slots. Web 10.3 increases both to 1,703,936 bytes. Budget against the smaller slot and review both builds at every phase.
 
 | Profile | Image B | Static RAM B | Free per slot B | Growth before 64 KiB reserve B |
 |---|---:|---:|---:|---:|
@@ -253,9 +294,9 @@ Baseline from milestone 3 (`a9772fa`). Both builds have two 1,310,720-byte appli
 
 **Web 10 measurement.** The default image uses 1,202,672 bytes of flash and 54,156 bytes of static RAM. The network check uses 1,219,744 and 54,188 bytes respectively. The latter leaves 90,976 bytes in the application slot, or 25,440 above the advisory 64 KiB reserve. Measure the private configuration separately before deployment.
 
-The [size report](tools/firmware_size.py) reads both generated partition tables and reports growth budget and statistics partition capacity in JSON and Markdown. The reserve is advisory. The network check uses dummy credentials and must never be flashed. Measure a real deployment profile before shipping.
+The [size report](tools/firmware_size.py) reads both generated partition tables and reports growth budget and shared LittleFS capacity in JSON and Markdown. The reserve is advisory. The network check uses dummy credentials and must never be flashed. Measure a real deployment profile before shipping.
 
-- The `spiffs` partition holds LittleFS and has 1,441,792 bytes total. [StatsStorage](lib/PumpoMat/src/Stats.h) allows 54 current weekly records of up to 458 bytes each, or 24,732 bytes of payload plus a temporary replacement. Legacy files, metadata, block allocation, fragmentation and recovery space also consume storage.
+- The `spiffs` partition holds LittleFS and has 655,360 bytes total as of Web 10.3. [StatsStorage](lib/PumpoMat/src/Stats.h) allows 54 current weekly records of up to 458 bytes each, or 24,732 bytes of payload plus a temporary replacement. Legacy files, metadata, block allocation, fragmentation and recovery space also consume storage.
 - Free capacity remains unmeasured. Use the [statistics bench](STATS-PLAN.md) on an isolated board with full retention. Reserve room for safe weekly replacement and interrupted updates. Measure compressed web assets and both old and staged bundles before approving filesystem deployment.
 - Use a dedicated web directory with a versioned manifest and an atomic switch after validation. Never upload a whole filesystem over user data. Keep an embedded recovery page and a compatible fallback for firmware rollback. If space is insufficient, reduce assets before considering a partition change.
 - Static RAM excludes stacks, heap, display buffers and TLS. Measure minimum free heap, largest allocation, stack margins and STOP latency with simultaneous browser traffic, weather refresh and history writes on hardware. Avoid overlapping TLS sessions.
@@ -279,6 +320,8 @@ Every phase extends automated SIL coverage. Run the full Release suite and compa
 | **Web 10 · ESP32 assets** | Compress, stream and atomically install compatible assets within measured storage limits. | Use filesystem fixtures for insufficient space, interrupted staging, corrupt manifests, recovery, history preservation and rollback. Check response types and cache invalidation. |
 | **Web 10.1 · Local authentication and QR pairing** | Persistent local password, optional anonymous read-only access, one-use TFT pairing, session management and password changes. | Verify reboot persistence, failed saves, wrong passwords, throttling, expiry, QR replay, revocation, role restrictions and browser reload. |
 | **Web 10.2 · Location & Time** | Shared controller clock, automatic detection, manual zones and offline persistence. | Clock, scheduling, storage, transport and browser checks. |
+| **Web 10.3 · Flash layout** | Two 1,664 KiB OTA slots and 640 KiB LittleFS. | Validate generated partitions, firmware fit, web staging and storage headroom. |
+| **Web 10.4 · Time zone simplification** | Manual or Location in Setup. Use the normal forecast for detection. | Disabled, restart, manual override, controller and browser tests. |
 | **Web 11 · Regression** | Automate browser journeys in CI and record resource changes. | Run phone and desktop flows against the same simulated controller, exercise slow links, repeated reconnects, long polling sessions and TFT conflicts. Run all existing suites. |
 | **Web 12 · Hardware** | Supervised device and phone validation, then release review. | Reproduce each bench scenario in SIL first. Repeat on hardware with isolated outputs, measure heap and latency, verify network loss, power interruption, asset recovery and retained history. Record hardware evidence separately. |
 

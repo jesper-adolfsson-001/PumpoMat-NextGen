@@ -485,8 +485,8 @@ static QJsonObject weatherData(const sil::Runtime& sim,const pumpomat::Applicati
   }
   bool dst=false;
   pumpomat::LocalZone::offset(pumpomat::LocalZone::find(net.zoneName()),net.utc,&dst);
-  return {{"zoneChoice",cfg.automatic() || (cfg.zoneMode==cfg.Legacy && !cfg.located()) ?
-                         QStringLiteral("auto") : QString::fromLatin1(net.zoneName())},
+  return {{"zoneChoice",cfg.automatic() ?
+                         QStringLiteral("location") : QString::fromLatin1(net.zoneName())},
           {"zonePending",cfg.zoneMode==cfg.Pending},{"daylight",dst},
           {"rulesCovered",pumpomat::LocalZone::covered(net.utc)},
           {"enabled",bool(cfg.enabled)},{"hours",int(cfg.hours)},{"minimumPop",int(cfg.minimumPop)},
@@ -502,27 +502,30 @@ static QJsonObject weatherData(const sil::Runtime& sim,const pumpomat::Applicati
 }
 
 static const char* parseWeather(const QJsonObject& fields,pumpomat::WeatherSettings& w) {
-  const auto lat=fields["latitudeE6"],lon=fields["longitudeE6"];
-  const bool blank=lat.isNull() && lon.isNull();
-  if (!fields["enabled"].isBool() || (!blank && (!lat.isDouble() || !lon.isDouble())))
-    return "Check location";
-  const auto old=w;
-  w.enabled=fields["enabled"].toBool();
-  w.hours=fields["hours"].toInt(-1);
-  w.minimumPop=fields["minimumPop"].toInt(-1);
-  w.latitude=lat.isNull() ? w.unset : lat.toInt(90000001);
-  w.longitude=lon.isNull() ? w.unset : lon.toInt(180000001);
-  const bool moved=w.latitude!=old.latitude || w.longitude!=old.longitude;
   if (fields.contains("zoneChoice")) {
     const auto choice=fields["zoneChoice"].toString().toUtf8();
-    if (choice=="auto") {
-      if (moved || !w.automatic()) w.locate();
+    if (choice=="location") {
+      if (!w.enabled || !w.located()) return "Enable Open-Meteo to use Location";
+      if (!w.automatic()) w.locate();
     } else {
       if (choice.contains(char(0)) || !pumpomat::LocalZone::find(choice.constData())) return "Unknown time zone";
       w.zoneMode=w.Manual;
       qstrncpy(w.zone,choice.constData(),sizeof(w.zone));
     }
-  } else if (moved && w.automatic()) w.locate();
+    return nullptr;
+  }
+  const auto lat=fields["latitudeE6"],lon=fields["longitudeE6"];
+  const bool blank=lat.isNull() && lon.isNull();
+  if (!fields["enabled"].isBool() || (!blank && (!lat.isDouble() || !lon.isDouble())))
+    return "Check location";
+  const auto old=w;
+  w.setEnabled(fields["enabled"].toBool());
+  w.hours=fields["hours"].toInt(-1);
+  w.minimumPop=fields["minimumPop"].toInt(-1);
+  w.latitude=lat.isNull() ? w.unset : lat.toInt(90000001);
+  w.longitude=lon.isNull() ? w.unset : lon.toInt(180000001);
+  const bool moved=w.latitude!=old.latitude || w.longitude!=old.longitude;
+  if (moved && w.automatic()) w.locate();
   if ((!lat.isNull() && !w.located()) || !w.valid()) return "Check location, hours and probability";
   return nullptr;
 }
@@ -640,7 +643,7 @@ int NetworkHost::settingsRequest(const QByteArray& resource,const QByteArray& ac
   if (action!="review") return 404;
   if (fields.size()>1024) return 400;
   auto draft=QJsonDocument::fromJson(fields).object();
-  if (draft.size()!=(weather ? (draft.contains("zoneChoice") ? 7 : 6) : setup ? setupFields(saved).size()+1 : scheduleFields(saved).size()+1)) return 400;
+  if (draft.size()!=(weather ? (draft.contains("zoneChoice") ? 2 : 6) : setup ? setupFields(saved).size()+1 : scheduleFields(saved).size()+1)) return 400;
   if (draft.take("revision").toString().toLatin1()!=revision) return 409;
   auto proposed=saved;
   if (const auto error=weather ? parseWeather(draft,proposed.weather) :
@@ -655,7 +658,7 @@ int NetworkHost::settingsRequest(const QByteArray& resource,const QByteArray& ac
   settingsExpires=now+30000;
   if (setup) return respond(200,{{"id",QString::fromLatin1(settingsTicket)},
       {"timed",proposed.timedWeekly()},{"pump",int(proposed.rainSetting())}});
-  if (weather) return respond(200,{{"lookup",proposed.weather.zoneMode==pumpomat::WeatherSettings::Pending},
+  if (weather) return respond(200,{{"manualFallback",saved.weather.automatic() && !proposed.weather.enabled},
       {"id",QString::fromLatin1(settingsTicket)},{"live",candidateLive}});
   const auto dose=app->previewSchedule(proposed);
   return respond(200,{{"id",QString::fromLatin1(settingsTicket)},{"day",int(dose.day)},

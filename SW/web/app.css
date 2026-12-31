@@ -271,7 +271,7 @@ dd {margin-top:6px;font-weight:650;font-size:24px;letter-spacing:-.4px;overflow-
 #weatherPanel {display:grid;grid-template-columns:1.25fr 1fr;gap:16px;margin-top:18px;align-items:start}
 .weatherHead {display:flex;align-items:center;justify-content:space-between;gap:8px}
 .weatherHead button,#backWeather {color:var(--accent);min-height:42px;font-size:14px}
-#weatherForm fieldset {border:0;padding:0;margin:0;min-width:0}
+#locationPanel fieldset,#weatherForm fieldset {border:0;padding:0;margin:0;min-width:0}
 #weatherForm .planPair {margin-bottom:12px}
 #weatherMessage,#weatherMessage[data-error=false] {color:var(--accent)}
 #weatherMessage[data-error=true] {color:#972919}
@@ -349,12 +349,17 @@ dd {margin-top:6px;font-weight:650;font-size:24px;letter-spacing:-.4px;overflow-
   #historyValue {font-size:24px}
 }
 
-#locationPanel,#controllerPanel {margin-top:18px}
+#controllerPanel {margin-top:18px}
 .zoneClock {margin-top:10px;background:#edf7f3;border-radius:12px;padding:14px 16px;overflow-wrap:anywhere}
 .zoneClock strong,.zoneClock span {display:block}
 .zoneClock span {font-variant-numeric:tabular-nums}
-#weatherForm select {text-overflow:ellipsis}
+#locationPanel select {text-overflow:ellipsis}
 #locationPanel fieldset {max-width:660px}
+#locationPanel .planPair {grid-template-columns:1fr 2fr}
+#zoneHint {margin:6px 0 14px}
+#zoneMessage {color:var(--accent)}
+#zoneMessage[data-error=true] {color:#972919}
+@media(max-width:540px) {#locationPanel .planPair {grid-template-columns:1fr}}
 #controllerPanel details {border-top:1px solid var(--rule)}
 #controllerPanel summary {cursor:pointer;padding:16px 0;font-weight:650}
 #panelState,#alertCount,#maintenance button,#events button,#backSetup {color:var(--accent);font-size:14px}

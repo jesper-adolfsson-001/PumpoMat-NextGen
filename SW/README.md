@@ -44,7 +44,7 @@ Use `.\build.ps1 -Release -Gui` to launch the simulator after verification. For 
 
 | Target | Entry point | Purpose |
 | --- | --- | --- |
-| ESP32 | `pio run -e watercontroller` | Build the application firmware |
+| ESP32 | `pio run -e watercontroller` | Build the application firmware. See [fresh USB installation](NETWORK.md#fresh-esp32-installation) when changing layouts. |
 | Network check | `pio run -e network_check` | Compile the optional network paths with dummy settings |
 | Stats flash bench | `pio run -e stats_flash_check` | Build the isolated [storage verification program](STATS-PLAN.md#stats-7-verification) for a spare ESP32 |
 | Desktop | `build/Release/PumpoMat.exe` | Interact with the virtual controller, board and water system |

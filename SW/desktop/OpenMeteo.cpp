@@ -19,11 +19,6 @@ QUrl endpoint(quint16 port,const pumpomat::WeatherSettings& settings) {
   query.addQueryItem("latitude",QString::number(settings.latitude/1e6,'f',6));
   query.addQueryItem("longitude",QString::number(settings.longitude/1e6,'f',6));
   query.addQueryItem("timezone","auto");
-  if (!settings.enabled) {
-    query.addQueryItem("forecast_days","1");
-    url.setQuery(query);
-    return url;
-  }
   query.addQueryItem("hourly","rain,showers,precipitation_probability");
   query.addQueryItem("timeformat","unixtime");
   query.addQueryItem("precipitation_unit","mm");
@@ -53,7 +48,7 @@ void OpenMeteo::poll(Runtime& runtime) {
   const auto now=runtime.network().utc;
   const auto& settings=runtime.savedMeters().weather;
   pumpomat::RainForecast candidate(now);
-  if ((!settings.enabled && settings.zoneMode!=settings.Pending) || !settings.valid() || !source.connected()) {
+  if (!settings.enabled || !settings.valid() || !source.connected()) {
     discard();
     source.receive(ticket,candidate,now,"Offline");
     return;
@@ -99,7 +94,7 @@ void OpenMeteo::poll(Runtime& runtime) {
   else if (reply->error()!=QNetworkReply::NoError || status!=200) error="Network error";
   else {
     const auto bytes=reply->readAll();
-    if (!pumpomat::parseForecast(bytes.constData(),bytes.size(),now,candidate,!settings.enabled)) error="Invalid data";
+    if (!pumpomat::parseForecast(bytes.constData(),bytes.size(),now,candidate)) error="Invalid data";
   }
   source.receive(ticket,candidate,now,error);
   discard();

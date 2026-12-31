@@ -45,9 +45,7 @@ void fetchWeather(const WeatherRequest& request,WeatherReply& reply) {
   std::unique_ptr<char[]> body(new(std::nothrow) char[limit+1]);
   if (!body) return;
   char query[224];
-  const int size=request.zoneOnly ?
-      snprintf(query,sizeof(query),"latitude=%.6f&longitude=%.6f&timezone=auto&forecast_days=1",
-               request.latitude/1e6,request.longitude/1e6) :
+  const int size=
       snprintf(query,sizeof(query),
       "latitude=%.6f&longitude=%.6f&hourly=rain,showers,precipitation_probability"
       "&timeformat=unixtime&timezone=auto&precipitation_unit=mm&forecast_hours=%u",
@@ -70,6 +68,6 @@ void fetchWeather(const WeatherRequest& request,WeatherReply& reply) {
   esp_http_client_cleanup(client); // Release TLS buffers before allocating the JSON arena.
   if (reply.error) return;
   reply.received=time(nullptr);
-  if (!pumpomat::parseForecast(body.get(),used,reply.received,reply.forecast,request.zoneOnly))
+  if (!pumpomat::parseForecast(body.get(),used,reply.received,reply.forecast))
     reply.error="Invalid data";
 }

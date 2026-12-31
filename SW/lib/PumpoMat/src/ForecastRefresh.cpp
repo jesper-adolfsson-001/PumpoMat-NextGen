@@ -52,6 +52,7 @@ void ForecastRefresh::clearCache() {
   ui.updated=updated=nextRefresh=prefetched=0;
   retries=0;
   rainUm=-1;
+  detectedZone=0;
 }
 
 void ForecastRefresh::reboot() {
@@ -85,21 +86,19 @@ void ForecastRefresh::tick(Application& app,const Network& n,
   ui.refresh=changed=false;
   lastUtc=now;
   wasOnline=online;
-  const bool locating=external && settings.weather.zoneMode==WeatherSettings::Pending;
-  const bool lookup=locating && !settings.weather.enabled;
-  if ((!settings.weather.enabled && !lookup) || !configured || now<=0) {
+  if (!settings.weather.enabled || !configured || now<=0) {
     ui.state=!settings.weather.enabled ? "Off" : !configured ? "No scenario" : "No clock";
     busy=false;
     rainUm=-1;
     return;
   }
 
-  const auto start=lookup ? 0 : imminent(n,settings.weekly,app.lastWateringDay());
+  const auto start=imminent(n,settings.weekly,app.lastWateringDay());
   const bool pre=start && start!=prefetched;
   if (online && pre) prefetched=start;
   // Coalesce manual, periodic and pre-start triggers while a fetch is pending.
   if (!busy && online && (pre || manual || now>=nextRefresh)) {
-    reason=lookup ? "location" : pre ? "pre-start" : manual ? "manual" : retries ? "retry" : updated ? "periodic" : "initial";
+    reason=pre ? "pre-start" : manual ? "manual" : retries ? "retry" : updated ? "periodic" : "initial";
     if (pre || manual) retries=0;
     ++requests;
     ++sequence;
@@ -114,24 +113,17 @@ void ForecastRefresh::tick(Application& app,const Network& n,
   }
   if (busy && (!online || (!waiting && us>=completeUs))) {
     busy=false;
-    const bool usable=online && !failedRequest &&
-        (lookup || (pending.evaluate(settings.weather.policy(),now,now).ready() &&
-                    app.acceptRainForecast(revision,pending)));
-    const bool resolved=usable && locating && app.resolveZone(pending.locationZone());
-    if (usable && (!lookup || resolved)) {
-      if (lookup) {
-        ++successes;
-        clearCache();
-        ui.state="Off";
-        return;
-      }
+    if (online && !failedRequest && pending.evaluate(settings.weather.policy(),now,now).ready() &&
+        app.acceptRainForecast(revision,pending)) {
+      if (external && settings.weather.zoneMode==WeatherSettings::Pending)
+        detectedZone=pending.locationZone();
       problem=nullptr;
       updated=started;
       ++successes;
       retries=0;
       nextRefresh=now+interval;
     } else {
-      if (external && online && !failedRequest) problem=lookup ? "Zone pending" : "Clock mismatch";
+      if (external && online && !failedRequest) problem="Clock mismatch";
       ++failures;
       constexpr int delays[]={60,300,900};
       if (!online) nextRefresh=now;
@@ -139,7 +131,10 @@ void ForecastRefresh::tick(Application& app,const Network& n,
       else { retries=0; nextRefresh=now+interval; }
     }
   }
+  // A valid forecast may arrive while the TFT is editing or a job is running.
+  // Keep the detection until idle, but never across a cache or revision change.
   const auto& value=app.currentRain(now);
+  if (detectedZone && (!value.ready() || app.resolveZone(detectedZone))) detectedZone=0;
   rainUm=value.ready() ? int64_t(value.rainUm) : -1;
   ui.state=!online ? "Offline" : busy ? "Fetching" : problem ? problem : retries ? "Retry pending" :
            updated && !value.ready() ? "Stale" : value.ready() ? (external ? "Open-Meteo" : "Simulated") : "Unavailable";

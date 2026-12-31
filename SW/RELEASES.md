@@ -8,7 +8,7 @@ Run `PumpoMat.exe` from the extracted directory. If the Microsoft Visual C++ run
 
 ## ESP32
 
-The firmware ZIP contains the `watercontroller` application, partition table, bootloader and OTA initialization image for the project's `esp32dev` configuration. The separate `network_check` build uses dummy settings and is excluded. No credentials are supplied. Match the target board and partition layout before flashing. No release job flashes hardware. SIL verification does not replace bench testing.
+The firmware ZIP contains the `watercontroller` application, partition table, bootloader and OTA initialization image for the project's `esp32dev` configuration. The separate `network_check` build uses dummy settings and is excluded. No credentials are supplied. Match the target board and partition layout before flashing. Web 10.3 changes the second OTA slot and LittleFS offsets. Follow the [fresh installation procedure](NETWORK.md#fresh-esp32-installation) for an empty board switching layouts. No release job flashes hardware. SIL verification does not replace bench testing.
 
 ## Reports
 

@@ -31,7 +31,7 @@ class ForecastRefresh {
   uint64_t completeUs=0;
   bool failedRequest=false;
  private:
-  unsigned revision=0,retries=0;
+  unsigned revision=0,retries=0,detectedZone=0;
   int64_t lastUtc=0,prefetched=0,started=0;
   uint64_t launched=0;
   bool external=false,waiting=false,switching=false;

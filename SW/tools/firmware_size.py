@@ -22,11 +22,24 @@ RAM = {".dram0.data", ".dram0.bss", ".noinit"}
 ENTRY = struct.Struct("<HBBII16sI")
 
 
-def partition_sizes(table):
+# Independent release contract for the generated binary. A fallback to the
+# board default can still fit today's firmware while moving the filesystem.
+LAYOUT = (
+    (1, 0x02, 0x009000, 0x005000, b"nvs"),
+    (1, 0x00, 0x00E000, 0x002000, b"otadata"),
+    (0, 0x10, 0x010000, 0x1A0000, b"app0"),
+    (0, 0x11, 0x1B0000, 0x1A0000, b"app1"),
+    (1, 0x82, 0x350000, 0x0A0000, b"spiffs"),
+    (1, 0x03, 0x3F0000, 0x010000, b"coredump"),
+)
+
+
+def partition_sizes(table, *, check_layout=False):
     """Return validated OTA sizes in subtype order and the optional stats capacity."""
     if len(table) % ENTRY.size:
         raise ValueError("truncated partition table")
-    slots, spans = {}, []
+    slots, spans, layout = {}, [], []
+    checksum = False
     stats_bytes = None
     for pos in range(0, len(table), ENTRY.size):
         row = table[pos:pos + ENTRY.size]
@@ -34,8 +47,9 @@ def partition_sizes(table):
             if table[pos:].strip(b"\xff"):
                 raise ValueError("unexpected records after terminator")
             break
-        magic, kind, subtype, start, size, label, _ = ENTRY.unpack(row)
+        magic, kind, subtype, start, size, label, flags = ENTRY.unpack(row)
         if magic == 0xebeb:
+            checksum = True
             if row[16:] != hashlib.md5(table[:pos], usedforsecurity=False).digest():
                 raise ValueError("partition checksum mismatch")
             if table[pos + ENTRY.size:].strip(b"\xff"):
@@ -46,6 +60,9 @@ def partition_sizes(table):
         if any(start < end and start + size > begin for begin, end in spans):
             raise ValueError("overlapping partitions")
         spans.append((start, start + size))
+        if check_layout and flags:
+            raise ValueError("unexpected PumpoMat partition flags")
+        layout.append((kind, subtype, start, size, label.rstrip(b"\0")))
         if kind == 1 and subtype == 0x82 and label.rstrip(b"\0") == b"spiffs":
             if stats_bytes is not None:
                 raise ValueError("duplicate statistics partition")
@@ -56,6 +73,8 @@ def partition_sizes(table):
             slots[subtype] = size
     if set(slots) != {0x10, 0x11}:
         raise ValueError("expected both OTA app slots")
+    if check_layout and (not checksum or tuple(layout) != LAYOUT):
+        raise ValueError("expected the checksummed PumpoMat 4 MiB partition layout")
     return [slots[0x10], slots[0x11]], stats_bytes
 
 
@@ -135,14 +154,14 @@ def run(*args):
     return subprocess.check_output(args, cwd=ROOT, encoding="utf-8", errors="replace").strip()
 
 
-def measure(profile, build, objdump):
+def measure(profile, build, objdump, *, check_layout=False):
     folder = build / profile
     for name in ("firmware.bin", "partitions.bin", "firmware.map", "firmware.elf"):
         path = folder / name
         if not path.is_file() or not path.stat().st_size:
             raise ValueError(f"missing or empty {name}")
     image = (folder / "firmware.bin").stat().st_size
-    slots, stats_bytes = partition_sizes((folder / "partitions.bin").read_bytes())
+    slots, stats_bytes = partition_sizes((folder / "partitions.bin").read_bytes(), check_layout=check_layout)
     free = min(slots) - image
     if free < 0:
         raise ValueError(f"image exceeds smallest app slot by {-free} bytes")
@@ -181,13 +200,13 @@ def summary(report):
         lines.append(f"| {name} | {p['image_bytes']:,} | {p['image_delta']:+,} | {slot:,} | "
                      f"{p['free_bytes']:,} | {p['image_bytes']/slot:.2%} | {p['ram']['bytes']:,} | "
                      f"{p['ram_delta']:+,} | {p['target_gap']:,} |")
-    lines.extend(["", "| Profile | Growth before 64 KiB reserve (B) | Statistics partition capacity (B) |",
+    lines.extend(["", "| Profile | Growth before 64 KiB reserve (B) | Shared LittleFS capacity (B) |",
                   "|---|---:|---:|"])
     for name, p in report["profiles"].items():
         size = p["stats_partition_bytes"]
         capacity = "unknown" if size is None else f"{size:,}"
         lines.append(f"| {name} | {p['growth_budget_bytes']:,} | {capacity} |")
-    lines.extend(["", "Partition capacity includes history and filesystem overhead. Free space requires a mounted device.",
+    lines.extend(["", "LittleFS capacity includes web bundles, history and filesystem overhead. Free space requires a mounted device.",
                   "", f"Changes relative to {BASE[:7]}. Positive deltas mean growth. "
                   "The 64 KiB reserve is advisory. Static RAM excludes runtime allocations.", ""])
     return "\n".join(lines)
@@ -204,13 +223,13 @@ def main():
     board = config["env:watercontroller"]
     revision = run("git", "rev-parse", "HEAD") if (ROOT.parent / ".git").exists() else "unversioned"
     # Track local firmware edits without including paths, credentials or compiler options.
-    modified = bool(run("git", "status", "--porcelain", "--", "src", "lib", "platformio.ini")) if revision != "unversioned" else None
+    modified = bool(run("git", "status", "--porcelain", "--", "src", "lib", "platformio.ini", board["board_build.partitions"])) if revision != "unversioned" else None
     report = {"firmware_modified": modified, "schema": 1, "revision": revision, "baseline": BASE, "target_bytes": TARGET,
               "versions": versions, "board": board["board"], "framework": board["framework"],
               "profiles": {}}
     for profile in BASELINE:
         try:
-            data = measure(profile, ROOT / ".pio/build", objdump)
+            data = measure(profile, ROOT / ".pio/build", objdump, check_layout=True)
             data["libraries"] = {}
             for library in sorted((ROOT / ".pio/libdeps" / profile).glob("*/.piopm")):
                 meta = json.loads(library.read_text(encoding="utf-8"))

@@ -8,10 +8,10 @@
 
 namespace pumpomat {
 struct Network;
-enum class Page { Home, Test, Meters, Volume, Alerts, Calibration, Dose, Review, Job, Wizard, RainEdit, ClearRain, Weekly, Days, WeekValue, ConfirmTimed, FactoryReset, Stats, TestHome, Wifi, ClearStats, StatsCleared, NextWatering, Weather, Web };
+enum class Page { Home, Test, Meters, Volume, Alerts, Calibration, Dose, Review, Job, Wizard, RainEdit, ClearRain, Weekly, Days, WeekValue, ConfirmTimed, FactoryReset, Stats, TestHome, Wifi, ClearStats, StatsCleared, NextWatering, Weather, Web, Zone };
 namespace SetupRow {
 enum : unsigned {
-  Alerts, Weekly, NextWatering, ClearRain, Wizard, Wifi, Weather, Test, Web,
+  Alerts, Weekly, NextWatering, ClearRain, Wizard, Wifi, Weather, Test, Web, Zone,
   Brightness, Timeout,
   Retention, Memory, Cap,
   CollectArea, WaterArea, Minimum,
@@ -31,12 +31,16 @@ namespace WeekRow {
 enum : unsigned { Enable, Units, Target, Days, Time, Rain, Save, Count };
 }
 namespace WeatherRow {
-enum : unsigned { Enable, Location, Hours, Pop, Forget, Save, Refresh, Zone, Count };
+enum : unsigned { Enable, Location, Hours, Pop, Forget, Save, Refresh, Count };
 }
 struct WeatherEditor {
   unsigned row=0,cursor=0;
-  bool editing=false,invalid=false;
+  bool editing=false,invalid=false,legacyUtc=false;
+  const char* zoneName(const WeatherSettings& w) const {
+    return w.zone[0] ? w.zone : legacyUtc ? "UTC" : "Europe/Stockholm";
+  }
   uint16_t zonePage=0,zoneCursor=0;
+  void openZone(const WeatherSettings&);
   void chooseZone(WeatherSettings&,bool left,bool middle,bool right);
   char coordinates[2][12]={};
   void open(const WeatherSettings&);

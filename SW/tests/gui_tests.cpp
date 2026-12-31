@@ -102,10 +102,19 @@ static void weatherPersistence() {
       next(17);
       next(1); edit(); // 54 h
       next(1); edit(); // 35%
-      next(WeatherRow::Zone-WeatherRow::Pop); edit();
+      next(WeatherRow::Save-WeatherRow::Pop); edit();
+      CHECK(!w.automatic());
+      next(1+SetupRow::Zone); edit();
       CHECK(win.frame().save("zone-choice.png"));
-      edit(); // Automatic for the synthetic location.
-      next(1+WeatherRow::Save); edit();
+      next(1); edit(); // Manual picker.
+      CHECK(win.frame().save("zone-region.png"));
+      edit();
+      CHECK(win.frame().save("zone-initial.png"));
+      edit();
+      CHECK(win.frame().save("zone-city.png"));
+      tap("key0");
+      next(2); edit(); // Switch to Location.
+      next(1); edit(); // Save.
       CHECK(w.zoneMode==WeatherSettings::Pending);
       CHECK(button("key0")->text().startsWith("Water"));
       CHECK(w.enabled && w.latitude==-1000000 && w.longitude==0);

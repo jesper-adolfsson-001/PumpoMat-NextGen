@@ -118,7 +118,7 @@ def test_only_saved_panel_edits_survive_a_power_cut(sil: Session):
         sil.boot()
         sil.advance(0.1)
         sil.press("middle")  # Setup
-        for _ in range(23):  # Outlet meter, after Wi-Fi, Open-Meteo, Dev.Mode and Web access.
+        for _ in range(24):  # Outlet meter, after Web access and Time zone.
             sil.press("middle")
         sil.press("right")
 

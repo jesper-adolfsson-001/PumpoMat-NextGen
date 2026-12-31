@@ -55,32 +55,58 @@ void WeatherEditor::edit(WeatherSettings& w,bool left,bool middle,bool right) {
 }
 
 namespace {
-// Group the embedded, sorted IANA list by region, then initial, for three keys.
+// Keep every IANA name for saved records and forecasts. Only the manual
+// picker restricts which regions can be offered as new choices.
+bool region(const char* name) {
+  static const char* const regions[]={"Africa/","America/","Antarctica/","Arctic/","Asia/",
+                                      "Atlantic/","Australia/","Europe/","Indian/","Pacific/"};
+  for (auto prefix:regions) if (!strncmp(name,prefix,strlen(prefix))) return true;
+  return false;
+}
+
 bool sameGroup(unsigned a,unsigned b,unsigned level) {
   const char* x=LocalZone::name(a);
   const char* y=LocalZone::name(b);
   if (!x || !y) return false;
   const char* sep=strchr(x,'/');
-  if (!sep) return !strchr(y,'/') && (level==1 || *x==*y);
-  return !strncmp(x,y,size_t(sep-x)+level);
+  return sep && !strncmp(x,y,size_t(sep-x)+level);
 }
+
+}
+
+void WeatherEditor::openZone(const WeatherSettings& w) {
+  zonePage=1;
+  zoneCursor=LocalZone::find(zoneName(w));
 }
 
 void WeatherEditor::chooseZone(WeatherSettings& w,bool left,bool middle,bool right) {
   if (left) { zonePage=0; return; }
   if (middle) {
-    if (zonePage==1 && zoneCursor==0) { zoneCursor=1; return; }
     unsigned next=zoneCursor+1;
-    while (zonePage<3 && sameGroup(zoneCursor,next,zonePage)) ++next;
-    if (zonePage==1) zoneCursor=LocalZone::name(next) ? next : 0;
-    else if (sameGroup(zoneCursor,next,zonePage-1)) zoneCursor=next;
-    else while (zoneCursor>1 && sameGroup(zoneCursor,zoneCursor-1,zonePage-1)) --zoneCursor;
+    if (zonePage==1) {
+      // The sorted database interleaves legacy aliases with region names.
+      while (sameGroup(zoneCursor,next,1)) ++next;
+      for (;;++next) {
+        const char* name=LocalZone::name(next);
+        if (!name) { next=1; name=LocalZone::name(next); }
+        if (region(name) || !strcmp(name,"UTC")) break;
+      }
+    } else {
+      while (zonePage==2 && sameGroup(zoneCursor,next,2)) ++next;
+      if (!sameGroup(zoneCursor,next,zonePage-1)) {
+        next=zoneCursor;
+        while (next>1 && sameGroup(zoneCursor,next-1,zonePage-1)) --next;
+      }
+    }
+    // Returning to the current region or initial restores the selected city.
+    const unsigned saved=LocalZone::find(zoneName(w));
+    zoneCursor=zonePage<3 && sameGroup(next,saved,zonePage) ? saved : next;
   } else if (right) {
-    if (!zoneCursor) w.locate();
-    else if (zonePage<3) { ++zonePage; return; }
-    else {
+    const char* name=LocalZone::name(zoneCursor);
+    if (zonePage<3 && region(name)) { ++zonePage; return; }
+    if (strcmp(name,"UTC")==0 || zonePage==3) {
       w.zoneMode=w.Manual;
-      strcpy(w.zone,LocalZone::name(zoneCursor));
+      strcpy(w.zone,name);
     }
     zonePage=0;
   }
@@ -90,24 +116,45 @@ void Dashboard::weatherPanel(const Navigation& nav,unsigned pressed) {
   const auto& editor=nav.weather;
   const auto& w=nav.draft.weather;
   if (editor.zonePage) {
-    text(6,22,"Controller time zone",cyan);
-    if (!editor.zoneCursor) {
-      text(6,46,"Automatic",white);
-      text(6,68,"Sends location to",amber);
-      text(6,81,"Open-Meteo when live",amber);
+    const char* name=LocalZone::name(editor.zoneCursor);
+    const char* slash=strchr(name,'/');
+    char label[42];
+    if (editor.zonePage==1 && region(name)) {
+      text(6,22,"Region",cyan);
+      snprintf(label,sizeof(label),"%.*s",int(slash-name),name);
+    } else if (editor.zonePage==2) {
+      text(6,22,"City initial",cyan);
+      snprintf(label,sizeof(label),"Starts with %c",slash[1]);
     } else {
-      const char* name=LocalZone::name(editor.zoneCursor);
-      const char* slash=strchr(name,'/');
-      char label[42];
-      if (editor.zonePage==1) snprintf(label,sizeof(label),"%.*s",slash ? int(slash-name) : 5,slash ? name : "Other");
-      else if (editor.zonePage==2) snprintf(label,sizeof(label),"Starts with %c",slash ? slash[1] : name[0]);
-      else snprintf(label,sizeof(label),"%s",name);
-      char first[23];
-      snprintf(first,sizeof(first),"%.22s",label);
-      text(6,48,first,white);
-      if (strlen(label)>22) text(6,62,label+22,white);
+      text(6,22,editor.zonePage==1 && strcmp(name,"UTC") ? "Keep current" : "Time zone",cyan);
+      snprintf(label,sizeof(label),"%s",name);
     }
+    char first[23];
+    snprintf(first,sizeof(first),"%.22s",label);
+    text(6,48,first,white);
+    if (strlen(label)>22) text(6,62,label+22,white);
     keys("Back","Next","Select",pressed);
+    return;
+  }
+  if (nav.page==Page::Zone) {
+    const bool location=w.automatic(), available=w.enabled && w.located();
+    const char* zone=editor.zoneName(w);
+    const int y=editor.row==0 ? 20 : editor.row==1 ? 39 : 71;
+    d.fillRect(2,y,156,editor.row==1 ? 26 : 13,teal);
+    text(6,23,"Mode",white,editor.row==0 ? teal : 0);
+    text(96,23,location ? "Location" : "Manual",cyan,editor.row==0 ? teal : 0);
+    char first[24];
+    snprintf(first,sizeof(first),"%.23s",zone);
+    text(6,42,first,white,editor.row==1 ? teal : 0);
+    if (strlen(zone)>23) text(6,54,zone+23,white,editor.row==1 ? teal : 0);
+    text(6,74,"Save settings",white,editor.row==2 ? teal : 0);
+    if (nav.saveFailed) text(6,94,"Save failed",amber);
+    else if (!available) {
+      text(6,88,"Location needs",muted);
+      text(6,99,"Open-Meteo on + coords",muted);
+    } else text(6,94,w.zoneMode==w.Pending ? "Awaiting forecast" :
+                location ? "From Open-Meteo" : "Manual time zone",muted);
+    keys("Back","Next",editor.row==2 ? "Save" : editor.row==1 ? "Edit" : available ? "Change" : "",pressed);
     return;
   }
   if (editor.editing) {
@@ -124,7 +171,7 @@ void Dashboard::weatherPanel(const Navigation& nav,unsigned pressed) {
     keys("Cancel",editor.cursor==21 ? "Done" : "Next",editor.cursor%11 ? "+1" : "Sign",pressed);
     return;
   }
-  const char* names[]={"Use forecast","Location","Lookahead","Min PoP","Forget location","Save setup","Refresh now","Time zone"};
+  const char* names[]={"Use forecast","Location","Lookahead","Min PoP","Forget location","Save setup","Refresh now"};
   static_assert(sizeof(names)/sizeof(*names)==WeatherRow::Count,"Missing weather row");
   for (unsigned i=0;i<(provider ? WeatherRow::Count : WeatherRow::Refresh);++i) {
     const int y=17+i*10;
@@ -132,8 +179,6 @@ void Dashboard::weatherPanel(const Navigation& nav,unsigned pressed) {
     d.fillRect(2,y,156,10,bg);
     text(6,y+3,names[i],i==WeatherRow::Forget ? amber : white,bg);
     char value[12]={};
-    if (i==WeatherRow::Zone) strcpy(value,w.zoneMode==w.Pending ? "Pending" : w.automatic() ? "Auto" :
-                                          w.zoneMode==w.Legacy ? "Default" : "Manual");
     if (i==WeatherRow::Enable) strcpy(value,w.enabled ? "ON" : "OFF");
     if (i==WeatherRow::Location) strcpy(value,w.located() ? "Set" : "Unset");
     if (i==WeatherRow::Hours) snprintf(value,sizeof(value),"%u h",unsigned(w.hours));
@@ -147,11 +192,10 @@ void Dashboard::weatherPanel(const Navigation& nav,unsigned pressed) {
     else snprintf(status,sizeof(status),"%s",provider->state);
   }
   const char* hint=nav.saveFailed ? "Save failed. Try again" : !w.valid() ? "Set location first" :
-      editor.row==WeatherRow::Zone ? (w.zone[0] ? w.zone : "Europe/Stockholm") :
       editor.row==WeatherRow::Forget ? "Clears on save" :
       editor.row==WeatherRow::Location ? "Live sends location" : status;
   text(6,101,hint,nav.saveFailed || !w.valid() ? amber : muted);
-  const char* actions[]={"Change","Edit","+6 h","+5%","Clear","Save","Refresh","Edit"};
+  const char* actions[]={"Change","Edit","+6 h","+5%","Clear","Save","Refresh"};
   keys("Back","Next",actions[editor.row],pressed);
 }
 }

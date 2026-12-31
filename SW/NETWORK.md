@@ -41,11 +41,12 @@ Choose **Stats**, select a period and tap a bar for its breakdown. **Older** and
 
 Open the **Forecast** tab or follow the arrow on the Home forecast card. Operator access is required for the chart and location settings. Each six-hour row shows qualifying rain in green, total precipitation from rain and showers, and peak hourly probability. Times follow the forecast location when available. **Refresh** asks the active source for a new forecast using the saved settings. A valid cached forecast can still be used while offline.
 
-### Location & Time
+### Time zone
 
-In the simulator web app, open **Setup → Location & Time**. The same location and clock selection are available alongside the Open-Meteo options on **Forecast**. Review and save while the controller is idle on Home. For the ESP32 use the physical **Setup → Open-Meteo → Time zone** picker, then **Save setup**. Choose Automatic or browse a region, initial and zone. Existing installations retain their clock until configured.
+Open **Setup → Time zone** in the simulator browser or on the controller. The factory default is **Manual → Europe/Stockholm**. In the browser, review and save with the controller idle on Home. On the TFT, Edit opens at the current region. Select advances through the current initial and city, and Next cycles the choices at each level. Select UTC directly from the region list. Finish with Save settings. The browser groups cities by region and preselects the saved zone. Older aliases can be kept without becoming new choices.
 
-- **Automatic** uses the saved coordinates. With forecast watering off, a location-only request sends the coordinates to Open-Meteo when live access is available. With it on, the regular forecast supplies the zone. The simulator needs the live source and consent in its Forecast window. Replay and offline operation retain the previous clock while detection is pending. Clearing the automatic location restores Stockholm.
+- **Location** is available after enabling and saving **Use forecast for watering** with coordinates in Open-Meteo. The controller keeps its current zone until a valid live forecast provides the new one. On Windows, choose Live in the simulator Forecast window and grant consent. Simulated rain has no location metadata.
+- Disabling Open-Meteo or forgetting coordinates returns the clock to Manual with the last zone intact. Enabling forecasts again leaves Manual selected. No location requests are issued while forecasts are off.
 - **Manual** works without a location or network. A clock source is still required to know the current UTC instant. The controller applies local rules for 2024 through 2040. Update the firmware if time zone legislation changes or before the rules expire. Outside that range the table holds its nearest end offset.
 - Home, daily totals and scheduled watering use the controller clock. Forecast intervals use the forecast location. A repeated hour can only claim one watering for a date. Changing the zone directly into a due minute records a missed start to prevent an unexpected pump run. Earlier records retain their original dates.
 
@@ -202,6 +203,18 @@ Choose a 2.4 GHz router or enter the name manually. The controller keeps the las
 Older builds used `PM_SSID` and `PM_PASSWORD`. These are ignored. Provision once on the TFT after upgrading. The Wi-Fi record uses the separate `pmwifi` NVS namespace. This build does not enable flash encryption. Review storage protection before deployment.
 
 The ESP32 server starts disabled on a fresh standard build. Enable it under **Setup → Web access**. Use port 80 at the TFT address. Configuring a private `PM_DEVICE_KEY` of at least 16 characters enables the legacy write routes and changes the first-boot server default. The web password is generated separately. Keep verbose HTTP logging disabled to avoid recording form data. Set `PM_NTP` to change the time server. A configured HTTPS URL, bearer token and trusted CA PEM also enable the 30-second cloud exchange once the clock is valid. Only the firmware loop applies commands.
+
+### Fresh ESP32 installation
+
+Web 10.3 changes the flash map on 4 MiB ESP32 boards. The old filesystem overlaps the expanded second app slot. For an empty development controller, use a one-time clean USB installation. **Erase removes all settings, credentials, statistics and web files.** Disconnect pump and valve outputs, confirm the board and port, and close the serial monitor. Run each command from SW, replacing COM5 with the verified port. Proceed only if the previous step succeeded.
+
+```powershell
+pio run -e watercontroller
+pio run -e watercontroller -t erase --upload-port COM5
+pio run -e watercontroller -t upload --upload-port COM5
+```
+
+Then install the matching web bundle below, configure Wi-Fi and enable web access on the controller. The controller can initialize blank LittleFS on first write. Do not erase on routine updates with the same layout. Controller Factory reset cannot change the partition table. Returning to an older layout requires another clean installation.
 
 ### ESP32 Sprinkl assets
 

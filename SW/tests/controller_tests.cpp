@@ -511,7 +511,73 @@ void doseDisplay() {
   CHECK(f.board.text.find("WATER NOW")!=std::string::npos);
 }
 
+static void zonePicker() {
+  WeatherSettings w;
+  WeatherEditor editor;
+  auto current=[&]() { return std::string(LocalZone::name(editor.zoneCursor)); };
+  auto next=[&]() { editor.chooseZone(w,false,true,false); };
+  auto select=[&]() { editor.chooseZone(w,false,false,true); };
+  auto back=[&]() { editor.chooseZone(w,true,false,false); };
+
+  editor.openZone(w);
+  CHECK(current()=="Europe/Stockholm");
+  editor.legacyUtc=true;
+  editor.openZone(w);
+  CHECK(current()=="UTC");
+  editor.legacyUtc=false;
+  editor.openZone(w);
+  for (const char* expected:{"Europe","Indian","Pacific","UTC","Africa","America",
+                            "Antarctica","Arctic","Asia","Atlantic","Australia"}) {
+    CHECK(editor.zonePage==1 && current().substr(0,current().find('/'))==expected);
+    next();
+  }
+  CHECK(current()=="Europe/Stockholm");
+  select();
+  CHECK(editor.zonePage==2 && current()=="Europe/Stockholm");
+  select();
+  CHECK(editor.zonePage==3 && current()=="Europe/Stockholm");
+  next();
+  CHECK(current()!="Europe/Stockholm" && current().find("Europe/S")==0);
+  back();
+  CHECK(!editor.zonePage && !w.zone[0]);
+  editor.openZone(w);
+  next(); next(); next();
+  CHECK(current()=="UTC");
+  select();
+  CHECK(!editor.zonePage && !strcmp(w.zone,"UTC"));
+  editor.openZone(w);
+  CHECK(current()=="UTC");
+  next();
+  CHECK(current()=="Africa/Abidjan");
+  select(); select(); select();
+  CHECK(!strcmp(w.zone,"Africa/Abidjan"));
+
+  for (const char* name:{"Asia/Kathmandu","America/Argentina/Buenos_Aires","Pacific/Auckland"}) {
+    strcpy(w.zone,name);
+    editor.openZone(w);
+    CHECK(current()==name);
+    select(); select();
+    CHECK(editor.zonePage==3 && current()==name);
+    select();
+    CHECK(!strcmp(w.zone,name));
+  }
+  for (const char* name:{"Etc/GMT+2","US/Eastern","CET","Canada/Pacific","Brazil/East"}) {
+    strcpy(w.zone,name);
+    CHECK(w.valid());
+    editor.openZone(w);
+    CHECK(current()==name);
+    select();
+    CHECK(!editor.zonePage && !strcmp(w.zone,name));
+    editor.openZone(w);
+    next();
+    CHECK(current()!=name);
+    back();
+    CHECK(!strcmp(w.zone,name));
+  }
+}
+
 int main() {
+  zonePicker();
   calendarBoundaries();
   weatherSettings();
   alertIds();
