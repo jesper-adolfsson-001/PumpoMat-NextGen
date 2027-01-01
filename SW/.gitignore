@@ -1,7 +1,9 @@
 .pio/
 /build/
 /.venv/
+*.pmu
 __pycache__/
 .pytest_cache/
 
 /src/NetworkConfig.h
+/src/OtaOwner.h

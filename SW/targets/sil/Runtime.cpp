@@ -1,4 +1,5 @@
 #include "Runtime.h"
+#include "VirtualOta.h"
 #include "HeadlessDisplay.h"
 #include <algorithm>
 #include <cmath>
@@ -79,7 +80,7 @@ struct Runtime::State final : Hal, HeadlessDisplay {
   uint64_t profile = 0;
   Time rampStart = 0, rampEnd = 0;
   int fromMv = 0, toMv = 0;
-  bool frozen = false;
+  bool frozen = false, restart = false;
   bool pins[5] = {};
   Backlight pwm;
   Board hardware;
@@ -122,8 +123,43 @@ struct Runtime::State final : Hal, HeadlessDisplay {
   static VOID WINAPI execute(void* context) {
     auto& s = *static_cast<State*>(context);
     try {
+      auto* ota=s.owner.otaStorage.get();
+      if (ota) {
+        ota->boot();
+        if (ota->phase()==VirtualOta::Phase::Trial) {
+          // The simulated board clock continues even if the MCU hangs.
+          s.owner.at(plus(s.time,10000000),[boot=s.owner.bootId()](Runtime& runtime) {
+            if (runtime.bootId()==boot && runtime.otaStorage->phase()==VirtualOta::Phase::Trial)
+              runtime.resetMcu();
+          });
+        }
+        if (ota->phase()==VirtualOta::Phase::Recovery) {
+          s.record("system","OTA recovery required");
+          auto& d=s.display();
+          s.startBacklight(100);
+          d.fillScreen(0);
+          d.introFont(false);
+          d.setTextColor(0xffff,0);
+          d.setCursor(5,40);
+          d.print("USB recovery required");
+          d.keyLabels("","","");
+          d.present(0,0,160,128);
+          for (;;) { s.frozen=true; s.wait(0); }
+        }
+      }
       s.app=std::make_unique<Application>(s,&s.network);
       s.app->setup();
+      // SIL readiness barrier. Never dispatch the controller during a trial.
+      if (ota && ota->phase()==VirtualOta::Phase::Trial) {
+        s.wait(100000);
+        const bool safe=!s.pins[unsigned(Output::Pump)] && !s.pins[unsigned(Output::Valve)] &&
+                        !s.pins[unsigned(Output::PumpRearm)] && !s.pins[unsigned(Output::ValveRearm)];
+        ota->confirm(safe && !s.app->settingsFault());
+        if (ota->result()!=VirtualOta::Result::Installed) {
+          s.restart=true;
+          s.wait(0);
+        }
+      }
       for (;;) {
         s.syncClock();
         auto& source=s.owner.forecast;
@@ -133,6 +169,18 @@ struct Runtime::State final : Hal, HeadlessDisplay {
         if (prior.state!=source.ui.state || prior.updated!=source.ui.updated)
           s.app->forecastStatusChanged();
         s.app->loop();
+        if (ota) {
+          // An input can change during the final loop delay. Let STOP and
+          // changed interlocks run through the controller before committing.
+          if (!s.app->firmwareUpdate().pending() ||
+              (s.network.pending==Command::None && s.read(Input::RearmKey) &&
+               s.read(Input::ValveKey) && s.read(Input::HighOk) && s.read(Input::FieldOk))) {
+            if (ota->step(*s.app)) {
+              s.wait(1000); // Boot selection is durable before the reset.
+              s.restart=true;
+            }
+          }
+        }
         ++s.completed;
         s.wait(0);
       }
@@ -199,6 +247,12 @@ Runtime::Runtime(Display* target, Time clockOffsetUs, Timing config)
   reset();
 }
 Runtime::~Runtime() = default;
+
+void Runtime::mountOta(std::unique_ptr<VirtualOta> storage) {
+  if (state->started || state->running || otaStorage || !storage)
+    throw std::logic_error("Mount virtual OTA storage once before boot");
+  otaStorage=std::move(storage);
+}
 
 Network& Runtime::network() { return state->network; }
 const Network& Runtime::network() const { return state->network; }
@@ -323,7 +377,7 @@ void Runtime::resetMcu() {
     s.syncClock();
   } else s.clockUtc=0;
   s.completed = 0;
-  s.frozen = false;
+  s.frozen = s.restart = false;
   s.record("system","MCU reset");
   if (board().logicOk()) s.createFirmware();
 }
@@ -507,6 +561,11 @@ void Runtime::run(Time end, bool oneLoop) {
       s.started = true;
       SwitchToFiber(s.firmware);
       if (s.failure) std::rethrow_exception(s.failure);
+      if (s.restart) {
+        resetMcu();
+        before=0;
+        continue;
+      }
       if (oneLoop && loops() != before) { s.syncClock(); return; }
     } else {
       s.time = end;

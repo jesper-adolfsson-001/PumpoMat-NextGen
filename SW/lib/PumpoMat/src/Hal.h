@@ -167,6 +167,9 @@ struct MeterRecord {
   DeliveryRecord delivery;
   alignas(8) WeatherSettings weather;
   alignas(8) Et0Policy et0;
+  // Only an explicit opt-out can bypass the TFT. Old, blank or invalid records require it.
+  static constexpr uint32_t approvalOff=0x4f54414fu;
+  alignas(8) uint32_t otaPolicy=0;
 
   void restartWatering() {
     const auto old=rain.policy;
@@ -180,7 +183,8 @@ struct MeterRecord {
   }
 };
 static_assert(offsetof(MeterRecord,et0)==344,"Unexpected meters20 storage layout");
-static_assert(sizeof(Et0Policy)==4 && sizeof(MeterRecord)==352,"Unexpected meters21 storage layout");
+static_assert(sizeof(Et0Policy)==4 && offsetof(MeterRecord,otaPolicy)==352,"Unexpected meters21 storage layout");
+static_assert(sizeof(MeterRecord)==360,"Unexpected meters22 storage layout");
 
 struct MeterSettings {
   ProtectionSettings protection;

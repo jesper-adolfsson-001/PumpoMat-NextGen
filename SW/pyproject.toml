@@ -5,7 +5,10 @@ requires-python = ">=3.10"
 dependencies = []
 
 [dependency-groups]
-dev = ["pytest>=8.3,<10"]
+dev = [
+    "cryptography>=46,<49",
+    "pytest>=8.3,<10",
+]
 
 [tool.pytest.ini_options]
 testpaths = ["tests/python"]

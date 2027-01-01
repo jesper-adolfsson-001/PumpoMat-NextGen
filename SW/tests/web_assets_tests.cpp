@@ -153,6 +153,13 @@ int main(int argc,char** argv) {
   Input update(third);
   CHECK(store.install(update,webBytesOnDisk,pin(third),free));
   CHECK(store.select(pin(next)) && !store.select(webPin) && store.select(pin(third)));
+  put("web/stage.tmp",original.left(80));
+  CHECK(!store.publish(webPin) && store.intact(pin(third)));
+  put("web/stage.tmp",original);
+  CHECK(store.publish(webPin) && store.intact(pin(third)) && readFile(old)==original);
+  CHECK(store.select(webPin));
+  put("web/stage.tmp",next);
+  CHECK(store.publish(pin(next)) && store.intact(webPin) && readFile(live)==next);
   CHECK(readFile("pm3-week-0.bin")==history && readFile("pm2-week-12.bin")==history);
   CHECK(QDir::setCurrent(previous));
 }

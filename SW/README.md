@@ -13,6 +13,10 @@
 3. **Measurement.** [Flow.cpp](lib/PumpoMat/src/Flow.cpp) accounts for metered or timed flow. All supply water crosses the inlet meter. Only part of the pump discharge passes through the outlet meter, so its calibrated pulses per litre must represent total discharge. See [calibration](PHASE-B.md#adaptive-calibration).
 4. **Feedback.** [Dashboard.cpp](lib/PumpoMat/src/Dashboard.cpp) draws the controller screens through the shared display interface. The physical TFT and [Qt panel](desktop/Panel.cpp) use the same RGB565 drawing operations.
 
+## Local firmware packages
+
+[OTA 1](OTA-PLAN.md#ota-1--local-package-tools) adds local signing and offline verification of the controller firmware and its matching Sprinkl web bundle. The normal test build uses temporary keys. [OTA 2](OTA-PLAN.md#ota-2--controller-approval) adds controller approval and maintenance interlocks exercised by SIL. [OTA 2.1](OTA-PLAN.md#ota-21--configurable-local-approval) adds **Setup → Firmware update → Local approval** on the controller. [OTA 3](OTA-PLAN.md#ota-3--virtual-storage-and-boot) exercises signed test packages, trial boots and rollback in isolated simulator storage. [OTA 4](OTA-PLAN.md#ota-4--local-api) connects authenticated loopback uploads to virtual storage. [OTA 5](OTA-PLAN.md#ota-5--sprinkl) adds the Sprinkl upload screen under **Setup → Firmware update**. Use the signed test files in `build/Release/ota-sil`. Installation on the ESP32 still uses USB.
+
 ## Explore Sprinkl in a browser
 
 Launch the [Release simulator](#build-from-source), let the controller reach Home and choose **Network → Pair this PC**. The bundled app opens in a signed-in tab. For password login, use the address shown in Network, normally [127.0.0.1:8080/app/](http://127.0.0.1:8080/app/). Reloading the tab restores the page while the session is valid. Unsaved edits are discarded.
@@ -107,6 +111,8 @@ Use `.\build.ps1 -Release -Gui` to launch the simulator after verification. For 
 | Test engine | `build/Release/pumpomat_engine.exe` | Drive one controller session through the [JSON Lines protocol](TEST-ENGINE.md#protocol-version-1) |
 
 The [CMake build](CMakeLists.txt) runs both [PlatformIO profiles](platformio.ini) before building the simulator. It uses the ESP32 build’s Adafruit GFX source for the display. These build commands leave hardware untouched.
+
+**Firmware updates** · [Local OTA and USB recovery](OTA-PLAN.md). Try signed test packages under **Setup → Firmware update** in the simulator. Standard ESP32 builds use USB pending supervised rollback and output checks.
 
 The [4 MiB partition map](pumpomat-4mb.csv) reserves **two 1,664 KiB application slots** and **640 KiB for LittleFS**. The [layout tests](tools/test_partition_layout.py) check the generated firmware profiles. Moving from the previous layout requires a [clean USB installation](NETWORK.md#fresh-esp32-installation) that erases settings, credentials, history and web assets. Install the matching web bundle afterwards.
 

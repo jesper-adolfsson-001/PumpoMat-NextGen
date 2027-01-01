@@ -1,9 +1,11 @@
 #include "Esp32Hal.h"
+#include <soc/gpio_struct.h>
 #include <Fonts/FreeSansBold12pt7b.h>
 #include <Fonts/FreeSansBold9pt7b.h>
 #include <driver/gpio.h>
 #include <driver/pcnt.h>
 #include <Preferences.h>
+#include <nvs.h>
 #include "Alerts.h"
 
 void Esp32Hal::loadAlerts(pumpomat::AlertSnapshot& data) {
@@ -20,70 +22,82 @@ bool Esp32Hal::saveAlerts(const pumpomat::AlertSnapshot& data) {
 pumpomat::MeterRecord Esp32Hal::meterSettings() {
   Preferences store;
   pumpomat::MeterRecord record;
-  if (!store.begin("pumpomat",true)) return record;
+  if (!store.begin("pumpomat",true)) {
+    nvs_handle_t handle;
+    const auto rc=nvs_open("pumpomat",NVS_READONLY,&handle);
+    if (rc==ESP_OK) nvs_close(handle);
+    settingsReadable=rc==ESP_ERR_NVS_NOT_FOUND;
+    return record;
+  }
+  settingsReadable=true;
+  if (store.isKey("meters22")) {
+    if (store.getBytes("meters22",&record,sizeof(record))!=sizeof(record)) { settingsReadable=false; return {}; }
+    return record;
+  }
   if (store.isKey("meters21")) {
-    if (store.getBytes("meters21",&record,sizeof(record))!=sizeof(record)) return {};
+    constexpr size_t oldSize=offsetof(pumpomat::MeterRecord,otaPolicy);
+    if (store.getBytes("meters21",&record,oldSize)!=oldSize) { settingsReadable=false; return {}; }
     return record;
   }
   if (store.isKey("meters20")) {
     constexpr size_t oldSize=offsetof(pumpomat::MeterRecord,et0);
-    if (store.getBytes("meters20",&record,oldSize)!=oldSize) return {};
+    if (store.getBytes("meters20",&record,oldSize)!=oldSize) { settingsReadable=false; return {}; }
     return record;
   }
   if (store.isKey("meters19")) {
     constexpr size_t oldSize=offsetof(pumpomat::MeterRecord,weather)+offsetof(pumpomat::WeatherSettings,zoneMode);
     static_assert(oldSize==300,"Unexpected meters19 layout");
     unsigned char previous[304];
-    if (store.getBytes("meters19",previous,sizeof(previous))!=sizeof(previous)) return {};
+    if (store.getBytes("meters19",previous,sizeof(previous))!=sizeof(previous)) { settingsReadable=false; return {}; }
     memcpy(&record,previous,oldSize);
     return record;
   }
   if (store.isKey("meters18")) {
     constexpr size_t oldSize=offsetof(pumpomat::MeterRecord,weather);
     static_assert(oldSize==280,"Unexpected meters18 layout");
-    if (store.getBytes("meters18",&record,oldSize)!=oldSize) return {};
+    if (store.getBytes("meters18",&record,oldSize)!=oldSize) { settingsReadable=false; return {}; }
     return record;
   }
   if (store.isKey("meters17")) {
-    if (store.getBytes("meters17",&record,256)!=256) return {};
+    if (store.getBytes("meters17",&record,256)!=256) { settingsReadable=false; return {}; }
     record.delivery={}; // Ignore trailing padding in meters17.
     return record;
   }
   if (store.isKey("meters16")) {
     static_assert(offsetof(pumpomat::MeterRecord,debtUl)==184,"Unexpected meters16 layout");
-    if (store.getBytes("meters16",&record,184)!=184) return {};
+    if (store.getBytes("meters16",&record,184)!=184) { settingsReadable=false; return {}; }
   } else if (store.isKey("meters15")) {
     static_assert(offsetof(pumpomat::MeterRecord,manualLitres)==176,"Unexpected meters15 layout");
-    if (store.getBytes("meters15",&record,176)!=176) return {};
+    if (store.getBytes("meters15",&record,176)!=176) { settingsReadable=false; return {}; }
   } else if (store.isKey("meters14")) {
     static_assert(offsetof(pumpomat::MeterRecord,stats)==164,"Unexpected meters14 layout");
-    if (store.getBytes("meters14",&record,168)!=168) return {};
+    if (store.getBytes("meters14",&record,168)!=168) { settingsReadable=false; return {}; }
     record.stats={}; // Ignore the old record's trailing padding.
   } else if (store.isKey("meters13")) {
     // Ignore four bytes of trailing padding from the previous layout.
     static_assert(offsetof(pumpomat::MeterRecord,protection)==156,"Unexpected meters13 layout");
-    if (store.getBytes("meters13",&record,160)!=160) return {};
+    if (store.getBytes("meters13",&record,160)!=160) { settingsReadable=false; return {}; }
     record.protection={};
   } else if (store.isKey("meters12") || store.isKey("meters11")) {
     const bool old=!store.isKey("meters12");
     constexpr size_t oldSize=offsetof(pumpomat::MeterRecord,timedWeeklyApproved);
     static_assert(oldSize==152,"Unexpected meters12 layout");
-    if (store.getBytes(old ? "meters11" : "meters12",&record,oldSize)!=oldSize) return {};
+    if (store.getBytes(old ? "meters11" : "meters12",&record,oldSize)!=oldSize) { settingsReadable=false; return {}; }
     // The timeout factor occupies trailing padding in meters11.
     if (old) record.timeoutFactor=pumpomat::TimeoutFactor::initial;
   } else if (store.isKey("meters10")) {
     constexpr size_t oldSize=offsetof(pumpomat::MeterRecord,usableMl);
     static_assert(oldSize==136,"Unexpected meters10 layout");
-    if (store.getBytes("meters10",&record,oldSize)!=oldSize) return {};
+    if (store.getBytes("meters10",&record,oldSize)!=oldSize) { settingsReadable=false; return {}; }
   } else if (store.isKey("meters9")) {
     constexpr size_t oldSize=offsetof(pumpomat::MeterRecord,screen);
     static_assert(oldSize==128,"Unexpected meters9 layout");
-    if (store.getBytes("meters9",&record,oldSize)!=oldSize) return {};
+    if (store.getBytes("meters9",&record,oldSize)!=oldSize) { settingsReadable=false; return {}; }
     record.last.area10=record.rain.policy.waterArea10; // Former trailing padding.
   } else if (store.isKey("meters8")) {
     constexpr size_t oldSize=offsetof(pumpomat::MeterRecord,weekly);
     static_assert(oldSize==72,"Unexpected meters8 layout");
-    if (store.getBytes("meters8",&record,oldSize)!=oldSize) return {};
+    if (store.getBytes("meters8",&record,oldSize)!=oldSize) { settingsReadable=false; return {}; }
   } else if (store.isKey("meters7")) {
     struct Legacy {
       uint64_t word;
@@ -94,18 +108,18 @@ pumpomat::MeterRecord Esp32Hal::meterSettings() {
       uint32_t oldSettings[4];
     } old;
     static_assert(sizeof(Legacy)==64,"Unexpected meters7 layout");
-    if (store.getBytes("meters7",&old,sizeof(old))!=sizeof(old)) return {};
+    if (store.getBytes("meters7",&old,sizeof(old))!=sizeof(old)) { settingsReadable=false; return {}; }
     record.word=old.word;
     record.tank=old.tank;
     record.timing=old.timing;
   } else if (store.isKey("meters6")) {
     constexpr size_t oldSize=offsetof(pumpomat::MeterRecord,rain);
     static_assert(oldSize==32,"Unexpected meters6 layout");
-    if (store.getBytes("meters6",&record,oldSize)!=oldSize) return {};
+    if (store.getBytes("meters6",&record,oldSize)!=oldSize) { settingsReadable=false; return {}; }
   } else if (store.isKey("meters5")) {
     constexpr size_t oldSize=offsetof(pumpomat::MeterRecord,timing);
     static_assert(oldSize==24,"Unexpected meters5 layout");
-    if (store.getBytes("meters5",&record,oldSize)!=oldSize) return {};
+    if (store.getBytes("meters5",&record,oldSize)!=oldSize) { settingsReadable=false; return {}; }
   } else {
     record.word=store.isKey("meters4") ? store.getULong64("meters4",0) : store.getUInt("meters",0);
   }
@@ -114,7 +128,7 @@ pumpomat::MeterRecord Esp32Hal::meterSettings() {
 }
 bool Esp32Hal::saveMeterSettings(const pumpomat::MeterRecord& record) {
   Preferences store;
-  return store.begin("pumpomat",false) && store.putBytes("meters21",&record,sizeof(record))==sizeof(record);
+  return store.begin("pumpomat",false) && store.putBytes("meters22",&record,sizeof(record))==sizeof(record);
 }
 
 using namespace pumpomat;
@@ -165,6 +179,7 @@ bool Esp32Hal::read(Input input) {
 }
 
 void Esp32Hal::write(Output output, bool high) {
+  if (inhibited && output!=Output::Led) high=false;
   digitalWrite(outputs[static_cast<unsigned>(output)], high);
 }
 
@@ -207,6 +222,26 @@ void Esp32Hal::startBacklight(int brightness) {
 void Esp32Hal::setBacklight(int brightness) {
   // Q9 conducts during the low portion of the hardware PWM period.
   ledcWrite(backlightChannel, ((100-brightness)*(1<<pwmBits)+50)/100);
+}
+
+bool Esp32Hal::safeOutputs() {
+  for (auto signal : {Output::Pump,Output::Valve,Output::PumpRearm,Output::ValveRearm}) {
+    uint32_t bit=1u<<outputs[static_cast<unsigned>(signal)];
+    if (!(GPIO.enable&bit) || (GPIO.out&bit)) return false;
+  }
+  return true;
+}
+
+void Esp32Hal::recovery() {
+  inhibited=true;
+  for (auto signal : {Output::Pump,Output::Valve,Output::PumpRearm,Output::ValveRearm})
+    outputAt(outputs[static_cast<unsigned>(signal)],false);
+  tft.fillScreen(ST77XX_BLACK);
+  tft.setCursor(4,20);
+  tft.setTextColor(ST77XX_WHITE);
+  tft.println("Update failed");
+  tft.println(" Outputs disabled");
+  tft.println(" Restore via USB");
 }
 
 void Esp32Hal::begin() {

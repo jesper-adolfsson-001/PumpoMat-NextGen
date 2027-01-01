@@ -400,3 +400,33 @@ dd {margin-top:6px;font-weight:650;font-size:24px;letter-spacing:-.4px;overflow-
 #accessPanel summary {cursor:pointer;font-weight:650}
 #passwordForm {max-width:500px;padding:8px 0 0}
 #passwordMessage {color:#a12b20}
+
+#otaPanel {margin-top:16px;overflow-wrap:anywhere}
+#otaPanel summary {cursor:pointer;font-weight:650}
+#otaPanel p:not(:empty) {margin-top:10px}
+#otaBody {max-width:740px;margin:20px auto 0}
+.otaHead,.otaButtons {display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.otaHead strong,#otaCandidate strong {display:block;font-size:19px}
+#otaMode {background:#e1f4ed;color:var(--accent)}
+.otaFacts {display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin:18px 0;border-block:1px solid var(--rule);padding:14px 0}
+.otaFacts div {padding:0;border:0}
+.otaFacts dt {font-size:13px;color:var(--muted)}
+.otaFacts dd {font-size:18px;font-weight:650}
+#otaFile {padding:5px;height:auto;cursor:pointer;overflow:hidden;text-overflow:ellipsis}
+#otaFile::file-selector-button {background:#e1f4ed;color:var(--accent);border:0;border-radius:7px;padding:10px 14px;font:inherit;font-weight:600;cursor:pointer;margin-right:12px}
+#otaCandidate {padding:16px;background:#edf7f3;border-radius:14px}
+#otaTransfer {margin-top:16px}
+#otaProgress {width:100%;accent-color:var(--accent);height:12px}
+#otaMessage {color:var(--accent);font-weight:600}
+#otaMessage[data-error=true] {color:#972919}
+.otaButtons {justify-content:flex-end}
+.otaButtons button {min-height:46px;margin:14px 0 0;border-radius:12px;padding:0 18px;background:#edf4ee}
+.otaButtons .primary {width:auto;background:var(--accent);height:46px}
+@media(max-width:560px) {
+  .otaFacts {grid-template-columns:1fr;gap:8px}
+  .otaFacts div {display:flex;align-items:baseline;justify-content:space-between;gap:10px}
+  .otaFacts dt {flex:none}
+  .otaFacts dd {text-align:right;font-size:15px;margin:0}
+  #otaPanel .otaButtons button {scroll-margin-bottom:calc(86px + env(safe-area-inset-bottom))}
+  .otaButtons button {flex:1;padding:0 10px}
+}

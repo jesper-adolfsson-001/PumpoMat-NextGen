@@ -31,9 +31,23 @@ def build(source, out):
     if len(bundle) > MAX_BYTES:
         raise ValueError("Web bundle exceeds staging limit")
     out.mkdir(parents=True, exist_ok=True)
-    header = ("#pragma once\nstatic constexpr unsigned webBytesOnDisk = %d;\n"
-              "static const unsigned char webPin[32] = {%s};\n" %
-              (len(bundle), ",".join(map(str, digest)))).encode()
+    # Referencing the pin through this record keeps the profile identity in
+    # the linked ESP32 image, even with section garbage collection enabled.
+    header = ("""#pragma once
+static constexpr unsigned webBytesOnDisk = %d;
+#ifdef PM_NETWORK_CHECK
+static constexpr unsigned webProfile = 2;
+#else
+static constexpr unsigned webProfile = 1;
+#endif
+static const struct {
+  unsigned char identity[12];
+  unsigned size;
+  unsigned char pin[32];
+} webBuild = {{'P','M','B','U','I','L','D','1',1,1,webProfile,22},webBytesOnDisk,{%s}};
+static_assert(sizeof(webBuild)==48,"Unexpected web identity layout");
+static const auto& webPin = webBuild.pin;
+""" % (len(bundle), ",".join(map(str, digest)))).encode()
     for name, data in (("sprinkl.pmw", bundle), ("WebPin.h", header)):
         dest = out / name
         if not dest.exists() or dest.read_bytes() != data:

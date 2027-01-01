@@ -75,6 +75,7 @@ class AlertLog {
   void restore(Hal& hal);
   void checkpoint(Hal& hal,uint32_t now,bool force=false);
   void setTime(uint32_t local) { wall=local; }
+  bool pending() const { return dirty; }
   bool failed() const { return writeFailed; }
   bool active(Alert code) const { return (mask & (1u<<unsigned(code)))!=0; }
   uint32_t activeMask() const { return mask; }

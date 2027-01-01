@@ -249,7 +249,7 @@ void Dashboard::render(const Navigation& nav,const Controls& c,const Watering& j
   const bool log=nav.page==Page::Alerts || nav.page==Page::Stats || nav.page==Page::NextWatering;
   const auto& cfg=setup ? nav.draft : f.settings;
   const auto& w=cfg.weekly;
-  const View view={{int(nav.page),int(pressed),int(nav.row),nav.saveFailed,minute,
+  const View view={{int(nav.page),nav.approvalDraft,int(pressed),int(nav.row),nav.saveFailed,minute,
     c.pump.ready,c.pump.command,c.pump.rearmed,c.valve.ready,c.valve.command,c.valve.rearmed,
     c.field,c.low,c.high,f.blocked,f.inlet.missing,cfg.inlet,cfg.outlet,int(cfg.seconds),int(cfg.rainSetting()),c.draining(),
     int(c.alerts.revision()),c.rainTimeoutTrip,c.extended(),
@@ -277,7 +277,7 @@ void Dashboard::render(const Navigation& nav,const Controls& c,const Watering& j
   }
   const bool progress=nav.page==Page::Job && job.active() && now-lastRefresh>=200;
   const bool full=(calibrating && nav.run.active() && now-lastRefresh>=250) || !initialized || previous!=view;
-  const bool counters=!manual && !setup && !log && now-lastRefresh>=200 &&
+  const bool counters=nav.page==Page::Test && now-lastRefresh>=200 &&
                       (in!=f.inlet.pulses || out!=f.outlet.pulses ||
                        inMl!=f.inlet.microlitres/1000 || outMl!=f.outlet.microlitres/1000);
   if (!full && !progress && !counters && lit==led) return;
@@ -295,7 +295,7 @@ void Dashboard::render(const Navigation& nav,const Controls& c,const Watering& j
     d.fillScreen(0);
     d.fillRect(0,0,160,18,nav.page==Page::Test ? teal : navy);
     const char* titles[]={"Sprinkl","DEV.MODE","SETUP","RAIN PUMP-OUT","ALERT HISTORY",
-      "CALIBRATION","WATER NOW","REVIEW","MANUAL JOB","FLOW / TIMING","RAIN CREDIT","CLEAR RAIN","WEEKLY WATER","WATERING DAYS","WEEKLY WATER","TIMED WEEKLY","FACTORY RESET","STATS.","","WI-FI","CLEAR STATS","CLEAR STATS","NEXT WATERING","OPEN-METEO","WEB ACCESS","TIME ZONE"};
+      "CALIBRATION","WATER NOW","REVIEW","MANUAL JOB","FLOW / TIMING","RAIN CREDIT","CLEAR RAIN","WEEKLY WATER","WATERING DAYS","WEEKLY WATER","TIMED WEEKLY","FACTORY RESET","STATS.","","WI-FI","CLEAR STATS","CLEAR STATS","NEXT WATERING","OPEN-METEO","WEB ACCESS","TIME ZONE","FIRMWARE","FIRMWARE UPDATE"};
     const uint16_t bg=nav.page==Page::Test ? teal : navy;
     const char* title=nav.page==Page::Stats ? (stats.screen==StatsView::Forecast ? "RAIN FORECAST" : stats.mode==StatsView::Options ? "CHART OPTIONS" : stats.screen==StatsView::Year ? "YEAR TO DATE" :
                       stats.screen==StatsView::Tap ? "TAP FILL" : stats.screen==StatsView::Rain ? "ESTIMATED RAIN" :
@@ -316,7 +316,23 @@ void Dashboard::render(const Navigation& nav,const Controls& c,const Watering& j
     if (displayMinute>=0) snprintf(line,sizeof(line),"%02d:%02d",displayMinute/60,displayMinute%60);
     else strcpy(line,"--:--");
     text(102,5,line,muted,bg);
-    if (nav.page==Page::Weather || nav.page==Page::Zone) {
+    if (nav.page==Page::Firmware) {
+      text(5,26,"Local approval",white);
+      text(132,26,nav.approvalDraft ? "ON" : "OFF",nav.approvalDraft ? cyan : amber);
+      text(5,46,nav.approvalDraft ? "Confirm each update" : "Signed-in users can",white);
+      text(5,59,nav.approvalDraft ? "here within 60 seconds." : "install without a",white);
+      if (!nav.approvalDraft) text(5,72,"button press here.",white);
+      text(5,93,nav.saveFailed ? "Save failed. Retry." : "Signed firmware only",nav.saveFailed ? red : muted);
+      keys("Back","Change","Save",pressed);
+    } else if (nav.page==Page::Update) {
+      text(5,24,nav.updating ? "Approved" : "Install this version?",white);
+      text(5,39,nav.updateVersion,white);
+      text(5,57,nav.updating ? "Watering paused" : "Pauses watering",muted);
+      text(5,70,"Restarts after install",muted);
+      snprintf(line,sizeof(line),nav.updating ? "Time left %u s" : "Auto-cancel in %u s",nav.row);
+      text(5,90,line,white);
+      keys("Cancel","STOP",nav.updating ? "" : "Approve",pressed);
+    } else if (nav.page==Page::Weather || nav.page==Page::Zone) {
       weatherPanel(nav,pressed);
     } else if (nav.page==Page::Wifi) {
       wifiPanel(nav,pressed);
@@ -501,7 +517,7 @@ void Dashboard::render(const Navigation& nav,const Controls& c,const Watering& j
       keys(cfg.outlet ? "-1 L":"-1 s","Done",cfg.outlet ? "+1 L":"+1 s",pressed);
     } else if (nav.page==Page::Meters) {
       const char* options[]={
-        "Alerts","Weekly watering","Next watering","Clear rain meter","Calib. FlowMet./Timing","Wi-Fi","Open-Meteo","Dev.Mode","Web access","Time zone",
+        "Alerts","Weekly watering","Next watering","Clear rain meter","Calib. FlowMet./Timing","Wi-Fi","Open-Meteo","Dev.Mode","Web access","Time zone","Firmware update",
         "Backlight","Screen timeout",
         "Rain retention","Rain memory","Rain cap",
         "Collect area","Water area","Minimum dose",
@@ -588,7 +604,7 @@ void Dashboard::render(const Navigation& nav,const Controls& c,const Watering& j
           value(line,cyan);
         }
       }
-      keys(cfg!=f.settings ? "Cancel" : "Home","Next",nav.row==SetupRow::Save ? "Save" : (nav.row<=SetupRow::Zone || nav.row==SetupRow::ClearStats || nav.row==SetupRow::FactoryReset) ? "Open" :
+      keys(cfg!=f.settings ? "Cancel" : "Home","Next",nav.row==SetupRow::Save ? "Save" : (nav.row<=SetupRow::Firmware || nav.row==SetupRow::ClearStats || nav.row==SetupRow::FactoryReset) ? "Open" :
            (nav.row==SetupRow::MaxFill || nav.row==SetupRow::MaxDrain) ? "" :
            nav.row==SetupRow::Timeout ? (cfg.screen.minutes==10 ? "Never" : "+1 min") :
            nav.row==SetupRow::Delay ? "+1 s" : (nav.row==SetupRow::Inlet || nav.row==SetupRow::Outlet) ? "Change" : "Edit",pressed);
@@ -615,7 +631,7 @@ void Dashboard::render(const Navigation& nav,const Controls& c,const Watering& j
       } else text(6,102,c.message(),color);
     }
   }
-  if ((full || counters) && !manual && !setup && !log) {
+  if ((full || counters) && nav.page==Page::Test) {
     if (counters || !initialized) {
       lastRefresh=now;
       in=f.inlet.pulses;

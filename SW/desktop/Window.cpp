@@ -96,7 +96,8 @@ QHBoxLayout* row(QBoxLayout* parent) {
 }
 }
 
-Window::Window(const QString& settingsDir, bool enableNetwork) {
+Window::Window(const QString& settingsDir, bool enableNetwork,const QString& otaDir) {
+  if (!otaDir.isEmpty()) OtaApi::mount(sim,otaDir);
   setObjectName("window");
   setWindowTitle("PumpoMat  |  Virtual controller");
   setStyleSheet(R"(
@@ -467,6 +468,7 @@ Window::Window(const QString& settingsDir, bool enableNetwork) {
   initial.weekly.days=stored.value("weekly/days",initial.weekly.days).toUInt();
   initial.weekly.minute=stored.value("weekly/minute",initial.weekly.minute).toUInt();
   initial.weekly.rain=stored.value("weekly/rain",initial.weekly.rain).toUInt();
+  initial.otaPolicy=stored.value("firmware/otaPolicy",0).toUInt();
   initial.manualLitres=stored.value("watering/manualLitres",initial.manualLitres).toUInt();
   initial.runLimit=stored.value("watering/runLimit",stored.value("weekly/limit",initial.runLimit)).toUInt();
   initial.screen.brightness=stored.value("screen/brightness",initial.screen.brightness).toUInt();
@@ -536,6 +538,7 @@ Window::Window(const QString& settingsDir, bool enableNetwork) {
     settings.setValue("weekly/minute",record.weekly.minute);
     settings.setValue("weekly/rain",record.weekly.rain);
     settings.setValue("watering/runLimit",record.runLimit);
+    settings.setValue("firmware/otaPolicy",record.otaPolicy);
     settings.setValue("watering/manualLitres",record.manualLitres);
     settings.setValue("screen/brightness",record.screen.brightness);
     settings.setValue("screen/timeoutMinutes",record.screen.minutes);

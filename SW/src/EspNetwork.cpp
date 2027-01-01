@@ -1,5 +1,6 @@
 #include <Arduino.h>
 #include "EspWifi.h"
+#include "EspOta.h"
 #include "EspForecast.h"
 #include <ForecastRefresh.h>
 #include <PumpoMat.h>
@@ -68,7 +69,7 @@ webassets::Store webStore;
 // A normal boot never waits for a serial client or modifies the filesystem.
 void prepareWeb() {
   uint8_t request[7+32];
-  const bool install=Serial.available()>=int(sizeof(request)) &&
+  const bool install=!espota::trial() && Serial.available()>=int(sizeof(request)) &&
     Serial.readBytes(request,sizeof(request))==sizeof(request) && !memcmp(request,"PMWEB1\n",7);
   const bool matching=install && !memcmp(request+7,webPin,32);
   const bool mounted=mountWebVolume(matching);
@@ -151,12 +152,14 @@ uint64_t accessTime() { return uint64_t(esp_timer_get_time())/1000; }
 void serve(void*) {
   if (!radio.begin()) { vTaskDelete(nullptr); return; }
   WebConfig initial;
-  if (webStorage.load(initial)) auth.init(initial,strlen(PM_DEVICE_KEY)>=16);
-  manager.boot(millis());
+  if (webStorage.load(initial) && (!espota::trial() || initial.valid()))
+    auth.init(initial,strlen(PM_DEVICE_KEY)>=16);
   sntp_set_time_sync_notification_cb([](struct timeval*){ synced=true; });
-  WebServer server(80);
+  espota::Server server;
+  if (espota::available() || espota::trial()) espota::attach(server);
   const char* keys[] = {"X-PumpoMat-Key","X-Setup-Key","Origin","Content-Type",
-                        "X-PumpoMat-Proof","X-PumpoMat-New","X-PumpoMat-Remember"};
+                        "X-PumpoMat-Proof","X-PumpoMat-New","X-PumpoMat-Remember",
+                        "X-PumpoMat-Request","X-PumpoMat-Size","X-PumpoMat-Offset","Transfer-Encoding"};
   server.collectHeaders(keys,sizeof(keys)/sizeof(*keys));
   server.onNotFound([&]{
     server.sendHeader("Cache-Control",webassets::cache);
@@ -181,6 +184,8 @@ void serve(void*) {
     const auto now=accessTime();
     const String token=server.header("X-PumpoMat-Key");
     if (server.method()==HTTP_POST && server.uri().startsWith("/api/v1/access/")) {
+      if (espota::maintenance() && server.uri()=="/api/v1/access/change")
+        return server.send(409,"application/json","{}");
       const char* issued=nullptr;
       const int status=auth.request(server.uri().c_str()+sizeof("/api/v1/access/")-1,token.c_str(),
         server.header("X-PumpoMat-Proof").c_str(),server.header("X-PumpoMat-New").c_str(),
@@ -193,6 +198,19 @@ void serve(void*) {
     const bool legacy=!server.uri().startsWith("/api/v1/");
     if (!anonymous && !auth.valid(token.c_str(),now) && (!legacy || auth.verify(token.c_str(),now)!=200))
       return server.send(403,"application/json","{}");
+    const bool operatorAccess=espota::available() && auth.locked() && !anonymous && !legacy;
+    if (operatorAccess && espota::maintenance() && server.method()==HTTP_POST &&
+        server.uri()=="/api/v1/watering/stop")
+      return server.send(submit("/api/stop",true),"application/json","{}");
+    if (server.uri().startsWith("/api/v1/ota/")) {
+      if (!operatorAccess) return server.send(403,"application/json","{}");
+      return espota::handle(server,token);
+    }
+    if (operatorAccess && server.method()==HTTP_GET && server.uri()=="/api/v1/info") {
+      char info[128];
+      snprintf(info,sizeof(info),"{\"apiVersion\":1,\"role\":\"operator\",\"features\":[\"status\",\"home\",\"ota\"],\"statusMaxBytes\":%u}",Network::webBytes-1);
+      return server.send(200,"application/json",info);
+    }
     if (server.method()==HTTP_POST && (!legacy || strlen(PM_DEVICE_KEY)<16))
       return server.send(403,"application/json","{}");
     if (server.method()==HTTP_GET) {
@@ -204,6 +222,14 @@ void serve(void*) {
     int code = server.method()==HTTP_POST ? submit(server.uri().c_str(),true) : 404;
     server.send(code,"application/json","{}");
   });
+  if (espota::trial()) {
+    server.begin();
+    const bool ok=server.listening() && auth.ready() && auth.locked() && auth.enabled();
+    server.stop();
+    espota::serverReady(ok);
+    while (espota::trial()) delay(5);
+  }
+  manager.boot(millis());
   bool serving=false;
   uint32_t lastDisplay=0;
   WifiState displayed=WifiState::Off;
@@ -256,6 +282,7 @@ void serve(void*) {
       server.begin();
       serving=true;
     }
+    espota::tick(online && !radioAction,auth);
     if (serving) server.handleClient();
     delay(20);
   }
@@ -313,6 +340,7 @@ bool currentRequest(const WeatherRequest& request) {
 
 bool beginNetwork() {
   prepareWeb();
+  espota::prepare(webStore,webPin);
   if (xTaskCreate(serve,"web",14336,nullptr,1,nullptr)!=pdPASS) return false;
   if (cloudEnabled) ensureWorker();
   return true;

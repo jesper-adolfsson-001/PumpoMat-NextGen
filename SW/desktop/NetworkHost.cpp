@@ -225,6 +225,7 @@ void NetworkHost::followSimulation() {
 }
 
 void NetworkHost::syncAccess() {
+  updates.poll(sim,access,online(),sessionClock.elapsed());
   if (accessRevision!=access.revision) {
     review.clear();
     settingsTicket.clear();
@@ -298,6 +299,9 @@ void NetworkHost::syncTime(QString name, quint16 port) {
 }
 
 void NetworkHost::acceptClient(QTcpSocket* socket) {
+  if (clients>=16) { socket->abort(); socket->deleteLater(); return; }
+  ++clients;
+  connect(socket,&QTcpSocket::disconnected,this,[this]{--clients;});
   socket->setReadBufferSize(8193);
   connect(socket,&QTcpSocket::disconnected,socket,&QObject::deleteLater);
   QTimer::singleShot(10000,socket,&QTcpSocket::abort);
@@ -305,7 +309,33 @@ void NetworkHost::acceptClient(QTcpSocket* socket) {
     if (socket->property("answered").toBool()) return;
     if (socket->bytesAvailable()>8192) { socket->abort(); return; }
     const auto data = socket->peek(8192);
-    if (!data.contains("\r\n\r\n")) return;
+    const auto end=data.indexOf("\r\n\r\n");
+    if (end<0) return;
+    // Do not dispatch a partial binary POST. One bounded request per socket.
+    const auto head=data.left(end);
+    const bool firmware=head.startsWith("POST /api/v1/ota/");
+    auto reject=[&](int code) {
+      socket->setProperty("answered",true);
+      socket->write("HTTP/1.1 "+QByteArray::number(code)+" Error\r\nConnection: close\r\nContent-Length: 0\r\n\r\n");
+      socket->disconnectFromHost();
+    };
+    unsigned length=0;
+    bool seen=false;
+    for (const auto& line:head.split('\n')) {
+      const auto colon=line.indexOf(':');
+      if (colon<0) continue;
+      const auto name=line.left(colon).trimmed().toLower();
+      if (name=="transfer-encoding") return reject(400);
+      if (name!="content-length") continue;
+      const auto value=line.mid(colon+1).trimmed();
+      length=value.toUInt();
+      if (seen || value!=QByteArray::number(length)) return reject(400);
+      seen=true;
+    }
+    if (length>sil::VirtualOta::chunkBytes || end+4+length>8192) return reject(413);
+    if (length && !firmware) return reject(400);
+    if (data.size()<end+4+length) return;
+    if (data.size()!=end+4+length) return reject(400);
     socket->setProperty("answered",true);
     socket->readAll();
     QTimer::singleShot(latency->value(),socket,[this,socket,data,boot]{
@@ -692,10 +722,14 @@ int NetworkHost::settingsRequest(const QByteArray& resource,const QByteArray& ac
 }
 
 void NetworkHost::answer(QTcpSocket* socket,const QByteArray& data) {
-  auto lines = data.left(data.indexOf("\r\n\r\n")).split('\n');
+  const auto end=data.indexOf("\r\n\r\n");
+  const auto head=data.left(end);
+  const auto payload=data.mid(end+4);
+  auto lines=head.split('\n');
   const auto request = lines.takeFirst().trimmed().split(' ');
   if (generation!=sim.bootId() || sim.wifiUi.pending!=pumpomat::WifiAction::None) updateClock();
   QByteArray authority, key, origin, requestId, fields, proof, replacement, remember, extra;
+  QByteArray otaSize,otaOffset,contentType;
   bool ambiguous=false;
   for (const auto& line : lines) {
     auto name = line.left(line.indexOf(':')).toLower();
@@ -703,7 +737,8 @@ void NetworkHost::answer(QTcpSocket* socket,const QByteArray& data) {
     QByteArray* field=name=="host" ? &authority : name=="x-pumpomat-key" ? &key :
                       name=="x-pumpomat-proof" ? &proof : name=="x-pumpomat-new" ? &replacement :
                       name=="x-pumpomat-remember" ? &remember : name=="origin" ? &origin : name=="x-pumpomat-request" ? &requestId :
-                      name=="x-pumpomat-settings" ? &fields : nullptr;
+                      name=="x-pumpomat-size" ? &otaSize : name=="x-pumpomat-offset" ? &otaOffset :
+                      name=="content-type" ? &contentType : name=="x-pumpomat-settings" ? &fields : nullptr;
     if (field) {
       if (!field->isNull()) ambiguous=true;
       *field=value;
@@ -715,7 +750,7 @@ void NetworkHost::answer(QTcpSocket* socket,const QByteArray& data) {
   const bool viewer=key.isEmpty() && !access.locked();
   int code=404;
   if (!online() || !access.enabled()) code=503;
-  else if (ambiguous || request.size()!=3 || data.contains('\0')) code=400;
+  else if (ambiguous || request.size()!=3 || head.contains('\0')) code=400;
   else if (authority!="127.0.0.1"+suffix && authority!="localhost"+suffix) code=403;
   else if (request[0]=="GET" && request[1]=="/") {
     code=200;
@@ -737,6 +772,9 @@ void NetworkHost::answer(QTcpSocket* socket,const QByteArray& data) {
       break;
     }
   } else if ((!origin.isEmpty() || request[0]=="POST") && origin!="http://"+authority) code=403;
+  // An unconfirmed trial can still roll back and revoke sessions again.
+  // Report startup before challenging the uploader to sign in on the final boot.
+  else if (request[1]=="/api/v1/ota/status" && sim.virtualOta() && !sim.network().ready) code=503;
   else if (request[0]=="POST" && request[1].startsWith("/api/v1/access/")) {
     const auto action=request[1].mid(sizeof("/api/v1/access/")-1);
     const char* issued=nullptr;
@@ -748,7 +786,17 @@ void NetworkHost::answer(QTcpSocket* socket,const QByteArray& data) {
              (request[1].startsWith("/api/v1/") || access.verify(key.constData(),now)!=200)) code=403;
   else if (viewer && (request[0]!="GET" || !(request[1]=="/api/v1/info" || request[1]=="/api/v1/status" ||
            request[1]=="/api/status" || request[1].startsWith("/api/v1/stats/")))) code=403;
-  else if (request[0]=="GET") {
+  else if (request[1].startsWith("/api/v1/ota/")) {
+    const auto action=request[1].mid(sizeof("/api/v1/ota/")-1);
+    const bool binary=action=="review" || action=="chunk";
+    updates.poll(sim,access,online(),now);
+    if (!access.locked() || viewer || !access.valid(key.constData(),now) || sim.wifiUi.setup()) code=403;
+    else if (request[0]!=(action=="status" ? "GET" : "POST")) code=405;
+    else if (binary && contentType!="application/octet-stream") code=415;
+    else if ((!binary && !payload.isEmpty()) || (action!="review" && !otaSize.isEmpty()) ||
+             (action!="chunk" && !otaOffset.isEmpty())) code=400;
+    else code=updates.handle(sim,action,key,authority,requestId,otaSize,otaOffset,payload,now,body);
+  } else if (request[0]=="GET") {
     updateClock();
     if (request[1].startsWith("/api/v1/stats/")) code=statisticsPage(sim,request[1],body);
     else if (request[1]=="/api/v1/schedule" || request[1]=="/api/v1/weather" ||
@@ -762,6 +810,7 @@ void NetworkHost::answer(QTcpSocket* socket,const QByteArray& data) {
         auto info=QJsonDocument::fromJson(body).object();
         auto features=info["features"].toArray();
         if (viewer) features=QJsonArray{"status","home","stats"};
+        if (!viewer && access.locked() && sim.virtualOta() && !sim.wifiUi.setup()) features.append("ota");
         info["features"]=features;
         info["role"]=viewer ? "viewer" : "operator";
         body=QJsonDocument(info).toJson(QJsonDocument::Compact);
@@ -780,6 +829,8 @@ void NetworkHost::answer(QTcpSocket* socket,const QByteArray& data) {
       const auto action=request[1].mid(prefix.size());
       if (origin!="http://"+authority) code=403;
       else if (!sim.playing() && action!="stop" && action!="cancel") code=503;
+      else if (action=="stop" && sim.scheduleController() && sim.scheduleController()->firmwareUpdate().pending())
+        code=sim.network().post("/api/stop",true);
       else code=review.post(sim.network(),action,requestId,sim.bootId(),sessionClock.elapsed(),body);
     } else {
       if (request[1]=="/api/stop") review.clear();

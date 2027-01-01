@@ -44,10 +44,14 @@ struct Backlight {
 
 // Single caller. The firmware yields at each delay and loop boundary.
 // An optional display belongs to the caller and must outlive the runtime.
+class VirtualOta;
 class Runtime {
  public:
   explicit Runtime(Display* display = nullptr, Time clockOffsetUs = 0, Timing timing = {});
   ~Runtime();
+  // Opt in before first boot. The normal simulator has no update trust key.
+  VirtualOta* virtualOta() const { return otaStorage.get(); }
+  void mountOta(std::unique_ptr<VirtualOta> storage);
   Runtime(const Runtime&) = delete;
   Runtime& operator=(const Runtime&) = delete;
 
@@ -145,6 +149,7 @@ class Runtime {
   std::unique_ptr<pumpomat::StatsStorage> files;
   std::function<bool(const MeterRecord&)> saveMeters;
   uint64_t boots = 0;
+  std::unique_ptr<VirtualOta> otaStorage;
   struct State;
   std::unique_ptr<State> state;
   Display* display;

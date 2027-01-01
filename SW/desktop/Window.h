@@ -22,7 +22,7 @@ class QSlider;
 
 class Window final : public QWidget {
  public:
-  explicit Window(const QString& settingsDir, bool enableNetwork = false);
+  explicit Window(const QString& settingsDir, bool enableNetwork = false,const QString& otaDir = {});
   ~Window() override;
   const sil::Runtime& runtime() const { return sim; }
   const QImage& frame() const { return panel.pixels; }

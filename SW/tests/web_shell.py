@@ -809,6 +809,9 @@ def compressed_dashboard(browser, origin, key):
             expect(page.locator("#waterNow")).to_be_hidden()
             page.locator('nav a[href="#setup"]').click()
             expect(page.locator("#controllerPanel")).to_be_hidden()
+            page.locator("#otaPanel summary").click()
+            expect(page.locator("#otaUnavailable")).to_contain_text("supported controller")
+            expect(page.locator("#otaFile")).to_be_hidden()
             expect(page.locator("#weatherPanel")).to_be_hidden()
             page.reload()
             expect(page.locator("#title")).to_have_text("Setup")
@@ -993,12 +996,18 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--build", type=Path, default=Path(__file__).resolve().parents[1] / "build")
     parser.add_argument("--regression-only", action="store_true")
+    parser.add_argument("--ota-only", action="store_true")
     args = parser.parse_args()
     output = args.build.resolve() / "web-test"
     output.mkdir(exist_ok=True)
     exe = args.build.resolve() / "Release" / "network_tests.exe"
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(channel="msedge", headless=True)
+        if not args.regression_only:
+            from web_ota import exercise_ota
+            exercise_ota(browser, exe, output)
+            if args.ota_only:
+                return
         with subprocess.Popen([exe, "-platform", "offscreen", "--web-fixture"],
                               cwd=output, stdout=subprocess.PIPE, text=True) as fixture:
             try:

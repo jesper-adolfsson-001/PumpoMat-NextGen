@@ -192,6 +192,7 @@ small{color:#426074}#result{color:#92451c}#time{font-variant-numeric:tabular-num
 </style><header><h1>PumpoMat</h1><strong id="link">Connecting</strong></header>
 <section><input id="key" type="password" placeholder="Web password" aria-label="Web password">
 <button onclick="poll()">Connect</button></section>
+<small>If Sprinkl is unavailable, restore matching firmware and web files via USB.</small>
 <div id="time"></div><section><b>Time zone</b><button data-path="zone/utc">UTC</button>
 <button data-path="zone/stockholm">Stockholm</button></section>
 <section><b>Water now</b><input type="number" id="dose" aria-label="Litres" min="1" step="1" value="10" required> L <small id="cap"></small>

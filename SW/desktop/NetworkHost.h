@@ -1,5 +1,6 @@
 #pragma once
 #include "Runtime.h"
+#include "OtaApi.h"
 #include "WifiFiles.h"
 #include <QDialog>
 #include <QElapsedTimer>
@@ -54,6 +55,8 @@ class NetworkHost final : public QDialog {
   unsigned accessRevision=0;
   void syncAccess();
   WaterReview review;
+  OtaApi updates;
+  unsigned clients=0;
   QByteArray settingsTicket,settingsRevision;
   pumpomat::MeterSettings candidate;
   qint64 settingsExpires=0;

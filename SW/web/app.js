@@ -224,6 +224,7 @@ function reset(message = '') {
   clearWeather();
   resetHistory();
   clearSetup();
+  resetFirmware();
   $('#passwordForm').reset();
   $('#accessPanel').open = false;
   $('#passwordMessage').textContent = '';
@@ -242,7 +243,8 @@ function reset(message = '') {
   $('#show').setAttribute('aria-pressed', 'false');
   $('#slash').toggleAttribute('hidden', true);
   key.disabled = connect.disabled = false;
-  $('#error').textContent = message;
+  $('#error').textContent = receipt && !session && (!message || message.startsWith('Session rejected')) ?
+    'Controller restarted or disconnected. Sign in to check the firmware result.' : message;
   $('#age').textContent = '';
   badge('Disconnected');
 }
@@ -385,6 +387,12 @@ function render() {
   } else historyReadAt = 0;
   const forecastPage = link.hash === '#weather' && session.weather;
   $('#controllerPanel').hidden = !(link.hash === '#setup' && session.setup);
+  $('#otaPanel').hidden = link.hash !== '#setup';
+  if (!$('#otaPanel').hidden && snapshot.ready && receipt && session.ota && !firmware) {
+    $('#otaPanel').open = true;
+    loadFirmware();
+    $('#otaPanel').scrollIntoView({block:'nearest'});
+  }
   $('#accessPanel').hidden = link.hash !== '#setup' || !session.key;
   $('#logout').textContent = session.key ? 'Disconnect' : 'Sign in';
   if (!$('#controllerPanel').hidden) {
@@ -1425,6 +1433,247 @@ $('#savePlan').onclick = async () => {
 };
 
 
+// Only the expected version survives a controller reboot. No ticket, file or
+// command is restored. A fresh authenticated status read decides the result.
+const receiptKey = 'sprinkl.ota.result';
+let receipt, firmware;
+try { receipt = JSON.parse(sessionStorage.getItem(receiptKey)); } catch { /* optional */ }
+const otaResults = {original:'No updates yet', installed:'Installed', interrupted:'Interrupted',
+  cancelled:'Cancelled', 'write-failed':'Storage error', invalid:'Verification failed',
+  'rolled-back':'Rolled back', recovery:'USB recovery needed'};
+const otaWait = ms => new Promise(resolve => setTimeout(resolve,ms));
+
+function resetFirmware() {
+  firmware = null;
+  $('#otaPanel').open = false;
+  $('#otaFile').value = '';
+  $('#otaBody').hidden = true;
+  $('#otaUnavailable').textContent = '';
+}
+
+function otaView(state, message, error = false) {
+  if (state !== firmware) return;
+  $('#otaMessage').textContent = message;
+  $('#otaMessage').dataset.error = error;
+  $('#otaPick').hidden = !!state.file;
+  $('#otaCandidate').hidden = !state.candidate;
+  $('#otaInstall').hidden = !state.review;
+  $('#otaCancel').hidden = !state.id || state.final;
+  $('#otaTransfer').hidden = !state.upload;
+  $('#otaCheck').hidden = !state.check;
+}
+
+async function otaRequest(state,action,body,extra = {},bound = true) {
+  if (state !== firmware) throw new Error();
+  const headers = {'X-PumpoMat-Key':state.client.key,...extra};
+  if (state.id && bound) headers['X-PumpoMat-Request'] = state.id;
+  if (body) headers['Content-Type'] = 'application/octet-stream';
+  const response = await fetch('/api/v1/ota/'+action,{
+    method:action === 'status' ? 'GET' : 'POST', headers, body, credentials:'omit',
+    redirect:'error', cache:'no-store', signal:AbortSignal.timeout(8000)
+  });
+  if (!response.ok) throw Object.assign(new Error(),{code:response.status});
+  return response.json();
+}
+
+function showFirmwareStatus(status) {
+  $('#otaHost').textContent = location.host;
+  $('#otaMode').textContent = status.simulated ? 'Simulator' : 'Controller';
+  $('#otaCurrent').textContent = status.version+' · #'+status.sequence;
+  $('#otaLast').textContent = otaResults[status.result] || 'Unknown';
+  $('#otaApproval').textContent = status.localApproval ? 'On' : 'Off';
+  $('#otaHelp').textContent = status.simulated ?
+    'Use next.pmu or third.pmu from the ota-sil folder beside PumpoMat.exe. Only virtual storage changes.' :
+    'Choose a signed PumpoMat package from this device.';
+}
+
+function otaFinish(state,message,error = false) {
+  if (state !== firmware) return;
+  firmware = {client:session,check:true};
+  $('#otaFile').value = '';
+  $('#otaFile').disabled = false;
+  otaView(firmware,message,error);
+}
+
+async function loadFirmware() {
+  if (!session || !$('#otaPanel').open || firmware?.file || firmware?.loading) return;
+  const state = firmware = {client:session,loading:true};
+  $('#otaBody').hidden = true;
+  $('#otaUnavailable').textContent = !session.ota ?
+    'Updates require a supported controller, password protection and an operator sign-in. Check Setup → Web access on the controller.' : 'Checking controller…';
+  if (!session.ota) { state.loading = false; return; }
+  try {
+    const status = await otaRequest(state,'status');
+    if (state !== firmware) return;
+    $('#otaUnavailable').textContent = '';
+    $('#otaBody').hidden = false;
+    showFirmwareStatus(status);
+    const idle = status.phase === 'idle';
+    $('#otaFile').disabled = !idle;
+    $('#otaFile').value = '';
+    state.check = !idle;
+    let message = idle ? '' : 'An update is already in progress. Check status again shortly.';
+    if (idle && receipt) {
+      const installed = status.result === 'installed' && status.sequence === receipt.sequence &&
+        status.version === receipt.version;
+      message = installed ? 'Update confirmed. Running '+status.version+'.' :
+        status.result === 'rolled-back' ? 'Update rolled back. Still running '+status.version+'.' :
+        'Update not confirmed. Check the running version before trying again.';
+      receipt = null;
+      try { sessionStorage.removeItem(receiptKey); } catch { /* optional */ }
+      otaView(state,message,!installed);
+    } else otaView(state,message);
+  } catch {
+    if (state !== firmware) return;
+    $('#otaUnavailable').textContent = 'Status unavailable. Resume the simulator or check Wi-Fi, then reopen this section.';
+  } finally { state.loading = false; }
+}
+
+$('#otaPanel').ontoggle = loadFirmware;
+$('#otaCheck').onclick = loadFirmware;
+$('#otaFile').onchange = async event => {
+  const state = firmware, file = event.target.files[0];
+  if (!file || !state || state.file) return;
+  if (!/\.pmu$/i.test(file.name) || file.size <= 224 || file.size > 224+0x1a0000+96*1024)
+    return otaFinish(state,'Choose a complete .pmu package. A .bin file cannot be installed here.',true);
+  state.file = file;
+  state.check = false;
+  otaView(state,'Checking the signed package header…');
+  try {
+    const candidate = await otaRequest(state,'review',file.slice(0,224),{'X-PumpoMat-Size':String(file.size)});
+    if (state !== firmware) return;
+    if (!candidate.id || file.size !== 224+candidate.firmwareBytes+candidate.webBytes) throw new Error();
+    state.id = candidate.id;
+    state.candidate = candidate;
+    state.review = true;
+    $('#otaVersion').textContent = candidate.version+' · #'+candidate.sequence;
+    $('#otaSize').textContent = file.name+' · '+Math.ceil(candidate.firmwareBytes/1024)+' KiB firmware + '+
+      Math.ceil(candidate.webBytes/1024)+' KiB web app';
+    $('#otaImpact').textContent = 'Installation pauses watering and restarts the controller. '+
+      (candidate.localApproval ? 'You will need to press Approve on the controller.' : 'No local approval is required.');
+    otaView(state,'Review expires in 60 seconds.');
+    $('#otaInstall').scrollIntoView({block:'nearest'});
+    setTimeout(() => {
+      if (firmware === state && state.review) otaFinish(state,'Review expired. Choose the file again.',true);
+    },60000);
+  } catch (e) {
+    otaFinish(state,e.code === 422 ? 'Package rejected. Check the signature, version, device and available space.' :
+      e.code === 409 ? 'Controller busy. Close other reviews and return the controller to Home.' :
+      'Review unavailable. No install request was sent.',true);
+  }
+};
+
+$('#otaCancel').onclick = async () => {
+  const state = firmware;
+  if (!state?.id || state.final || state.cancelled) return;
+  state.cancelled = true;
+  state.review = false;
+  otaView(state,'Cancelling…');
+  try {
+    await otaRequest(state,'cancel');
+    otaFinish(state,'Update cancelled.');
+  } catch { otaFinish(state,'Cancellation not confirmed. Check status before trying again.',true); }
+};
+
+function otaProgress(state,stage,offset) {
+  const percent = Math.floor(100*offset/(state.file.size-224));
+  $('#otaStage').textContent = stage;
+  $('#otaPercent').textContent = percent+'%';
+  $('#otaProgress').value = percent;
+}
+
+async function otaReconnect(state) {
+  otaProgress(state,'Verifying update',state.file.size-224);
+  otaView(state,'Keep power on. The controller will restart after verification.');
+  for (let attempt=0; attempt<32 && state===firmware; ++attempt) {
+    await otaWait(500);
+    try {
+      const status = await otaRequest(state,'status',undefined,{},false);
+      if (state !== firmware) return;
+      if (status.phase === 'idle') {
+        state.client.rebooting = false;
+        state.file = null;
+        await loadFirmware();
+        poll(state.client);
+        return;
+      }
+    } catch (e) {
+      if (state !== firmware) return;
+      if (e.code === 403) {
+        forget(state.client.key);
+        reset('Sign in to check the firmware result.');
+        if (location.hash !== '#setup') location.hash = 'setup';
+        if (receipt?.saved) location.reload();
+        return;
+      }
+    }
+    if (attempt===1 || attempt===7) {
+      otaProgress(state,attempt===1 ? 'Restarting' : 'Checking controller',state.file.size-224);
+      otaView(state,'Waiting for the controller to restart. Keep power on.');
+    }
+  }
+  if (state !== firmware) return;
+  state.client.rebooting = false;
+  otaFinish(state,'Result unknown. Keep power on. If the address changed, open the address shown under Web access on the controller.',true);
+  poll(state.client);
+}
+
+$('#otaInstall').onclick = async () => {
+  const state = firmware;
+  if (!state?.review) return;
+  state.review = false;
+  otaView(state,'Requesting installation…');
+  try {
+    await otaRequest(state,'install');
+    let status;
+    do {
+      await otaWait(350);
+      if (state!==firmware || state.cancelled) return;
+      status = await otaRequest(state,'status');
+      if (state.cancelled || state!==firmware) return;
+      if (status.phase === 'approval') otaView(state,'Press Approve on the controller within 60 seconds, or cancel here.');
+      else if (!['receiving','requested'].includes(status.phase)) throw new Error();
+    } while (status.phase !== 'receiving');
+    state.upload = true;
+    otaProgress(state,'Uploading',0);
+    otaView(state,'Keep this page open and keep power on.');
+    const length = state.file.size-224;
+    for (let pos=0; pos<length;) {
+      const end = Math.min(pos+4096,length);
+      if (end===length) {
+        state.final = true;
+        state.client.rebooting = true;
+        clearTimeout(timer);
+        state.client.request?.abort();
+        receipt = {version:state.candidate.version,sequence:state.candidate.sequence};
+        try { sessionStorage.setItem(receiptKey,JSON.stringify(receipt)); receipt.saved = true; } catch { /* optional */ }
+        otaView(state,'Sending the final chunk. Keep power on.');
+      }
+      let ack;
+      try {
+        ack = await otaRequest(state,'chunk',state.file.slice(224+pos,224+end),{'X-PumpoMat-Offset':String(pos)});
+      } catch {
+        if (state!==firmware || state.cancelled) return;
+        if (state.final) return otaReconnect(state);
+        // A lost response is never permission to repeat a write.
+        ack = await otaRequest(state,'status');
+      }
+      if (state!==firmware || state.cancelled) return;
+      if (ack.offset !== end) {
+        if (state.final) return otaReconnect(state);
+        throw new Error();
+      }
+      pos = end;
+      otaProgress(state,'Uploading',pos);
+    }
+    return otaReconnect(state);
+  } catch (e) {
+    if (state!==firmware || state.cancelled) return;
+    otaFinish(state,e.code===409 ? 'Update declined, expired or stopped. Check the controller.' :
+      'Transfer interrupted. Check status before starting a new review. Nothing will be resent automatically.',true);
+  }
+};
+
 async function read(client, path) {
   const controller = new AbortController();
   client.request = controller;
@@ -1449,7 +1698,7 @@ async function read(client, path) {
 }
 
 async function poll(client) {
-  if (document.hidden || client !== session || client.request) return;
+  if (document.hidden || client !== session || client.request || client.rebooting) return;
   clearTimeout(timer);
   const sequence = client.sequence;
   try {
@@ -1458,6 +1707,7 @@ async function poll(client) {
       if (session !== client || document.hidden) return;
       if (info.apiVersion !== 1 || !Array.isArray(info.features) || !['status','home'].every(f => info.features.includes(f)))
         throw new AccessError('Incompatible controller. Update the controller to support Home.');
+      client.ota = !!client.key && info.role === 'operator' && info.features.includes('ota');
       client.setup = info.features.includes('setup') && info.features.includes('alerts');
       client.stats = info.features.includes('stats');
       client.weather = info.features.includes('weather');
@@ -1495,7 +1745,7 @@ async function poll(client) {
     updateAge();
     render();
   } catch (error) {
-    if (session !== client || document.hidden) return;
+    if (session !== client || document.hidden || client.rebooting) return;
     if (error instanceof AccessError) return reset(error.message);
     if (!snapshot) return reset('Controller unavailable. Check the controller and Wi-Fi, then try again.');
     client.checked = false;

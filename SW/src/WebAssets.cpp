@@ -110,9 +110,24 @@ bool Store::select(const uint8_t pin[32]) {
   return selected!=nullptr;
 }
 
+bool Store::intact(const uint8_t* pin) const {
+  unsigned tmp[count];
+  return selected && pin && verify(selected,tmp,pin);
+}
+
+bool Store::publish(const uint8_t* pin) {
+  unsigned tmp[count];
+  return selected && pin && verify(stage,tmp,pin) &&
+         replace(stage,selected==current ? prior : current);
+}
+
+bool Store::fits(unsigned bytes,size_t freeBytes) {
+  return bytes>header+trailer && bytes<=maximum &&
+         freeBytes>=reserve+((bytes+4095u)&~4095u)+8192u;
+}
+
 bool Store::install(Reader& source,unsigned bytes,const uint8_t pin[32],size_t freeBytes) {
-  if (!pin || bytes<=header+trailer || bytes>maximum ||
-      freeBytes<reserve+((bytes+4095u)&~4095u)+8192u) return false;
+  if (!pin || !fits(bytes,freeBytes)) return false;
   if (select(pin)) return true;
   unsigned tmp[count];
   {

@@ -1,5 +1,5 @@
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
-add_library(controller_ui STATIC Window.cpp ForecastDialog.cpp TestRunner.cpp Faults.cpp Power.cpp Tank.cpp NetworkHost.cpp WifiPanel.cpp WifiPortal.cpp PhoneSetup.cpp WifiFiles.cpp)
+add_library(controller_ui STATIC Window.cpp ForecastDialog.cpp TestRunner.cpp Faults.cpp Power.cpp Tank.cpp OtaApi.cpp NetworkHost.cpp WifiPanel.cpp WifiPortal.cpp PhoneSetup.cpp WifiFiles.cpp)
 # Bundle the offline web client in the simulator, including packaged releases.
 set(web_root "${PROJECT_SOURCE_DIR}/web")
 qt_add_resources(controller_ui sprinkl_web
@@ -26,6 +26,15 @@ set_target_properties(controller_ui PROPERTIES ARCHIVE_OUTPUT_DIRECTORY "${CMAKE
 qt_add_executable(PumpoMatGui main.cpp)
 set_target_properties(PumpoMatGui PROPERTIES WIN32_EXECUTABLE TRUE OUTPUT_NAME PumpoMat)
 target_link_libraries(PumpoMatGui PRIVATE controller_ui)
+
+if(sil_python)
+  add_custom_command(TARGET PumpoMatGui POST_BUILD
+    COMMAND "${sil_python}" "${PROJECT_SOURCE_DIR}/tools/prepare_ota_sim.py" "$<TARGET_FILE_DIR:PumpoMatGui>/ota-sil" VERBATIM)
+  add_executable(ota_api_tests ../tests/ota_api_tests.cpp)
+  target_link_libraries(ota_api_tests PRIVATE controller_ui Qt6::Test)
+  add_test(NAME ota_loopback COMMAND "${sil_python}" "${PROJECT_SOURCE_DIR}/tools/test_ota_storage.py" "$<TARGET_FILE:ota_api_tests>")
+  set_tests_properties(ota_loopback PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 60)
+endif()
 
 add_executable(gui_tests ../tests/gui_tests.cpp)
 target_link_libraries(gui_tests PRIVATE controller_ui Qt6::Test)

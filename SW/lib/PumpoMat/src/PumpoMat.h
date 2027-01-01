@@ -1,5 +1,6 @@
 #pragma once
 #include "Dashboard.h"
+#include "OtaMaintenance.h"
 #include "Stats.h"
 #include "Network.h"
 #include "RainForecast.h"
@@ -30,6 +31,7 @@ class Application {
   unsigned lastWateringDay() const { return schedule.last.day; }
   void forecastStatusChanged() { if (nav.page==Page::Weather || nav.page==Page::NextWatering ||
       (nav.page==Page::Stats && dashboard.stats.screen==StatsView::Forecast)) dashboard.invalidate(); }
+  bool settingsFault() const { return control.storageError(); }
 #ifdef PUMPOMAT_SIL
   uint32_t statisticsDay() const { return eventDay(); }
   bool statisticsPending() const { return pendingCount!=0; }
@@ -51,6 +53,8 @@ class Application {
   }
 #endif
   void readStatistics(StatsView& view) const;
+  bool localApprovalRequired() const { return localApproval; }
+  OtaMaintenance& firmwareUpdate() { return update; }
   void setup();
   void loop();
 #ifdef PUMPOMAT_SIL
@@ -64,6 +68,10 @@ class Application {
   Watering job;
   Dashboard dashboard;
   Network* network;
+  bool localApproval=true;
+  OtaMaintenance update;
+  OtaMaintenance::Reason updateBlock(bool shifted,uint32_t now) const;
+  bool serviceUpdate(uint32_t now,bool shifted,unsigned& edges,Command& remote);
   Navigation nav;
   unsigned manualLitres=MeterRecord::defaultDose;
   Keys keys;

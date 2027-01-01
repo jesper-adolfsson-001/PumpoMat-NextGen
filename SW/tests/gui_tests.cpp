@@ -51,6 +51,74 @@ static void checkLamp(Runtime& r,Panel& lcd,Qt::GlobalColor color,int flashes) {
   CHECK(rises==flashes);
 }
 
+static void approvalProfile() {
+  using namespace pumpomat;
+  QTemporaryDir dir;
+  CHECK(dir.isValid());
+  for (int boot=0;boot<3;++boot) {
+    Window win(dir.path());
+    win.findChild<QPushButton*>("play")->click();
+    auto& r=win.runtime();
+    auto step=win.findChild<QPushButton*>("loop");
+    for (int i=0;i<55;++i) step->click();
+    auto app=r.scheduleController();
+    CHECK(app && app->localApprovalRequired()==(boot!=1));
+    if (boot==2) break;
+    auto tap=[&](const char* name) {
+      auto button=win.findChild<QPushButton*>(name);
+      QTest::mousePress(button,Qt::LeftButton);
+      for (int i=0;i<21;++i) step->click();
+      QTest::mouseRelease(button,Qt::LeftButton);
+      for (int i=0;i<21;++i) step->click();
+    };
+    for (unsigned i=0;i<=SetupRow::Firmware;++i) tap("key1");
+    tap("key2");
+    tap("key1");
+    tap("key2");
+    CHECK(app->localApprovalRequired()==(boot==1));
+  }
+}
+
+static void otaPanel() {
+  Panel lcd;
+  Runtime r(&lcd);
+  r.advance(4300000);
+  auto tap=[&](Input input) {
+    r.setInput(input,false);
+    r.advance(25000);
+    r.setInput(input,true);
+    r.advance(25000);
+  };
+  for (unsigned i=0;i<=pumpomat::SetupRow::Firmware;++i) tap(Input::RearmKey);
+  CHECK(lcd.labels[2]=="Open" && lcd.pixels.save("ota-setup.png"));
+  tap(Input::PumpKey);
+  CHECK(lcd.labels[1]=="Change" && lcd.pixels.save("ota-local-on.png"));
+  tap(Input::RearmKey);
+  CHECK(lcd.labels[2]=="Save" && lcd.pixels.save("ota-local-off.png"));
+  tap(Input::ValveKey);
+  tap(Input::ValveKey);
+  ota::Manifest candidate{1,100,100,0,"2026.12.25-preview",{}, {}, {}};
+  CHECK(r.scheduleController()->firmwareUpdate().request(1,candidate));
+  r.advance(650000);
+  // The Dev.Mode flow counters must never overwrite the restart warning or timer.
+  auto checkTimer=[&]{
+    int ink=0;
+    for (int x=0;x<160;++x) {
+      CHECK(lcd.pixels.pixelColor(x,81)==QColor(Qt::black));
+      if (x>=74 && lcd.pixels.pixelColor(x,93)!=QColor(Qt::black)) ++ink;
+    }
+    CHECK(ink>0);
+  };
+  checkTimer();
+  CHECK(lcd.labels[2]=="Approve" && lcd.pixels.save("ota-approval.png"));
+  r.setInput(Input::PumpKey,false);
+  r.advance(25000);
+  r.setInput(Input::PumpKey,true);
+  r.advance(25000);
+  checkTimer();
+  CHECK(lcd.labels[1]=="STOP" && lcd.labels[2].isEmpty() && lcd.pixels.save("ota-approved.png"));
+}
+
 static void et0Profile() {
   using namespace pumpomat;
   QTemporaryDir dir;
@@ -622,6 +690,8 @@ int main(int argc, char** argv) {
   forecastWorkload();
   forecastPanels();
   weatherPersistence();
+  approvalProfile();
+  otaPanel();
   et0Profile();
   {
     Panel lcd;

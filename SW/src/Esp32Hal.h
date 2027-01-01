@@ -10,6 +10,9 @@ class Esp32Hal final : public pumpomat::Hal, private pumpomat::Display {
   pumpomat::WifiUi wifi;
   pumpomat::WifiUi* wifiUi() override { return &wifi; }
   void begin() override;
+  bool inhibited=false,settingsReadable=false;
+  bool safeOutputs();
+  void recovery();
   pumpomat::StatsStorage* statsStorage() override;
   void loadAlerts(pumpomat::AlertSnapshot& data) override;
   bool saveAlerts(const pumpomat::AlertSnapshot& data) override;

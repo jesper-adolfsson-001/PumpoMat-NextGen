@@ -333,6 +333,42 @@
         </details>
       </div>
     </section>
+    <details id="otaPanel" class="planCard" hidden>
+      <summary>Firmware update</summary>
+      <p id="otaUnavailable"></p>
+      <div id="otaBody" hidden>
+        <div class="otaHead">
+          <div><span class="eyebrow">ESP32 Dev Module</span><strong id="otaHost"></strong></div>
+          <span class="badge" id="otaMode"></span>
+        </div>
+        <dl class="otaFacts">
+          <div><dt>Running version</dt><dd id="otaCurrent"></dd></div>
+          <div><dt>Last update</dt><dd id="otaLast"></dd></div>
+          <div><dt>Local approval</dt><dd id="otaApproval"></dd></div>
+        </dl>
+        <div id="otaPick">
+          <label for="otaFile">Signed update package (.pmu)</label>
+          <input id="otaFile" type="file" accept=".pmu">
+          <p id="otaHelp"></p>
+        </div>
+        <div id="otaCandidate" hidden>
+          <span class="eyebrow">Verified manifest</span>
+          <strong id="otaVersion"></strong>
+          <p id="otaSize"></p>
+          <p id="otaImpact"></p>
+        </div>
+        <div id="otaTransfer" hidden>
+          <div class="otaHead"><strong id="otaStage"></strong><span id="otaPercent"></span></div>
+          <progress id="otaProgress" aria-label="Firmware upload" max="100" value="0"></progress>
+        </div>
+        <p id="otaMessage" role="status"></p>
+        <div class="otaButtons">
+          <button id="otaCheck" hidden>Check status</button>
+          <button id="otaCancel" hidden>Cancel</button>
+          <button id="otaInstall" class="primary" hidden>Install update</button>
+        </div>
+      </div>
+    </details>
     <details id="accessPanel" class="planCard" hidden>
       <summary>Change web password</summary>
       <form id="passwordForm" autocomplete="off">

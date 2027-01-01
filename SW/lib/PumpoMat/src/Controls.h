@@ -9,6 +9,7 @@ class Keys {
  public:
   void begin(Hal& hal);
   unsigned poll(Hal& hal, uint32_t now);
+  unsigned raw() const { return sample; }
   unsigned pressed = 0;
  private:
   unsigned sample = 0;

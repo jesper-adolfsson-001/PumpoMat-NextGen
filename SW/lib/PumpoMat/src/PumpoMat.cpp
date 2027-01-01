@@ -56,6 +56,7 @@ void Application::setup() {
   cfg.protection.validate();
   cfg.timeoutFactor=TimeoutFactor::validated(stored.timeoutFactor);
   cfg.runLimit=stored.runLimit && stored.runLimit<=maxRunLitres ? stored.runLimit : 1;
+  localApproval=stored.otaPolicy!=MeterRecord::approvalOff;
   manualLitres=stored.manualLitres && stored.manualLitres<=maxRunLitres ?
                stored.manualLitres : MeterRecord::defaultDose;
   if (manualLitres>cfg.runLimit) manualLitres=cfg.runLimit;
@@ -147,7 +148,7 @@ DosePreview Application::previewSchedule(const MeterSettings& settings) const {
 }
 
 bool Application::scheduleIdle() const {
-  return network && network->ready && network->pending==Command::None &&
+  return !update.pending() && network && network->ready && network->pending==Command::None &&
          nav.page==Page::Home && !keys.pressed && !nav.run.active() &&
          !job.active() && !control.active() && !control.draining();
 }
@@ -212,6 +213,7 @@ bool Application::persist(const MeterSettings& settings,const CalibrationResult&
   record.timedWeeklyApproved=settings.timedWeekly();
   record.runLimit=settings.runLimit;
   if (reset!=Reset::Factory) {
+    if (!localApproval) record.otaPolicy=MeterRecord::approvalOff;
     record.last=schedule.last;
     record.delivery=delivery;
     record.manualLitres=manualLitres>settings.runLimit ? settings.runLimit : manualLitres;
@@ -244,6 +246,7 @@ bool Application::persist(const MeterSettings& settings,const CalibrationResult&
       replaceForecast(RainForecast{});
       weatherPolicy=settings.weather.policy();
     }
+    localApproval=record.otaPolicy!=MeterRecord::approvalOff;
     manualLitres=record.manualLitres;
     if (reset!=Reset::Factory && control.balance.debtUl && !next.debtUl) {
       StatsDelta closing;
@@ -370,6 +373,23 @@ void Application::navigate(unsigned edges,unsigned step) {
   if (nav.page==Page::NextWatering) {
     if (left) nav.page=Page::Meters;
     else if (right && !(nav.draft!=control.flow.settings)) nav=Navigation{};
+    return;
+  }
+  if (nav.page==Page::Firmware) {
+    if (left) {
+      nav.saveFailed=false;
+      nav.page=Page::Meters;
+    } else if (middle && keys.pressed==2) {
+      nav.approvalDraft=!nav.approvalDraft;
+      nav.saveFailed=false;
+    } else if (right && keys.pressed==4 && keys.raw()==4) {
+      // Save only the panel policy. Unrelated Setup edits remain drafts.
+      const bool previous=localApproval;
+      localApproval=nav.approvalDraft;
+      nav.saveFailed=previous!=localApproval && !persist(control.flow.settings,control.calibration);
+      if (nav.saveFailed) localApproval=previous;
+      else nav.page=Page::Meters;
+    }
     return;
   }
   if (nav.page==Page::Web) {
@@ -705,6 +725,11 @@ void Application::navigate(unsigned edges,unsigned step) {
           if (nav.wifiScreen==WifiScreen::Code && dashboard.wifi->phoneMode && !dashboard.wifi->setupUrl[0])
             dashboard.wifi->pending=WifiAction::Setup;
           break;
+        case SetupRow::Firmware:
+          nav.approvalDraft=localApproval;
+          nav.saveFailed=false;
+          nav.page=Page::Firmware;
+          break;
         case SetupRow::Web:
           nav.wifiRow=0;
           nav.wifiScreen=WifiScreen::Menu;
@@ -871,6 +896,7 @@ void Application::finishSchedule() {
 // Called only with the simulation paused. Refresh the preview without
 // evaluating a due start or advancing the physical model.
 bool Application::resetSimulationHistory(int64_t utc) {
+  if (update.pending()) return false;
   const auto previous=schedule.last;
   const auto oldUtc=network->utc;
   schedule.last=Occurrence{};
@@ -900,7 +926,7 @@ void Application::applyZone() {
 
 bool Application::resolveZone(unsigned id) {
   auto& w=control.flow.settings.weather;
-  if (!w.enabled || w.zoneMode!=WeatherSettings::Pending || !LocalZone::name(id) || !network ||
+  if (update.pending() || !w.enabled || w.zoneMode!=WeatherSettings::Pending || !LocalZone::name(id) || !network ||
       nav.page!=Page::Home || job.active() || control.active() || control.draining()) return false;
   // Persist the result without invalidating the forecast that supplied it.
   const auto previous=w;
@@ -1167,6 +1193,91 @@ void Application::refresh() {
   }
 }
 
+OtaMaintenance::Reason Application::updateBlock(bool shifted,uint32_t now) const {
+  using Reason=OtaMaintenance::Reason;
+  const auto* wifi=dashboard.wifi;
+  if ((nav.page!=Page::Home && nav.page!=Page::Update) || job.active() ||
+      control.active() || control.draining() || nav.run.active() ||
+      (wifi && (wifi->setup() || wifi->pending!=WifiAction::None))) return Reason::Busy;
+  if (!control.field || (!control.low && !control.high) || control.tripped()) return Reason::Fault;
+  if (!control.high) return Reason::Full;
+  const auto& w=control.flow.settings.weekly;
+  if (w.enabled) {
+    if (shifted || !network || schedule.minute<0 || schedule.due(w)) return Reason::Schedule;
+    const auto start=network->startUtc(schedule.next(w),w.minute);
+    // Reserve a whole installation at approval, then only its remaining time.
+    const auto elapsed=nav.updating ? now-update.since : 0u;
+    const auto remaining=elapsed<OtaMaintenance::installMs ? OtaMaintenance::installMs-elapsed : 0u;
+    if (!start || start-network->utc<=(remaining+999)/1000) return Reason::Schedule;
+  }
+  if (control.storageError() || control.alerts.pending() || pendingCount ||
+      schedule.dirty || balanceDirty || balanceRetry || referenceRetry ||
+      (eventDay() && (referencesDirty || referenceDay!=eventDay()))) return Reason::Storage;
+  return Reason::None;
+}
+
+bool Application::serviceUpdate(uint32_t now,bool shifted,unsigned& edges,Command& remote) {
+  using Phase=OtaMaintenance::Phase;
+  using Reason=OtaMaintenance::Reason;
+  const bool opening=update.state==Phase::Requested;
+  auto reason=update.result;
+  if (remote==Command::Stop || (!opening && (edges&2))) reason=Reason::Stop;
+  else if (reason==Reason::None) reason=updateBlock(shifted,now);
+  if (opening) {
+    // A queued request never consumes the current job, command or gesture.
+    if (reason==Reason::None && (remote!=Command::None || keys.pressed || keys.raw() || edges))
+      reason=Reason::Busy;
+    if (reason==Reason::None) {
+      nav.page=Page::Update;
+      nav.updateVersion=update.candidate.version;
+      // Only an authenticated installation request reaches this point.
+      // The local setting never bypasses the controller's idle checks.
+      nav.updating=!localApproval;
+      update.state=nav.updating ? Phase::Approved : Phase::Review;
+      update.since=now;
+      update.armed=false;
+      dashboard.invalidate();
+    }
+  } else {
+    // Even a stale command queued against an older snapshot cannot start a drive.
+    if (remote!=Command::Stop) remote=Command::None;
+    const auto limit=nav.updating ? OtaMaintenance::installMs : OtaMaintenance::reviewMs;
+    const auto elapsed=now-update.since;
+    if (reason==Reason::None) {
+      if (elapsed>=limit) reason=Reason::Timeout;
+      else if (edges&1) reason=Reason::Cancelled;
+      else if (!nav.updating) {
+        if (elapsed>=500 && !keys.pressed && !keys.raw()) update.armed=true;
+        if (update.armed && edges==4 && keys.pressed==4 && keys.raw()==4) {
+          update.state=Phase::Approved;
+          update.since=now;
+          nav.updating=true;
+          dashboard.invalidate();
+        }
+      }
+    }
+    edges=0;
+  }
+  if (reason!=Reason::None) {
+    update.result=reason;
+    update.state=Phase::Idle;
+    if (!opening) {
+      nav=Navigation{};
+      waking=keys.pressed || keys.raw();
+      dashboard.invalidate();
+    }
+    return false;
+  }
+  asleep=false;
+  lastKey=now;
+  const auto limit=nav.updating ? OtaMaintenance::installMs : OtaMaintenance::reviewMs;
+  nav.row=(limit-(now-update.since)+999)/1000;
+  // Keep the below-full qualification alive. A full sample always releases
+  // maintenance above, before ordinary rain dispatch sees that sample.
+  if (control.high) control.checkRain(true,0);
+  return true;
+}
+
 void Application::loop() {
   // A changed zone can land exactly on the start minute. Claim it as
   // missed through the usual durable path, including across a reboot.
@@ -1256,8 +1367,14 @@ void Application::loop() {
   }
   // Consume the entire wake gesture, including chords and held-key repeats.
   if (waking) edges=0;
-  const Command remote=network ? network->pending : Command::None;
+  Command remote=network ? network->pending : Command::None;
   if (network) network->pending=Command::None;
+  if (update.pending() && serviceUpdate(now,shifted,edges,remote)) {
+    if (network) publish();
+    refresh();
+    hal.delayMs(1);
+    return;
+  }
   // Remote tests require renewed operator activity. A disconnected client
   // must not leave outputs on for the longer local test interval.
   const uint32_t timeout=remoteTest ? 45000u : 300000u;

@@ -254,6 +254,37 @@ int main(int argc, char** argv) {
   for (auto file : {"segoeui.ttf","segoeuib.ttf","seguisb.ttf","consola.ttf"})
     QFontDatabase::addApplicationFont(qEnvironmentVariable("WINDIR")+"/Fonts/"+file);
   CHECK(QSslSocket::supportsSsl());
+  if (app.arguments().contains("--ota-fixture")) {
+    sil::Runtime sim;
+    CHECK(OtaApi::mount(sim,"."));
+    const bool decline=app.arguments().contains("--decline");
+    if (app.arguments().contains("--rollback")) sim.virtualOta()->faults.server=false;
+    sil::MeterRecord rec;
+    if (!decline) rec.otaPolicy=sil::MeterRecord::approvalOff;
+    sim.configureMeters(rec);
+    NetworkHost host(sim,nullptr,0);
+    CHECK(host.port());
+    sim.play();
+    sim.advance(4400000);
+    QTimer tick;
+    unsigned waiting=0;
+    QObject::connect(&tick,&QTimer::timeout,[&]{
+      sim.advance(20000);
+      auto* controller=sim.scheduleController();
+      if (decline && controller && controller->firmwareUpdate().phase()==pumpomat::OtaMaintenance::Phase::Review &&
+          ++waiting==70) {
+        sim.setInput(sil::Input::ValveKey,false);
+        sim.advance(25000);
+        sim.setInput(sil::Input::ValveKey,true);
+        sim.advance(25000);
+      }
+    });
+    tick.start(20);
+    QTimer::singleShot(120000,&app,&QApplication::quit);
+    std::printf("%u %s\n",unsigned(host.port()),host.password().toLatin1().constData());
+    std::fflush(stdout);
+    return app.exec();
+  }
   if (app.arguments().contains("--web-fixture")) {
     // Private subprocess of the browser test. Only the parent reads this pipe.
     sil::Runtime sim;

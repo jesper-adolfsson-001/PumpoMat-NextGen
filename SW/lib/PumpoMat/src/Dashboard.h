@@ -8,10 +8,10 @@
 
 namespace pumpomat {
 struct Network;
-enum class Page { Home, Test, Meters, Volume, Alerts, Calibration, Dose, Review, Job, Wizard, RainEdit, ClearRain, Weekly, Days, WeekValue, ConfirmTimed, FactoryReset, Stats, TestHome, Wifi, ClearStats, StatsCleared, NextWatering, Weather, Web, Zone };
+enum class Page { Home, Test, Meters, Volume, Alerts, Calibration, Dose, Review, Job, Wizard, RainEdit, ClearRain, Weekly, Days, WeekValue, ConfirmTimed, FactoryReset, Stats, TestHome, Wifi, ClearStats, StatsCleared, NextWatering, Weather, Web, Zone, Update, Firmware };
 namespace SetupRow {
 enum : unsigned {
-  Alerts, Weekly, NextWatering, ClearRain, Wizard, Wifi, Weather, Test, Web, Zone,
+  Alerts, Weekly, NextWatering, ClearRain, Wizard, Wifi, Weather, Test, Web, Zone, Firmware,
   Brightness, Timeout,
   Retention, Memory, Cap,
   CollectArea, WaterArea, Minimum,
@@ -47,6 +47,8 @@ struct WeatherEditor {
   void edit(WeatherSettings&,bool left,bool middle,bool right);
 };
 struct Navigation {
+  const char* updateVersion=nullptr;
+  bool updating=false,approvalDraft=true;
   Page page=Page::Home, confirmFrom=Page::Meters;
   bool testing() const { return page==Page::Test || page==Page::TestHome; }
   WifiScreen wifiScreen=WifiScreen::Status;
@@ -72,7 +74,7 @@ class Dashboard {
  private:
   Display& d;
   // Compare small display fields, without padding bytes or redraws for every pulse.
-  using View = std::array<int,67>;
+  using View = std::array<int,68>;
   View previous{};
   uint32_t lastRefresh=0,lastHome=0;
   bool initialized=false;

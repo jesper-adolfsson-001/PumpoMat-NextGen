@@ -348,7 +348,7 @@ Every phase extends automated SIL coverage. Run the full Release suite and compa
 
 ## Later milestones
 
-**Milestone 5 · Local Wi-Fi deployment.** Require local authorization, authenticated firmware, an idle controller, preserved settings and statistics, and a supervised rollback check. Keep direct GitHub installation deferred.
+**[Milestone 5 · Local Wi-Fi deployment](OTA-PLAN.md).** Require local authorization, authenticated firmware, an idle controller, preserved settings and statistics, and a supervised rollback check. Keep direct GitHub installation deferred.
 
 **Milestone 6 · Railway.** Start with a restricted reverse tunnel for API calls. Railway serves the same web bundle, signs users in and checks which devices and operations they may access. The device opens an authenticated outbound encrypted connection. No inbound router ports or forwarding of arbitrary URLs, cookies or local browser keys. Start read-only with info and status. The device must independently enforce the allowed operations and keep provisioning, diagnostics, firmware installation and destructive maintenance local.
 
