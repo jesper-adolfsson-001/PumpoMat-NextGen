@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="86mm" viewBox="-50 -38 100 86">
+ <rect x="-50" y="-38" width="100" height="86" fill="white"/>
+ <g font-family="Arial,sans-serif" font-size="3.2" text-anchor="middle" fill="#153349">
+ <text y="-29" font-weight="bold" font-size="4">PumpoMat   /   Cable entry</text>
+ <text y="-21">4 × Ø3.4 mm on 42 × 15 mm centres</text>
+ <g stroke-width=".18" fill="none">
+ <rect x="-25" y="-12" width="50" height="24" rx="2.5" stroke="#7895a6" stroke-dasharray="1 1"/>
+ <g stroke="black">
+ <rect x="-14" y="-2.5" width="28" height="5" rx="2.5"/>
+ <g id="hole"><circle r="1.7" cx="-21" cy="-7.5"/><path d="M-24 -7.5h6 M-21 -10.5v6"/></g>
+ <use href="#hole" x="42"/><use href="#hole" y="15"/><use href="#hole" x="42" y="15"/>
+ <path d="M-11.5 -1v2 M-12.5 0h2 M11.5 -1v2 M10.5 0h2"/>
+ <path d="M-20 34h40 M-20 32v4 M20 32v4"/>
+ </g></g>
+ <text y="20">Slot 28 × 5 mm   /   R2.5 ends</text>
+ <text y="26">Dashed line shows clamp outline</text>
+ <text y="42">Print at 100% and verify 40 mm between ticks</text></g>
+</svg>

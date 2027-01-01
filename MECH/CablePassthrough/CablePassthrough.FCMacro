@@ -1,0 +1,112 @@
+"""PumpoMat split cable entry. Edit dimensions in mm here and rerun in FreeCAD."""
+import pathlib
+from math import hypot, sqrt
+import FreeCAD as App
+import Part, MeshPart
+V = App.Vector
+out = pathlib.Path(__file__).resolve().parent
+width, height, depth = 50., 24., 14.
+pitch, wire, squeeze = 7., 2., .10  # total diametral interference
+mount_x, mount_z, clamp_x, clamp_y = 21., 7.5, 16., 9.
+hole, seal_width, seal_depth = 3.4, 2., .8
+centres = [(i-1.5)*pitch for i in range(4)]
+Y, Z = V(0,1,0), V(0,0,1)
+doc = App.newDocument("CablePassthrough")
+
+def rounded(w,h,d,y,r):
+    b = Part.makeBox(w,d,h,V(-w/2,y,-h/2))
+    return b.makeFillet(r,[e for e in b.Edges if e.BoundBox.YLength > d-.01])
+
+def bore(x,z,r):
+    return Part.makeCylinder(r,depth+2,V(x,-1,z),Y)
+
+# Front is Y=0. A short flat across the middle clears the bonded web.
+def channel(x):
+    r = (wire-squeeze)/2
+    s = Part.makeBox(wire,depth+2,2*r,V(x-wire/2,-1,-r))
+    for a in (x-wire/2,x+wire/2):
+        s = s.fuse(bore(a,0,r))
+    return s.removeSplitter()
+
+def soften(body):
+    edges = [e for e in body.Edges if e.BoundBox.YLength < .001
+             and abs(e.CenterOfMass.z)<wire and abs(e.CenterOfMass.x)<clamp_x]
+    return body.makeFillet(.65,edges)
+
+def clamp(body,x):
+    a = V(x,clamp_y,-height/2-1)
+    body = body.cut(Part.makeCylinder(hole/2,height+2,a))
+    body = body.cut(Part.makeCylinder(3.2,5,V(x,clamp_y,height/2-4)))
+    f = 2.95 # half across flats
+    t = f/sqrt(3)
+    p = [a+V(u,v,0) for u,v in [(0,2*t),(f,t),(f,-t),(0,-2*t),(-f,-t),(-f,t)]]
+    return body.cut(Part.Face(Part.makePolygon(p+[p[0]])).extrude(V(0,0,4)))
+
+# Single-stroke recessed lettering, independent of local fonts.
+alphabet = dict(V="02 10 22",L="02 00 20",H="00 02/01 21/20 22",
+                I="02 22/12 10/00 20",O="00 02 22 20 00")
+alphabet["5"]="22 02 01 21 20 00"
+def mark(body,x,label):
+    for i,c in enumerate(label):
+        for path in alphabet[c].split("/"):
+            pts = [V(x+(i-(len(label)-1)/2)*2.1+(int(a)-1)*.59,-.1,
+                     5+int(b)*1.15) for a,b in path.split()]
+            for a,b in zip(pts,pts[1:]):
+                u = (b-a).normalize()
+                v = u.cross(Y)*.24
+                a,b = a-u*.12,b+u*.12
+                poly = [a+v,b+v,b-v,a-v,a+v]
+                body = body.cut(Part.Face(Part.makePolygon(poly)).extrude(Y*.6))
+    return body.removeSplitter()
+
+blank = rounded(width,height,depth,0,2.5)
+for x in centres:
+    blank = blank.cut(channel(x))
+blank = soften(blank)
+for sign in (-1,1):
+    for z in (-mount_z,mount_z):
+        blank = blank.cut(bore(sign*mount_x,z,hole/2))
+    blank = clamp(blank,sign*clamp_x)
+y0 = depth-seal_depth
+g = seal_width
+ring = rounded(33+g,9+g,2,y0,2.5+g/2).cut(rounded(33-g,9-g,4,y0-1,2.5-g/2))
+blank = blank.cut(ring)
+for x,label in zip(centres,["VLV","HI","LO","5V"]):
+    blank = mark(blank,x,label)
+
+def split(s,upper):
+    return s.common(Part.makeBox(100,50,50,V(-50,-1,0 if upper else -50))).removeSplitter()
+
+def export(s,name,model=True):
+    assert len(s.Solids)==1 and s.isValid(),name
+    if model:
+        o = doc.addObject("Part::Feature",name)
+        o.Shape = s
+        if App.GuiUp:
+            o.ViewObject.ShapeColor=(.22,.49,.55) if name=="Upper" else (.24,.32,.41)
+            o.ViewObject.Deviation=.12
+    p=s.copy()
+    p.rotate(V(),V(1,0,0),90) # front face on bed
+    mesh=MeshPart.meshFromShape(Shape=p,LinearDeflection=.018,AngularDeflection=.1,Relative=False)
+    assert mesh.isSolid() and abs(mesh.Volume-s.Volume)<.005*s.Volume
+    mesh.write(str(out/(name+".stl")))
+    print(name,mesh.CountFacets,mesh.Volume,mesh.BoundBox)
+
+top,bottom = split(blank,True),split(blank,False)
+assert top.common(bottom).Volume<1e-5
+for x in centres:
+    assert blank.common(channel(x)).Volume<1e-5
+for x in (-clamp_x,clamp_x):
+    screw = Part.makeCylinder(1.5,20,V(x,clamp_y,height/2-24))
+    assert blank.common(screw).Volume<1e-5
+export(top,"Upper")
+export(bottom,"Lower")
+# Print twice and press flat faces together around one cable.
+sample=soften(Part.makeBox(12,depth,8,V(-6,0,-4)).cut(channel(0)))
+export(split(sample,True),"FitTest",False)
+doc.recompute()
+if App.GuiUp:
+    import FreeCADGui as Gui
+    Gui.activeDocument().activeView().viewFront()
+    Gui.activeDocument().activeView().fitAll()
+doc.saveAs(str(out/"CablePassthrough.FCStd"))

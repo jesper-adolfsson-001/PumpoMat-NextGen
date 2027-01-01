@@ -1,0 +1,180 @@
+"""PumpoMat split cable entry. Edit dimensions in mm here and rerun in FreeCAD."""
+import pathlib
+
+import FreeCAD as App
+import Part, MeshPart
+V = App.Vector
+out = pathlib.Path(__file__).resolve().parent
+width, height, depth = 50., 24., 14.
+pitch, wire, squeeze = 7., 2., .20  # total diametral interference
+mount_x, mount_z, rail_x = 21., 7.5, 16.5
+hole, seal_width, seal_depth = 3.4, 2., .8
+seat, radius = 4., 3.1  # rear mounting ear thickness, inside corner radius
+centres = [(i-1.5)*pitch for i in range(4)]
+Y, Z = V(0,1,0), V(0,0,1)
+doc = App.newDocument("CablePassthroughD")
+
+def rounded(w,h,d,y,r):
+    b = Part.makeBox(w,d,h,V(-w/2,y,-h/2))
+    return b.makeFillet(r,[e for e in b.Edges if e.BoundBox.YLength > d-.01])
+
+def bore(x,z,r):
+    return Part.makeCylinder(r,depth+2,V(x,-1,z),Y)
+
+# Front is Y=0. A short flat across the middle clears the bonded web.
+def channel(x):
+    r = (wire-squeeze)/2
+    s = Part.makeBox(wire,depth+2,2*r,V(x-wire/2,-1,-r))
+    for a in (x-wire/2,x+wire/2):
+        s = s.fuse(bore(a,0,r))
+    return s.removeSplitter()
+
+def soften(body):
+    edges = [e for e in body.Edges if e.BoundBox.YLength < .001
+             and abs(e.CenterOfMass.z)<wire and abs(e.CenterOfMass.x)<rail_x]
+    return body.makeFillet(.65,edges)
+
+# Single-stroke recessed lettering, independent of local fonts.
+alphabet = dict(V="02 10 22",L="02 00 20",H="00 02/01 21/20 22",
+                I="02 22/12 10/00 20",O="00 02 22 20 00")
+alphabet["5"]="22 02 01 21 20 00"
+def mark(body,x,label):
+    for i,c in enumerate(label):
+        for path in alphabet[c].split("/"):
+            pts = [V(x+(i-(len(label)-1)/2)*2.1+(int(a)-1)*.59,-.1,
+                     5+int(b)*1.15) for a,b in path.split()]
+            for a,b in zip(pts,pts[1:]):
+                u = (b-a).normalize()
+                v = u.cross(Y)*.24
+                a,b = a-u*.12,b+u*.12
+                poly = [a+v,b+v,b-v,a-v,a+v]
+                body = body.cut(Part.Face(Part.makePolygon(poly)).extrude(Y*.6))
+    return body.removeSplitter()
+
+blank = rounded(width,height,depth,0,2.5)
+for x in centres:
+    blank = blank.cut(channel(x))
+blank = soften(blank)
+for sign in (-1,1):
+    for z in (-mount_z,mount_z):
+        x=sign*mount_x
+        blank = blank.cut(bore(x,z,hole/2))
+        # Open the head recess in both outward directions. Keep the
+        # quadrant facing the clamp centre tangent to the two straight walls.
+        cut = Part.makeBox(width/2+1-mount_x+radius,depth-seat+1,
+                           height/2+1-mount_z+radius,
+                           V(mount_x-radius,-1,mount_z-radius))
+        inner = [e for e in cut.Edges if e.BoundBox.YLength>1
+                 and e.CenterOfMass.x<mount_x and e.CenterOfMass.z<mount_z]
+        cut = cut.makeFillet(radius,inner)
+        if x<0:
+            cut=cut.mirror(V(),V(1,0,0))
+        if z<0:
+            cut=cut.mirror(V(),Z)
+        blank=blank.cut(cut)
+
+y0 = depth-seal_depth
+g = seal_width
+ring = rounded(33+g,9+g,2,y0,2.5+g/2).cut(rounded(33-g,9-g,4,y0-1,2.5-g/2))
+blank = blank.cut(ring)
+for x,label in zip(centres,["VLV","HI","LO","5V"]):
+    blank = mark(blank,x,label)
+
+def split(s,upper):
+    return s.common(Part.makeBox(100,50,50,V(-50,-1,0 if upper else -50))).removeSplitter()
+
+def export(s,name,model=True):
+    assert len(s.Solids)==1 and s.isValid(),name
+    if model:
+        o = doc.addObject("Part::Feature",name)
+        o.Shape = s
+        if App.GuiUp:
+            o.ViewObject.ShapeColor=(.22,.49,.55) if name=="Upper" else (.24,.32,.41)
+            o.ViewObject.Deviation=.12
+    p=s.copy()
+    if name.startswith("Upper"):
+        p.rotate(V(),Y,180)
+    p.translate(V(0,0,-p.BoundBox.ZMin))
+    mesh=MeshPart.meshFromShape(Shape=p,LinearDeflection=.018,AngularDeflection=.1,Relative=False)
+    assert mesh.isSolid() and abs(mesh.Volume-s.Volume)<.005*s.Volume
+    mesh.write(str(out/(name+"-D.stl")))
+    print(name,mesh.CountFacets,mesh.Volume,mesh.BoundBox)
+
+# Male dovetails narrow towards the leading (rear) end.
+# Female channels stop before the silicone groove.
+fit=.09                 # per flank at closure, measured horizontally
+taper=.42               # change in half-width over travel
+length=11.8
+def rail(x,female):
+    sections=[]
+    for y in ([-1,length] if female else [0,length]):
+        h=1.35-taper*y/length+(fit if female else 0)
+        z1,z2=(.5,-3.25) if female else (0,-3.)
+        pts=[V(x+side*(h-.58*z),y,z) for side,z in
+             [(-1,z1),(1,z1),(1,z2),(-1,z2)]]
+        sections.append(Part.makePolygon(pts+[pts[0]]))
+    return Part.makeLoft(sections,True,True)
+
+def box(x,y,z,w,d,h):
+    return Part.makeBox(w,d,h,V(x,y,z))
+
+def side(x,points,w):
+    p=[V(x,y,z) for y,z in points]
+    return Part.Face(Part.makePolygon(p+[p[0]])).extrude(V(w,0,0))
+
+top,bottom=split(blank,True),split(blank,False)
+for x in (-rail_x,rail_x):
+    top=top.fuse(rail(x,False)).removeSplitter()
+    bottom=bottom.cut(rail(x,True)).removeSplitter()
+
+# Two independent side springs and windows. Round each relief at the root.
+hooks=[]
+for left in (False,True):
+    def mirror(s):
+        return s.mirror(V(),V(1,0,0)) if left else s
+    relief=box(20.85,-1,-3.3,5,13.3,1.7)
+    relief=relief.makeFillet(.78,[e for e in relief.Edges if e.BoundBox.XLength>4 and e.CenterOfMass.y>12])
+    bottom=bottom.cut(mirror(relief)).cut(mirror(box(20.85,-1,-2.4,.65,13.25,3)))
+    bottom=bottom.cut(mirror(box(21.4,-1,-.20,5,13.25,1)))
+    hook=mirror(side(21.5,[(.45,-.2),(2.1,.65),(2.9,.65),(2.9,-.2)],3.5))
+    hooks.append(hook)
+    bottom=bottom.fuse(hook).removeSplitter()
+    top=top.cut(mirror(box(21.1,-1,-.1,5,4.15,2.5))).removeSplitter()
+
+# Check a 5.5 x 3 mm head from the front all the way to the seat.
+for x in (-mount_x,mount_x):
+    for z,part in ((mount_z,top),(-mount_z,bottom)):
+        path=Part.makeCylinder(2.75,depth-seat+1,V(x,-1,z),Y)
+        assert part.common(path).Volume<1e-5
+        # Both edges of the ear must be exposed down to the same plane.
+        for dx,dz in [(x/abs(x)*5,0),(0,z/abs(z)*5)]:
+            access=Part.makeBox(abs(dx)+.2,depth-seat+1,abs(dz)+.2,
+                                V(x+min(dx,0)-.1,-1,z+min(dz,0)-.1))
+            assert part.common(access).Volume<1e-5
+        assert part.common(bore(x,z,1.5)).Volume<1e-5
+        bearing=Part.makeCylinder(2.75,seat,V(x,depth-seat,z),Y).cut(bore(x,z,hole/2))
+        assert abs(bearing.Volume-part.common(bearing).Volume)<1e-4
+assert top.common(bottom).Volume<1e-5
+# Test the travel with the tooth pressed flush, then check reverse retention.
+fixed=bottom.cut(hooks[0]).cut(hooks[1])
+for dy in (-11.7,-8,-4,-1,-.4,0):
+    moved=top.copy()
+    moved.translate(V(0,dy,0))
+    assert moved.common(fixed).Volume<1e-5,dy
+    if dy==-.4:
+        assert all(moved.common(h).Volume>.1 for h in hooks)
+moved.translate(V(0,.2,0))
+assert moved.common(bottom).Volume>1 # blind rail stops
+for x in centres:
+    for s in (top,bottom):
+        assert s.common(channel(x)).Volume<1e-5
+for s,name in [(top,"Upper"),(bottom,"Lower")]:
+    export(s,name)
+    coupon=s.common(box(7,-1,-13,20,16,26))
+    export(coupon,name+"Test",False)
+doc.recompute()
+if App.GuiUp:
+    import FreeCADGui as Gui
+    Gui.activeDocument().activeView().viewFront()
+    Gui.activeDocument().activeView().fitAll()
+doc.saveAs(str(out/"CablePassthrough-D.FCStd"))
