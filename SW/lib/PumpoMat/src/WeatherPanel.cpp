@@ -171,7 +171,7 @@ void Dashboard::weatherPanel(const Navigation& nav,unsigned pressed) {
     keys("Cancel",editor.cursor==21 ? "Done" : "Next",editor.cursor%11 ? "+1" : "Sign",pressed);
     return;
   }
-  const char* names[]={"Use forecast","Location","Lookahead","Min PoP","Forget location","Save setup","Refresh now"};
+  const char* names[]={"Use forecast","Location","Lookahead","Min PoP","Forget location","Save watering","Refresh now"};
   static_assert(sizeof(names)/sizeof(*names)==WeatherRow::Count,"Missing weather row");
   for (unsigned i=0;i<(provider ? WeatherRow::Count : WeatherRow::Refresh);++i) {
     const int y=17+i*10;

@@ -8,7 +8,7 @@
 
 ## 1. Operator settings
 
-Add **Setup → Open-Meteo** after Wi-Fi. Save changes with Setup. Cancel discards the draft.
+Open **Setup → Watering → Open-Meteo**. Choose **Save watering** to apply changes. To discard the draft, back out of Watering and select **Discard**.
 
 | Setting | Default | Behaviour |
 | --- | --- | --- |
@@ -63,7 +63,7 @@ Request 104 hourly timestamps starting with the current UTC hour boundary. This 
 
 The [Windows adapter](desktop/OpenMeteo.cpp) uses Qt Network and the system TLS backend. Opt in once in the [forecast dialog](desktop/ForecastDialog.cpp). Applying Live atomically stores the permission and connection mode in the Windows simulator profile (`forecast-source.txt`). The file contains no coordinates or weather data. Missing or unrecognized records default to simulation. Applying simulated weather revokes permission. A restored live source can fetch without opening the dialog. Requests require enabled forecasting, a valid clock and connectivity. Switching sources clears the cached result. A request ticket prevents a response crossing a source, settings or boot change. Events run outside the firmware loop.
 
-**Web 10.4** uses the normal accepted forecast for Location mode in [Setup → Time zone](NETWORK.md#time-zone). With forecast watering off, Manual keeps the last effective zone. The separate location query has been removed.
+**Web 10.4** uses the normal accepted forecast for Location mode in [Setup → Display & time → Time zone](NETWORK.md#time-zone). With forecast watering off, Manual keeps the last effective zone. The separate location query has been removed.
 
 The forecast HTTPS request uses 104 UTC hourly timestamps, a 10-second deadline, a 32 KiB response limit and no redirects. The client checks coordinates, units, timestamps, lengths and all samples before publishing a replacement. Snow and total precipitation are ignored. A failure retains the last usable forecast for the same settings. A five-minute clock tolerance and one request per real minute protect against accelerated simulation. Diagnostics use short status messages without URLs.
 

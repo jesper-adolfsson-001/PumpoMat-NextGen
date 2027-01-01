@@ -1,3 +1,4 @@
+#include "SetupKeys.h"
 #include "Runtime.h"
 #include "ScheduledDose.h"
 #include "ForecastFixture.h"
@@ -287,9 +288,9 @@ void timedApproval() {
   });
   r.advance(4200000);
   auto next=[&](unsigned n){while(n--) click(r,Input::RearmKey);};
-  next(1+pumpomat::SetupRow::Outlet);
+  paneltest::highlight(pumpomat::SetupRow::Outlet,[&]{next(1);},[&]{click(r,Input::PumpKey);});
   click(r,Input::PumpKey);
-  next(pumpomat::SetupRow::Save-pumpomat::SetupRow::Outlet);
+  next(paneltest::moves(pumpomat::SetupRow::Outlet,pumpomat::SetupRow::Save));
   click(r,Input::PumpKey);
   click(r,Input::PumpKey);
   CHECK(!writes && r.network().outletEnabled);
@@ -399,11 +400,11 @@ void lowerLimit() {
   r.advance(4200000);
   const auto next=Input::RearmKey,edit=Input::PumpKey;
   click(r,next);
-  for (unsigned i=0;i<pumpomat::SetupRow::Limit;++i) click(r,next);
+  paneltest::highlight(pumpomat::SetupRow::Limit,[&]{click(r,next);},[&]{click(r,Input::PumpKey);},false);
   click(r,edit);
   click(r,Input::ValveKey); // 699 L would invalidate the enabled 700 L plan.
   click(r,next);
-  for (unsigned i=pumpomat::SetupRow::Limit;i<pumpomat::SetupRow::Save;++i) click(r,next);
+  for (unsigned i=0;i<paneltest::moves(pumpomat::SetupRow::Limit,pumpomat::SetupRow::Save);++i) click(r,next);
   click(r,edit);
   CHECK(!writes && r.network().runLimit==700 && r.network().weeklyEnabled);
 }
@@ -436,21 +437,20 @@ void restartAndEdit() {
     r.advance(4200000);
     clockAt(r,monday+2*day+120);
     const auto next=Input::RearmKey,edit=Input::PumpKey,back=Input::ValveKey;
-    click(r,next);
-    click(r,next);
+    paneltest::highlight(pumpomat::SetupRow::Weekly,[&]{click(r,next);},[&]{click(r,edit);});
     click(r,edit);
     click(r,edit); // Disable in the draft, then cancel both editors.
     click(r,back);
     click(r,back);
+    click(r,next); click(r,back); // Discard and return home.
     CHECK(rec.weekly.enabled && rec.debtUl==100000000);
     click(r,next);
-    for (unsigned i=0;i<pumpomat::SetupRow::Inlet;++i) click(r,next);
+    paneltest::highlight(pumpomat::SetupRow::Inlet,[&]{click(r,next);},[&]{click(r,Input::PumpKey);},false);
     click(r,edit);
-    for (unsigned i=pumpomat::SetupRow::Inlet;i<pumpomat::SetupRow::Save;++i) click(r,next);
+    for (unsigned i=0;i<paneltest::moves(pumpomat::SetupRow::Inlet,pumpomat::SetupRow::Save);++i) click(r,next);
     click(r,edit);
     CHECK(!r.network().inletEnabled && rec.debtUl==100000000);
-    click(r,next);
-    click(r,next);
+    paneltest::highlight(pumpomat::SetupRow::Weekly,[&]{click(r,next);},[&]{click(r,edit);});
     click(r,edit);
     const unsigned row=legacy ? pumpomat::WeekRow::Rain : pumpomat::WeekRow::Enable;
     for (unsigned i=0;i<row;++i) click(r,next);

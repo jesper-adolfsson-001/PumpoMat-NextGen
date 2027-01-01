@@ -106,7 +106,7 @@ void WifiPanel::phoneSetup() {
     arm->setText("Disable TFT QR");
     arm->setEnabled(true);
     status->setText("Adapter: "+tftAdapter.name+" / "+tftAdapter.address.toString()+
-      "\nClose this window and select Setup > Wi-Fi > Connect or Change on Sprinkl.");
+      "\nClose this window and select Setup > Connectivity > Wi-Fi > Connect or Change on Sprinkl.");
     connect(arm,&QPushButton::clicked,&dialog,[&]{
       disablePhone();
       dialog.accept();

@@ -15,7 +15,7 @@
 
 ## Local firmware packages
 
-[OTA 1](OTA-PLAN.md#ota-1--local-package-tools) adds local signing and offline verification of the controller firmware and its matching Sprinkl web bundle. The normal test build uses temporary keys. [OTA 2](OTA-PLAN.md#ota-2--controller-approval) adds controller approval and maintenance interlocks exercised by SIL. [OTA 2.1](OTA-PLAN.md#ota-21--configurable-local-approval) adds **Setup → Firmware update → Local approval** on the controller. [OTA 3](OTA-PLAN.md#ota-3--virtual-storage-and-boot) exercises signed test packages, trial boots and rollback in isolated simulator storage. [OTA 4](OTA-PLAN.md#ota-4--local-api) connects authenticated loopback uploads to virtual storage. [OTA 5](OTA-PLAN.md#ota-5--sprinkl) adds the Sprinkl upload screen under **Setup → Firmware update**. Use the signed test files in `build/Release/ota-sil`. Installation on the ESP32 still uses USB.
+[OTA 1](OTA-PLAN.md#ota-1--local-package-tools) adds local signing and offline verification of the controller firmware and its matching Sprinkl web bundle. The normal test build uses temporary keys. [OTA 2](OTA-PLAN.md#ota-2--controller-approval) adds controller approval and maintenance interlocks exercised by SIL. [OTA 2.1](OTA-PLAN.md#ota-21--configurable-local-approval) adds **Setup → Connectivity → Firmware update → Local approval** on the controller. [OTA 3](OTA-PLAN.md#ota-3--virtual-storage-and-boot) exercises signed test packages, trial boots and rollback in isolated simulator storage. [OTA 4](OTA-PLAN.md#ota-4--local-api) connects authenticated loopback uploads to virtual storage. [OTA 5](OTA-PLAN.md#ota-5--sprinkl) adds the Sprinkl upload screen under **Setup → Firmware update**. Use the signed test files in `build/Release/ota-sil`. Installation on the ESP32 still uses USB.
 
 ## Explore Sprinkl in a browser
 
@@ -35,7 +35,7 @@ Keep the controller idle on Home when reviewing changes. Changing the weekly sch
 
 The Windows app listens on the same PC. [Virtual Wi-Fi](NETWORK.md#virtual-wi-fi-in-pumpomatexe) simulates routers and connection failures. The [temporary phone portal](NETWORK.md#test-on-phone) tests Wi-Fi onboarding separately.
 
-On ESP32, [install the matching web assets](NETWORK.md#esp32-sprinkl-assets), enable **Setup → Web access** and choose **Pair with QR** on the TFT. This one-use login expires after two minutes. The Wi-Fi setup QR joins the temporary hotspot instead. The ESP32 app currently supports Home, status and local password management. Use the controller panel for scheduling and settings.
+On ESP32, [install the matching web assets](NETWORK.md#esp32-sprinkl-assets), enable **Setup → Connectivity → Web access** and choose **Pair with QR** on the TFT. This one-use login expires after two minutes. The Wi-Fi setup QR joins the temporary hotspot instead. The ESP32 app currently supports Home, status and local password management. Use the controller panel for scheduling and settings.
 
 Password protection defaults to on. Disabling it permits anonymous viewing of supported readings. Operator actions still require sign-in. [Local access](NETWORK.md#browser-access-and-devmode) uses HTTP, so keep it on a trusted network and avoid port forwarding.
 
@@ -62,13 +62,13 @@ This estimate assumes the collector and lawn received the same rain. Stored tap 
 
 ### Forecast and local time
 
-The [ET₀ plan](ET0-PLAN.md) describes an optional weekly target based on reference grass water loss. In **Test Runner → test_et0.py**, replay daily losses through the same dose calculation used by previews and scheduled starts. Both clients support [live ET₀ retrieval](ET0-PLAN.md#live-open-meteo-retrieval). Manual remains the default. In **Setup → Weekly watering** on the TFT or **Schedule → Weekly watering** in the simulator browser, choose **Automatic ET₀** with mm and Open-Meteo enabled. Set the lawn factor and a weekly maximum that fits your run limit. The saved weekly target serves as fallback. Test seven daily readings in the simulator’s **Weather forecast** dialog.
+The [ET₀ plan](ET0-PLAN.md) describes an optional weekly target based on reference grass water loss. In **Test Runner → test_et0.py**, replay daily losses through the same dose calculation used by previews and scheduled starts. Both clients support [live ET₀ retrieval](ET0-PLAN.md#live-open-meteo-retrieval). Manual remains the default. In **Setup → Watering → Weekly watering** on the TFT or **Schedule → Weekly watering** in the simulator browser, choose **Automatic ET₀** with mm and Open-Meteo enabled. Set the lawn factor and a weekly maximum that fits your run limit. The saved weekly target serves as fallback. Test seven daily readings in the simulator’s **Weather forecast** dialog.
 
 **Stats → Lawn Water** compares actual water received with the fixed target (left marker) and factor-adjusted ET₀ demand (right marker). **YTD** includes both totals and their day counts. With Open-Meteo enabled, Manual mode also collects ET₀. [Reading the comparison](ET0-PLAN.md).
 
 - **Open-Meteo** starts off. The default lookahead is 48 hours, adjustable from 6 to 96 hours. The default minimum hourly probability is 30%. Missing, stale or incomplete forecasts cannot reduce a dose. See [forecast refresh and dose rules](OPEN-METEO-PLAN.md).
 - **Windows** supports [simulated forecasts](SIL.md#simulated-forecasts) independently of tank rain. [Live forecasts](SIL.md#live-forecasts) require consent to send saved coordinates to Open-Meteo. The simulator remembers the source and connection across restarts. The [ESP32 client](NETWORK.md#esp32-weather) uses HTTPS.
-- **Setup → Time zone** defaults to **Manual → Europe/Stockholm**. Choose a region and city or UTC. **Location** becomes available with forecast watering enabled and coordinates saved. The controller keeps its current zone until a live forecast supplies one. Switching forecasts off returns to Manual with the last zone. See [clock rules](NETWORK.md#time-zone).
+- **Setup → Display & time → Time zone** defaults to **Manual → Europe/Stockholm**. Choose a region and city or UTC. **Location** becomes available with forecast watering enabled and coordinates saved. The controller keeps its current zone until a live forecast supplies one. Switching forecasts off returns to Manual with the last zone. See [clock rules](NETWORK.md#time-zone).
 
 ### Read the water history
 

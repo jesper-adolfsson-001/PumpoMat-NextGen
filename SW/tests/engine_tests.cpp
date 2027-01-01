@@ -1,3 +1,4 @@
+#include "SetupKeys.h"
 #include "Dashboard.h"
 #include <QCoreApplication>
 #include <QJsonArray>
@@ -96,9 +97,9 @@ int main(int argc,char** argv) {
 
   start();
   press("middle"); // Setup
-  for (unsigned i=0;i<pumpomat::SetupRow::Outlet;++i) press("middle");
+  paneltest::highlight(pumpomat::SetupRow::Outlet,[&]{press("middle");},[&]{press("right");},false);
   press("right"); // Outlet meter off
-  for (unsigned i=pumpomat::SetupRow::Outlet;i<pumpomat::SetupRow::Save;++i) press("middle");
+  for (unsigned i=0;i<paneltest::moves(pumpomat::SetupRow::Outlet,pumpomat::SetupRow::Save);++i) press("middle");
   CHECK(press("right")["outletEnabled"]==0); // Save
   start();
   CHECK(call("status")["firmware"].toObject()["outletEnabled"]==1);

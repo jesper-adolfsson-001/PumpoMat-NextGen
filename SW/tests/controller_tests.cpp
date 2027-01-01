@@ -1,3 +1,4 @@
+#include "SetupKeys.h"
 #include "PumpoMat.h"
 #include <cstdio>
 #include <cstdlib>
@@ -225,7 +226,7 @@ void controls() {
   f.loops(1);
   CHECK(b.text.find("Pump REARM") != std::string::npos);
   f.click(Input::ValveKey); // Back home
-  for (unsigned i=0;i<=SetupRow::Test;++i) f.click(Input::RearmKey);
+  paneltest::highlight(SetupRow::Test,[&]{f.click(Input::RearmKey);},[&]{f.click(Input::PumpKey);});
   f.click(Input::PumpKey); // Enter Test
   f.click(Input::PumpKey);
   CHECK(!b.outputs[Output::Pump]);
@@ -314,7 +315,7 @@ void timeoutSettings() {
   Fixture f;
   f.app.setup();
   f.click(Input::RearmKey);
-  for (unsigned i=0;i<SetupRow::Factor;++i) f.click(Input::RearmKey);
+  paneltest::highlight(SetupRow::Factor,[&]{f.click(Input::RearmKey);},[&]{f.click(Input::PumpKey);},false);
   f.click(Input::PumpKey);
   CHECK(f.board.text.find("Max fillNot set")!=std::string::npos);
   for (int i=0;i<12;++i) f.click(Input::ValveKey);
@@ -324,47 +325,86 @@ void timeoutSettings() {
 }
 
 void settingsRows() {
+  using namespace SetupRow;
   Fixture f;
   auto& text=f.board.text;
   f.app.setup();
+  auto next=[&]{f.click(Input::RearmKey);};
+  auto open=[&]{f.click(Input::PumpKey);};
+  auto back=[&]{f.click(Input::ValveKey);};
+  auto sees=[&](const char* s){return text.find(s)!=std::string::npos;};
+  // Check every setting is reachable once, except category-local Save.
+  unsigned seen[Count]={};
+  for (unsigned g=WateringMenu;g<=Root;++g) {
+    const auto& m=menu(g);
+    auto row=m.rows[0];
+    for (unsigned i=0;i<m.count;++i) {
+      CHECK(row==m.rows[i] && row<Count);
+      ++seen[row];
+      row=m.next(row);
+    }
+    CHECK(row==m.rows[0]);
+  }
+  for (unsigned i=0;i<Count;++i) CHECK(seen[i]==(i==Save ? 5u : 1u));
   text.clear();
-  f.click(Input::RearmKey);
-  CHECK(text.find("AlertsWeekly watering")!=std::string::npos);
-  CHECK(text.find("Clear rain meter0.0 mmCalib. FlowMet./TimingWi-FiOpen-MeteoOFF")!=std::string::npos);
-  CHECK(text.find("Next watering")!=std::string::npos && text.find("Backlight")==std::string::npos);
-  CHECK(text.find("Rain retention")==std::string::npos);
-  CHECK(text.find("efficiency")==std::string::npos);
-  for (unsigned i=0;i<SetupRow::ClearRain;++i) f.click(Input::RearmKey);
+  next();
+  CHECK(sees("Alerts>Watering>Rain management>Tank & flow meters>Connectivity>Display & time>System>"));
+  CHECK(!sees("Weekly watering") && !sees("Dev.Mode"));
+  for (int i=0;i<7;++i) next();
+  open();
+  CHECK(sees("ALERT HISTORY"));
+  back();
+  next(); next(); open();
+  CHECK(sees("Rain retention85.0%Rain memory7 days") && sees("Rain cap30.0 mmCollect area30 m2"));
+  CHECK(sees("Rain pump-outOFFRain pump limit30 minClear rain meter0.0 mm"));
+  for (int i=0;i<6;++i) next();
   text.clear();
-  f.click(Input::PumpKey);
-  CHECK(text.find("Reset to 0.0 mm?")!=std::string::npos && text.find(" L")==std::string::npos);
-  f.click(Input::ValveKey);
-  for (unsigned i=SetupRow::ClearRain;i<SetupRow::Brightness;++i) f.click(Input::RearmKey);
+  open();
+  CHECK(sees("Reset to 0.0 mm?") && !sees(" L"));
+  back(); back();
+  next(); open(); // Back selected Rain management, so Next enters Tank.
+  CHECK(sees("Inlet meterONOutlet meterONInlet pulses/L660Outlet pulses/L450"));
+  for (int i=0;i<8;++i) next();
+  CHECK(sees("Fill s/L2.000Drain s/L1.200"));
+  open();
+  CHECK(sees("No flow delay5 sTimeout factor150%Max fill timeNot setMax drain timeNot setOff flow alert5 L"));
+  open(); back();
+  CHECK(sees("UNSAVED CHANGES"));
+  next(); // Discard protection only.
   text.clear();
-  f.click(Input::RearmKey); // Move to Screen timeout, with Rain retention below.
-  CHECK(text.find("Clear rain meter")==std::string::npos && text.find("Dev.Mode")!=std::string::npos);
-  CHECK(text.find("Backlight50%Screen timeout5 min")!=std::string::npos);
-  f.click(Input::RearmKey);
-  CHECK(text.find("Rain retention85.0%Rain memory7 days")!=std::string::npos);
-  for (unsigned i=SetupRow::Retention;i<SetupRow::Save;++i) f.click(Input::RearmKey);
-  CHECK(text.find("efficiency")==std::string::npos && text.find("Rain decay")==std::string::npos);
-  CHECK(text.find("Rain cap30.0 mmCollect area30 m2Water area140 m2")!=std::string::npos);
-  CHECK(text.find("Max/run1000 LNo flow delay5 sRain pump-outOFFRain pump limit30 min")!=std::string::npos);
-  CHECK(text.find("Inlet meterONOutlet meterONInlet pulses/L660Outlet pulses/L450")!=std::string::npos);
-  CHECK(text.find("Fill s/L2.000Drain s/L1.200Timeout factor150%")!=std::string::npos);
+  open();
+  CHECK(sees("No flow delay5 s"));
+  back(); back();
+  next(); next(); open();
+  CHECK(sees("Backlight50%Screen timeout5 min"));
+  next(); open(); back();
+  CHECK(sees("UNSAVED CHANGES"));
+  back(); // Stay on Screen timeout.
   text.clear();
-  f.click(Input::PumpKey); // TestBoard rejects saves.
-  CHECK(text.find("Max fill timeNot setMax drain timeNot setOff flow alert5 L")!=std::string::npos);
-  CHECK(text.find("Save settingsFAILEDClear Statistics")!=std::string::npos);
-  text.clear();
-  f.click(Input::RearmKey);
-  CHECK(text.find("Clear StatisticsFactory Reset")!=std::string::npos);
-  f.click(Input::RearmKey);
-  text.clear();
-  f.click(Input::RearmKey); // Wrap to Alerts.
-  CHECK(text.find("AlertsWeekly watering")!=std::string::npos);
-  CHECK(text.find("Diagnostics")==std::string::npos);
-  CHECK(text.find("Inlet pulses/L")==std::string::npos);
+  open();
+  CHECK(sees("Screen timeout7 min"));
+  back(); open(); // Failed write retains the draft for retry.
+  CHECK(sees("Save settingsFAILED") && f.board.stored.screen.minutes==5);
+  f.board.writable=true;
+  open();
+  CHECK(f.board.stored.screen.minutes==7);
+  // Holding Setup must not scroll the root. Only a fresh Next may repeat.
+  f.key(Input::RearmKey,true); f.loops(800); f.key(Input::RearmKey,false);
+  text.clear(); open(); CHECK(sees("ALERT HISTORY")); back();
+  f.key(Input::RearmKey,true); f.loops(560); f.key(Input::RearmKey,false);
+  text.clear(); open(); CHECK(sees("RAIN MANAGEMENT"));
+  back(); back();
+  paneltest::highlight(SetupRow::Weekly,next,open);
+  CHECK(sees("Max/run1000 L") && sees("Water area140 m2"));
+  back(); back();
+  paneltest::highlight(Test,next,open);
+  CHECK(sees("Dev.ModeClear StatisticsFactory Reset"));
+  open();
+  CHECK(f.network.testing);
+  text.clear(); back();
+  CHECK(!f.network.testing && sees("SYSTEM") && sees("Dev.Mode"));
+  open();
+  CHECK(f.network.testing && !f.board.outputs[Output::Pump] && !f.board.outputs[Output::Valve]);
 }
 
 void rainEditors() {
@@ -373,7 +413,7 @@ void rainEditors() {
   auto& text=f.board.text;
   const auto next=Input::RearmKey,plus=Input::PumpKey,minus=Input::ValveKey;
   auto open=[&](unsigned row) {
-    for (unsigned i=0;i<=row;++i) f.click(next);
+    paneltest::highlight(row,[&]{f.click(next);},[&]{f.click(plus);});
     text.clear();
     f.click(plus);
   };
@@ -390,11 +430,11 @@ void rainEditors() {
     f.click(plus);
   }
   f.click(next);
-  f.click(minus); // Discard draft.
+  f.click(minus); f.click(next); f.click(minus); // Discard draft and return home.
   open(SetupRow::Memory);
   CHECK(text.find("7 days")!=std::string::npos);
   f.click(next);
-  f.click(minus);
+  f.click(minus); f.click(minus);
   open(SetupRow::Minimum);
   CHECK(text.find("2.0 mm")!=std::string::npos && text.find("Below 280.0 L")!=std::string::npos);
   for (int i=0;i<12;++i) { text.clear(); f.click(minus); }
@@ -407,7 +447,7 @@ void rainEditors() {
     f.click(plus);
   }
   f.click(next);
-  f.click(minus);
+  f.click(minus); f.click(next); f.click(minus);
   open(SetupRow::Minimum);
   CHECK(text.find("2.0 mm")!=std::string::npos);
 }
@@ -450,7 +490,7 @@ void weatherSettings() {
   CHECK(f.app.acceptRainForecast(initial,weather));
   auto next=[&](unsigned n=1){ while (n--) f.click(Input::RearmKey); };
   auto change=[&] { f.click(Input::PumpKey); };
-  auto open=[&]{ next(1+SetupRow::Weather); change(); };
+  auto open=[&]{ paneltest::highlight(SetupRow::Weather,[&]{next(1);},change); change(); };
   open();
   next(WeatherRow::Location);
   change();
@@ -481,7 +521,8 @@ void weatherSettings() {
   next(WeatherRow::Forget);
   change();
   f.click(Input::ValveKey);
-  f.click(Input::ValveKey); // Cancel Setup.
+  f.click(Input::ValveKey); // Leave Watering.
+  next(); f.click(Input::ValveKey); // Discard and return home.
   CHECK(saved.enabled && saved.located());
   open();
   next(WeatherRow::Forget);

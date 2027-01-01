@@ -213,7 +213,7 @@ The SIL tests check that browser requests cannot control Dev.Mode even while the
 
 ## Web 10.1 · Local authentication and QR pairing
 
-- Setup → Web access controls the server, password requirement, password reveal, pairing, password generation and session revocation. The simulator listens on loopback. On hardware the operator enables the server locally on a trusted LAN. The Wi-Fi setup portal and the cloud have separate credentials.
+- Setup → Connectivity → Web access controls the server, password requirement, password reveal, pairing, password generation and session revocation. The simulator listens on loopback. On hardware the operator enables the server locally on a trusted LAN. The Wi-Fi setup portal and the cloud have separate credentials.
 - Generate a 16-character password with system randomness. Store the controller configuration in ESP32 NVS or a per-user DPAPI file on Windows. The TFT can reveal the password, so use a unique device password. Replacing it requires local confirmation or an authenticated browser session and the current password.
 - Password protection off gives anonymous visitors read-only access. Remove the separate viewer key. Operator actions continue to require authentication. Dev.Mode remains local.
 - The QR contains a random single-use fragment with a two-minute lifetime. Remove the fragment before sending the pairing request. Do not include the password in a URL. A fresh code invalidates its predecessor.
@@ -259,7 +259,7 @@ The storage test budgets 55 four-KiB blocks for 54 weekly records plus one tempo
 
 ## Web 10.4 – Time zone simplification
 
-This supersedes the Web 10.2 lookup policy. **Setup → Time zone** owns the controller clock on the web and TFT. The factory default is Manual, Europe/Stockholm. Manual opens at the current zone and works offline. The picker offers Africa, America, Antarctica, Arctic, Asia, Atlantic, Australia, Europe, Indian, Pacific and UTC. Preserve other names for saved records and forecast detection. The TFT retains the current region, initial and city until Next changes the selection. Location is available only with Open-Meteo on and saved coordinates. Explain how to enable it when unavailable.
+This supersedes the Web 10.2 lookup policy. The clock is under **Setup → Time zone** on the web and **Setup → Display & time → Time zone** on the TFT. The factory default is Manual, Europe/Stockholm. Manual opens at the current zone and works offline. The picker offers Africa, America, Antarctica, Arctic, Asia, Atlantic, Australia, Europe, Indian, Pacific and UTC. Preserve other names for saved records and forecast detection. The TFT retains the current region, initial and city until Next changes the selection. Location is available only with Open-Meteo on and saved coordinates. Explain how to enable it when unavailable.
 
 **Forecast → Open-Meteo** owns coordinates, map preview, watering forecast switch, lookahead and probability. Location uses the zone from a validated forecast for the current settings. Keep the current zone until a result is available. Simulated weather without zone metadata cannot detect a location. There is no separate time zone request.
 

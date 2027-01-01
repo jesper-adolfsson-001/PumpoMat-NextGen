@@ -406,7 +406,7 @@ void WifiPanel::render() {
   if (!enabled->isChecked()) text="Virtual Wi-Fi is off. The Network and time controls apply.";
   else if (!powered) text="Controller unavailable. Check Wi-Fi, MCU and power.";
   else if (unreadable) text="Wi-Fi storage error. No connection attempted.";
-  else if (state==WifiState::Off) text="Wi-Fi is off. Turn it on in Setup > Wi-Fi on the controller.";
+  else if (state==WifiState::Off) text="Wi-Fi is off. Turn it on in Setup > Connectivity > Wi-Fi on the controller.";
   else if (state==WifiState::Unconfigured) text="Choose a network and press Connect. Edit a router to see its test password.";
   else if (state==WifiState::Online) {
     const auto* r=radio.find(radio.target());
@@ -417,6 +417,6 @@ void WifiPanel::render() {
   else text=(radio.waitingForIp() ? "Requesting address from " : "Joining ")+QString::fromUtf8(radio.target());
   if (powered && setup) text+=QString("   /   Setup AP: %1 s left").arg((radio.manager.setupRemaining(now())+999)/1000);
   if (tftEnabled() && !setup && state==WifiState::Unconfigured)
-    text="Phone testing enabled. Close Network and choose Setup > Wi-Fi > Connect on Sprinkl.";
+    text="Phone testing enabled. Close Network and choose Setup > Connectivity > Wi-Fi > Connect on Sprinkl.";
   status->setText(text);
 }

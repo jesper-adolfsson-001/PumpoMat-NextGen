@@ -105,14 +105,15 @@ add_test(NAME virtual_wifi COMMAND virtual_wifi_tests)
 
 add_executable(pumpomat_sil targets/sil/main.cpp)
 target_link_libraries(pumpomat_sil PRIVATE sil_runtime)
-# Open Setup and move seven rows to Dev.Mode before issuing Rearm.
+# Open Setup, move six rows to System and open Dev.Mode before Rearm.
 set(dev_mode_keys)
-foreach(i RANGE 0 7)
+foreach(i RANGE 0 6)
   math(EXPR down "4030000 + 50000 * ${i}")
   math(EXPR up "${down} + 25000")
   list(APPEND dev_mode_keys --at ${down} rearm-key 0 --at ${up} rearm-key 1)
 endforeach()
 add_test(NAME sil_cli COMMAND pumpomat_sil --us 4550000 ${dev_mode_keys}
+  --at 4380000 pump-key 0 --at 4405000 pump-key 1
   --at 4430000 pump-key 0 --at 4455000 pump-key 1 --at 4490000 rearm-key 0)
 set_tests_properties(sil_cli PROPERTIES PASS_REGULAR_EXPRESSION "4510000.pump-rearm.1")
 add_executable(sil_tests tests/sil_tests.cpp)

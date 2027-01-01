@@ -10,7 +10,7 @@ Connect an installed controller to a home router without a cable, a firmware reb
 
 ## At the controller
 
-1. On first boot, offer setup and allow offline use. To change networks, open **Setup → Wi-Fi → Connect / Change**. Place Wi-Fi between calibration and Test. Also offer **Status**, **Reconnect**, **Forget network** with confirmation, and **Wi-Fi On/Off**.
+1. On first boot, offer setup and allow offline use. To change networks, open **Setup → Connectivity → Wi-Fi → Connect / Change**. Also offer **Status**, **Reconnect**, **Forget network** with confirmation, and **Wi-Fi On/Off**.
 2. Start a temporary, password-protected access point (AP) only on local request. Show a unique device name, a fresh session password, a Wi-Fi QR code, remaining time and Cancel on the TFT. Use a second screen for connection help if needed on the 160 × 128 display.
 3. Join from a phone. Try to open the captive portal automatically and show `http://192.168.4.1/` as a fallback. The portal works without internet access. Show nearby networks, signal and security, Rescan, manual entry for hidden names and a password visibility control.
 4. Test one selection at a time. Show progress through association and address assignment. Report rejected credentials, missing router and DHCP failure separately. Keep the portal available for another attempt within the original ten minutes.

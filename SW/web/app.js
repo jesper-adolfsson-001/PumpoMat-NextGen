@@ -1500,7 +1500,7 @@ async function loadFirmware() {
   const state = firmware = {client:session,loading:true};
   $('#otaBody').hidden = true;
   $('#otaUnavailable').textContent = !session.ota ?
-    'Updates require a supported controller, password protection and an operator sign-in. Check Setup → Web access on the controller.' : 'Checking controller…';
+    'Updates require a supported controller, password protection and an operator sign-in. Check Setup → Connectivity → Web access on the controller.' : 'Checking controller…';
   if (!session.ota) { state.loading = false; return; }
   try {
     const status = await otaRequest(state,'status');

@@ -1,3 +1,4 @@
+#include "SetupKeys.h"
 #include "WifiFiles.h"
 #include "NetworkHost.h"
 #include <QApplication>
@@ -143,7 +144,7 @@ static void reopen() {
       sim.setInput(key,true);
       sim.advance(25000);
     };
-    for (unsigned i=0;i<=SetupRow::FactoryReset;++i) tap(Input::RearmKey);
+    paneltest::highlight(SetupRow::FactoryReset,[&]{tap(Input::RearmKey);},[&]{tap(Input::PumpKey);});
     tap(Input::PumpKey);
     CHECK(sim.wifiUi.saved);
     tap(Input::RearmKey);

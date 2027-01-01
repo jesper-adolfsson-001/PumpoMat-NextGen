@@ -1,3 +1,4 @@
+#include "SetupKeys.h"
 #include "Runtime.h"
 #include "PumpOutRain.h"
 #include "DatedRainCredit.h"
@@ -250,9 +251,9 @@ void clearRain() {
     r.advance(25000);
   };
   click(Input::RearmKey);
-  for (unsigned i=0;i<pumpomat::SetupRow::Inlet;++i) click(Input::RearmKey);
-  click(Input::PumpKey); // Unsaved inlet toggle
-  for (unsigned i=pumpomat::SetupRow::Inlet;i<pumpomat::SetupRow::Count+pumpomat::SetupRow::ClearRain;++i) click(Input::RearmKey);
+  paneltest::highlight(pumpomat::SetupRow::Cap,[&]{click(Input::RearmKey);},[&]{click(Input::PumpKey);},false);
+  click(Input::PumpKey); click(Input::PumpKey); click(Input::RearmKey); // Unsaved cap.
+  for (unsigned i=0;i<paneltest::moves(pumpomat::SetupRow::Cap,pumpomat::SetupRow::ClearRain);++i) click(Input::RearmKey);
   click(Input::PumpKey);
   click(Input::PumpKey); // Repeating Open cannot confirm
   click(Input::ValveKey); // Cancel

@@ -1,3 +1,4 @@
+#include "SetupKeys.h"
 #include "Runtime.h"
 #include "ForecastFixture.h"
 #include "StatsFiles.h"
@@ -171,7 +172,7 @@ void clearPreservesBalances() {
     r.setInput(key,false); r.advance(25000);
     r.setInput(key,true); r.advance(25000);
   };
-  for (unsigned i=0;i<=SetupRow::ClearStats;++i) tap(Input::RearmKey);
+  paneltest::highlight(SetupRow::ClearStats,[&]{tap(Input::RearmKey);},[&]{tap(Input::PumpKey);});
   tap(Input::PumpKey);
   tap(Input::RearmKey);
   CHECK(r.savedStats().weeks.empty());

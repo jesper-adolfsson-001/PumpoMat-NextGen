@@ -1,3 +1,4 @@
+#include "SetupKeys.h"
 #include "Runtime.h"
 #include <cstdio>
 #include <cstdlib>
@@ -19,7 +20,7 @@ void click(Runtime& r,Input pin) {
 void preview(Runtime& r) {
   r.advance(4100000);
   click(r,Input::RearmKey);
-  for (unsigned i=0;i<pumpomat::SetupRow::Wizard;++i) click(r,Input::RearmKey);
+  paneltest::highlight(pumpomat::SetupRow::Wizard,[&]{click(r,Input::RearmKey);},[&]{click(r,Input::PumpKey);},false);
   click(r,Input::PumpKey);
   CHECK(!r.network().calibrating && !r.output(Output::Valve) && !r.output(Output::Pump));
 }
@@ -112,7 +113,7 @@ void cycle(double initial,int effective,unsigned reference,bool discard=false) {
   r.reset();
   r.advance(4100000);
   click(r,Input::RearmKey);
-  for (unsigned i=0;i<pumpomat::SetupRow::Save;++i) click(r,Input::RearmKey);
+  paneltest::highlight(pumpomat::SetupRow::Save,[&]{click(r,Input::RearmKey);},[&]{click(r,Input::PumpKey);},false);
   saved={};
   click(r,Input::PumpKey); // Normal settings save must preserve the last calibration.
   CHECK(saved.tank.usableMl==measured.usableMl && saved.tank.fillMs==measured.fillMs &&
@@ -158,11 +159,11 @@ void adaptive(bool inlet,bool outlet) {
   r.reset();
   r.advance(4100000);
   click(r,Input::RearmKey);
-  for (unsigned i=0;i<pumpomat::SetupRow::Usable;++i) click(r,Input::RearmKey);
+  paneltest::highlight(pumpomat::SetupRow::Usable,[&]{click(r,Input::RearmKey);},[&]{click(r,Input::PumpKey);},false);
   click(r,Input::PumpKey);
   click(r,Input::PumpKey);
   click(r,Input::RearmKey);
-  for (unsigned i=pumpomat::SetupRow::Usable;i<pumpomat::SetupRow::Save;++i) click(r,Input::RearmKey);
+  for (unsigned i=0;i<paneltest::moves(pumpomat::SetupRow::Usable,pumpomat::SetupRow::Save);++i) click(r,Input::RearmKey);
   click(r,Input::PumpKey);
   CHECK(saves==2 && rec.usableMl==((last.usableMl+500)/1000+1)*1000);
   CHECK(rec.tank.usableMl==last.usableMl && rec.tank.fillMs==last.fillMs && rec.tank.drainMs==last.drainMs);

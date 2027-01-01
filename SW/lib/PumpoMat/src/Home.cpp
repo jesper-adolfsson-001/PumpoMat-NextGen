@@ -110,7 +110,7 @@ void Dashboard::nextWatering(const Controls& c,const Schedule& schedule,const Do
     text(6,34,!cfg.weekly.enabled ? "Weekly watering is off" :
          schedule.minute<0 ? "Waiting for local time" : "Check weekly settings",white);
     text(6,55,draft ? "Save edits to update" : !cfg.weekly.enabled ?
-         "Setup > Weekly watering" : "No forecast available",muted);
+         "Open Weekly watering" : "No forecast available",muted);
     return;
   }
   char line[32];
@@ -319,7 +319,7 @@ void Dashboard::home(const Controls& c,const Watering& job,bool testing,unsigned
       text(5,83,line,aqua);
     } else if (wifi && wifi->available && wifi->state==WifiState::Unconfigured &&
                !schedule.last.day && !c.flow.settings.weekly.enabled) {
-      text(5,83,"Offline  Setup > Wi-Fi",aqua);
+      text(5,83,"Offline  Connectivity",aqua);
     } else {
       schedule.describe(line,sizeof(line),c.flow.settings,nullptr);
       scheduleLine(line,83,muted);

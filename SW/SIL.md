@@ -35,7 +35,7 @@ Only new `milestone-*` tag pushes trigger publication. The workflow rebuilds the
 
 ## Live forecasts
 
-1. In **Setup → Open-Meteo**, set the location, enable **Use forecast** and select **Save setup**. Run the simulator at 1× with the current Windows time.
+1. In **Setup → Watering → Open-Meteo**, set the location, enable **Use forecast** and select **Save watering**. Run the simulator at 1× with the current Windows time.
 2. In **Forecast...**, select **Live / Open-Meteo**. Choose **Force online** to use your PC connection directly, or **Follow virtual router** to require virtual Wi-Fi and internet as well.
 3. Select **Apply live forecast**, then **Allow and remember** to permit sharing the saved location with Open-Meteo now and on future launches. **Cancel** keeps the existing source. The simulator remembers Live and its connection choice, including **Force offline**. When enabled and online, it requests a fresh forecast at startup without opening the dialog. The status shows the source, qualifying rainfall, last successful update and next regular attempt in UTC. A live forecast does not add water to the tank.
 4. Closing the dialog leaves live updates running. To pause requests, turn **Use forecast** off and save. To revoke permission and return to simulated weather on future launches, select **Simulated hourly rain** and choose **Apply and refresh**. Enabling Live again requires fresh permission. Simulated rain rows, response delays and faults remain session-only.
@@ -46,7 +46,7 @@ Weather data by [Open-Meteo](https://open-meteo.com/) under [CC BY 4.0](https://
 
 ## Simulated forecasts
 
-1. Enable **Use forecast** in [Setup → Open-Meteo](PHASE-A.md#open-meteo), set a location if needed and select **Save setup**. Leave the source set to **Simulated hourly rain** to work entirely offline.
+1. Enable **Use forecast** in [Setup → Watering → Open-Meteo](PHASE-A.md#open-meteo), set a location if needed and select **Save watering**. Leave the source set to **Simulated hourly rain** to work entirely offline.
 2. Open **Forecast...** in the Windows toolbar. For a standalone test choose **Force online**. **Follow virtual router** requires a connected controller and virtual internet access.
 3. With the clock running, choose **Next whole hour** or anchor the event to the next scheduled watering. Select **Apply and refresh**. The example line `0, 5, 0, 80` predicts 5 mm of rain, no showers and 80% probability in the first hour. Add lines in increasing hour order. Unlisted hours are dry. Clear all rows for a dry forecast.
 4. Watch the qualifying depth for the current lookahead and the fetch counters. **Refresh active source** keeps storms at their original times. Applying again sets a new anchor. The timeline lives in simulator memory. A distant watering can fall outside the current hourly response until a later refresh.
@@ -125,7 +125,7 @@ With the pump running, choose **Freeze MCU** in **Hardware**. Under **Inputs**, 
 
 **Advance** runs 1 minute, 10 minutes or 1 hour of simulated time and pauses at the end. Firmware, clock, float contacts, flow, rainfall and watering all progress together. Press Pause to stop early. The header shows the controller weekday and local time followed by elapsed simulation time. Speed changes never adjust the Windows system clock.
 
-To test automatic pump-out at ×1 speed, start with pump-out OFF and the tank already full. With healthy power and both floats wet, set **Setup → Rain pump-out** to 1 L and save. The pump should start after you release Save and the full signal remains stable for 500 ms. With manual floats, press **STOP** while still full. The pump should stay off until you simulate at least 500 ms below full followed by 500 ms full. The [SIL regression](tests/sil_tests.cpp) also checks timed mode, interrupted starts and booting full.
+To test automatic pump-out at ×1 speed, start with pump-out OFF and the tank already full. With healthy power and both floats wet, set **Setup → Rain management → Rain pump-out** to 1 L and save. The pump should start after you release Save and the full signal remains stable for 500 ms. With manual floats, press **STOP** while still full. The pump should stay off until you simulate at least 500 ms below full followed by 500 ms full. The [SIL regression](tests/sil_tests.cpp) also checks timed mode, interrupted starts and booting full.
 
 To test a scheduled start, enable the tank and weekly program, return to Home and select **Advance → Clock only: 30 s before next watering**. This shortcut pauses just before the next eligible start (or stays put if already closer). It jumps the calendar without replaying water movement. Rain credit ages across the skipped local dates. Select Run or **Advance → Simulate 1 min** to cross the start time. The shortcut requires an enabled schedule and is unavailable during watering, testing, calibration or rain pump-out.
 

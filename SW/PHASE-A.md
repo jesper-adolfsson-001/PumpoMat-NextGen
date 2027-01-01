@@ -26,7 +26,9 @@ After the Sprinkl splash, release any held buttons. The left, centre and right b
 | Home during Dev.Mode | Unassigned | STOP both | Dev.Mode |
 | Home during manual watering | Manual job (Water) | STOP | Unassigned |
 | Dev.Mode after outlet trip | Back | Ack | Unassigned |
-| Setup | Home or Cancel | Next | Open, Change, +1 s, Edit or Save |
+| Setup | Home | Next | Open |
+| Setup category | Back | Next | Open, Change, adjust, Edit or Save |
+| Unsaved changes | Stay | Discard | Save |
 | Rain volume | −1 L | Done | +1 L |
 | Rain timeout | −1 s | Done | +1 s |
 | Rain pump-out | | STOP | |
@@ -44,19 +46,19 @@ With forecasting off, **Stats.** opens **Lawn Water**. The right key cycles thro
 - **Watering** shows scheduled delivery in blue, manual watering in violet and spent rain credit in green. **Options → Water units** switches these rows between litres and mm, including on YTD.
 - **Options → Year to date** shows all six quantities since 1 January. The savings bar compares saved water with scheduled delivery. A dash means neither amount has been recorded. For example, 200 L saved and 300 L scheduled means 40% saved regardless of manual watering. **Chart** returns to the selected chart.
 
-**Setup → Dev.Mode** shows field power, tank status, pump and valve commands, and pulse counts for enabled meters. Commands and rearm indicators describe firmware outputs. Verify actual operation against the meters and hardware.
+**Setup → System → Dev.Mode** shows field power, tank status, pump and valve commands, and pulse counts for enabled meters. Commands and rearm indicators describe firmware outputs. Verify actual operation against the meters and hardware.
 
-**Tank level** uses **Setup → Usable tank**, the volume between the low and high floats. Enter it manually or use [adaptive calibration](PHASE-B.md#adaptive-calibration). Changing the volume invalidates the previous percentage until a float provides a reference. The two dots turn green when water reaches their respective floats. Hollow dots indicate dry floats and amber rings indicate unavailable signals. The low and high contacts set the endpoints at 0% and 100%. In between, the firmware adds inlet volume and subtracts outlet volume. Each channel independently uses meter pulses or elapsed command time. The tap shows inlet flow and the pump shows outlet flow. A falling drop and spinning impeller indicate flow from the selected source. Timed flow is an estimate. Unmetered rain, leaks and overflow can make the displayed level inaccurate between float events.
+**Tank level** uses **Setup → Tank & flow meters → Usable tank**, the volume between the low and high floats. Enter it manually or use [adaptive calibration](PHASE-B.md#adaptive-calibration). Changing the volume invalidates the previous percentage until a float provides a reference. The two dots turn green when water reaches their respective floats. Hollow dots indicate dry floats and amber rings indicate unavailable signals. The low and high contacts set the endpoints at 0% and 100%. In between, the firmware adds inlet volume and subtracts outlet volume. Each channel independently uses meter pulses or elapsed command time. The tap shows inlet flow and the pump shows outlet flow. A falling drop and spinning impeller indicate flow from the selected source. Timed flow is an estimate. Unmetered rain, leaks and overflow can make the displayed level inaccurate between float events.
 
 The display shows **--%** until a float provides a reference and the usable capacity is known. A restart between floats, a supply failure, conflicting float signals or unreliable flow invalidate the estimate. The controller never reads the simulator's water volume directly.
 
-Under **Setup**, edit **Backlight** from 1% to 100% (default 50%). Brightness previews while adjusting. **Screen timeout** cycles through 1–10 minutes and Never. The default is 5 minutes. Select **Save settings** to keep the changes after a restart.
+Under **Setup → Display & time**, edit **Backlight** from 1% to 100% (default 50%). Brightness previews while adjusting. **Screen timeout** cycles through 1–10 minutes and Never. The default is 5 minutes. Select **Save settings** to keep the changes after a restart.
 
 After the last key is released, the timeout turns off the backlight. The controller continues running, including watering, alerts and network controls. Press and release any key to wake the screen. This first press does nothing else, even when held. To stop an active job from a dark screen, wake it first and then press the key labelled STOP. The browser STOP remains available independently.
 
 **Lst** shows the last scheduled outcome and **Nxt** previews the next rain-adjusted dose. Completed and upcoming volumes show litres and the equivalent depth in millimetres. Completed jobs retain the area used when the job started.
 
-Open **Setup → Next watering** for the calculation behind **Nxt**. The screen shows litres and millimetres side by side. **Target** is the next scheduled dose. Add **Debt** from earlier doses and subtract **Rain**, the amount of credit expected to be spent at the scheduled time. Credit ages up to that date. New rain or a change to the schedule can change the forecast.
+Open **Setup → Watering → Next watering** for the calculation behind **Nxt**. The screen shows litres and millimetres side by side. **Target** is the next scheduled dose. Add **Debt** from earlier doses and subtract **Rain**, the amount of credit expected to be spent at the scheduled time. Credit ages up to that date. New rain or a change to the schedule can change the forecast.
 
 With **Use forecast** enabled, Home shows **credit / prediction** in mm. Lime is local credit. Cyan is qualifying rain from now through the selected lookahead. **0.0** means dry, **<0.1** means a trace and **--** means no usable forecast. Predictions above the display range show **>999**. The controller uses the unrounded depth.
 
@@ -71,11 +73,11 @@ The preview uses saved settings. **Back** returns to Setup. With no pending edit
 
 A diagonal blue triangle and **--%** mean the floats place the level between low and full, but the controller has no numeric estimate. The triangle disappears if the field supply or float readings are invalid.
 
-For a fixed weekly target, open [Weekly watering](FIRMWARE-PLAN.md#weekly-timer-and-clock) in Setup. The program is disabled by default.
+For a fixed weekly target, open [Weekly watering](FIRMWARE-PLAN.md#weekly-timer-and-clock) in **Setup → Watering**. The program is disabled by default.
 
-To reset the Home rain credit once, select **Setup → Clear rain meter → Open**. Review the same millimetre value shown on Home and press **Clear** to save zero immediately or **Cancel** to keep it. This leaves rain collection enabled, preserves the cap and does not save other pending edits. The separate full-to-full estimate and flow counters are unchanged.
+To reset the Home rain credit once, select **Setup → Rain management → Clear rain meter → Open**. Review the same millimetre value shown on Home and press **Clear** to save zero immediately or **Cancel** to keep it. This leaves rain collection enabled, preserves the cap and does not save other pending edits. The separate full-to-full estimate and flow counters are unchanged.
 
-**Rain credit** represents water that rain has already supplied to the lawn. The rain cloud on Home shows rain credit in millimetres to one decimal place. Edit the following under **Setup**, then select **Save settings**.
+**Rain credit** represents water that rain has already supplied to the lawn. The rain cloud on Home shows rain credit in millimetres to one decimal place. Edit **Water area** and **Minimum dose** in **Watering**. The other four settings are under **Rain management**. Save each category separately.
 
 | Setting | Default | Meaning |
 |---|---:|---|
@@ -98,7 +100,7 @@ Credit ages across shutdowns. The first upgrade starts with empty credit, debt a
 
 ### Continuous fill and drain limits
 
-In **Setup → Timeout factor**, adjust the shared margin from 110% to 200% in 5 percentage point steps. The default is 150%. **Max fill time** and **Max drain time** are read-only previews. Choose **Done** and **Save settings** to apply the edits.
+In **Setup → Tank & flow meters → Protection → Timeout factor**, adjust the shared margin from 110% to 200% in 5 percentage point steps. The default is 150%. **Max fill time** and **Max drain time** are read-only previews. Choose **Done** and **Save settings** to apply the edits.
 
 The controller multiplies usable litres by the relevant seconds per litre and the factor divided by 100. For 240 L at 2.000 s/L in and 1.200 s/L out, 150% allows 12 min to fill and 7 min 12 s to drain. The calculation uses the precise stored volume and rounds up to the next millisecond. Setup displays the limits rounded up to whole seconds. If **Usable tank** is **Not set**, the calculated time and volume limits are unavailable. Existing interlocks, meter checks, job limits and Dev.Mode timeouts still apply.
 
@@ -110,29 +112,33 @@ A **Fill volume limit**, **Drain volume limit**, **Fill timeout** or **Drain tim
 
 ### Hardware test
 
-**Dev.Mode** is for supervised checks. From Home, press R for Setup and R seven more times to select Dev.Mode. With healthy inputs, press P, R, P to start the pump. While a command is on, press R for **Home**. The outputs stay on and Home shows their command states. Press P for **Dev.Mode** to toggle them individually, or press R on Home for **STOP** to turn both off and exit Dev.Mode. Switching views does not extend the timeout. Starting requires 50 ms of healthy inputs and a fresh rearm pulse. After a trip, exit and re-enter Dev.Mode if the other channel is still armed. Dev.Mode expires after five minutes of local inactivity or 45 seconds since the last remote test command. Times use the simulated clock. At 100×, five minutes pass in three real seconds. Timeouts do not replace the float interlocks.
+**Dev.Mode** is for supervised checks. From Home, open **Setup → System**. Dev.Mode is the first entry. With healthy inputs, press P, R, P to start the pump. While a command is on, press R for **Home**. The outputs stay on and Home shows their command states. Press P for **Dev.Mode** to toggle them individually, or press R on Home for **STOP** to turn both off and exit Dev.Mode. Switching views does not extend the timeout. Starting requires 50 ms of healthy inputs and a fresh rearm pulse. After a trip, exit and re-enter Dev.Mode if the other channel is still armed. Dev.Mode expires after five minutes of local inactivity or 45 seconds since the last remote test command. Times use the simulated clock. At 100×, five minutes pass in three real seconds. Timeouts do not replace the float interlocks.
 
-**Setup** opens on **Alerts**. Press **Next** once and **Open** to edit **Weekly watering**. Settings are edited as a draft. As you scroll, the selection stays on the sixth row so you can see the next option below it. At the last option, Next returns to Alerts. Select an option with Next, then Change. Select Save settings and press Save to apply. The left key shows **Home** until the draft differs from the saved settings. It then shows **Cancel** and discards unsaved edits when pressed. Reverting all changes restores **Home**. The controller stores a versioned word in ESP32 NVS or the simulator's per-user `firmware.ini`. This is independent of the simulated tank JSON. Both meters start enabled with a shared five-second no-flow delay, adjustable from 1 to 10 seconds. **+1 s** wraps from 10 to 1. Older delays above 10 are limited to 10. Existing meter selections are preserved.
+**Setup** opens on **Alerts**. Tap **Next** to advance one row or hold it to scroll. The last row wraps to the first. **Open** enters a category. **Back** returns to its highlighted entry. For the weekly schedule, choose **Watering → Weekly watering**.
+
+**Save settings** applies the current category. Weekly watering and Open-Meteo share the Watering draft. Leaving an editor with **Done** or **Back** retains those edits in its category. When leaving a changed category, **Stay** resumes editing, **Discard** restores saved values and **Save** validates and writes the changes. A failed write leaves the draft available for retry. Protection can be saved independently while tank changes remain pending. Firmware approval has its own prompt.
+
+The controller stores a versioned word in ESP32 NVS or the simulator's per-user `firmware.ini`. This is independent of the simulated tank JSON. Both meters start enabled with a shared five-second no-flow delay, adjustable from 1 to 10 seconds. **+1 s** wraps from 10 to 1. Older delays above 10 are limited to 10. Existing meter selections are preserved.
 
 ### Setup order
 
-Seven rows are visible. Thin lines separate the groups without adding extra key presses.
+All seven categories fit on the controller screen. The two longer lists scroll as you move the selection.
 
-| Rows | Settings in order |
+| Setup | Contents in display order |
 |---|---|
-| 1–8 | Alerts, Weekly watering, Next watering, Clear rain meter, Calib. FlowMet./Timing, [Wi-Fi](NETWORK.md#wi-fi-on-the-controller), [Open-Meteo](#open-meteo), Dev.Mode |
-| 9–10 | Backlight, Screen timeout |
-| 11–13 | Rain retention, Rain memory, Rain cap |
-| 14–16 | Collect area, Water area, Minimum dose |
-| 17–21 | Usable tank, Max/run, No flow delay, Rain pump-out (Rain timeout with outlet meter off), Rain pump limit |
-| 22–27 | Inlet meter, Outlet meter, Inlet pulses/L, Outlet pulses/L, Fill s/L, Drain s/L |
-| 28–30 | Timeout factor, Max fill time and Max drain time (both times read-only) |
-| 31 | Off flow alert |
-| 32–34 | Save settings, Clear Statistics, Factory Reset |
+| Alerts | Alert history and acknowledgement |
+| Watering | Weekly watering, Next watering, Water area, Minimum dose, Max/run, [Open-Meteo](#open-meteo), Save settings |
+| Rain management | Rain retention, Rain memory, Rain cap, Collect area, Rain pump-out (Rain timeout with the outlet meter off), Rain pump limit, Clear rain meter, Save settings |
+| Tank & flow meters | Usable tank, Calib. FlowMet./Timing, Inlet meter, Outlet meter, Inlet pulses/L, Outlet pulses/L, Fill s/L, Drain s/L, Protection, Save settings |
+| Connectivity | [Wi-Fi](NETWORK.md#wi-fi-on-the-controller), Web access, Firmware update |
+| Display & time | Backlight, Screen timeout, Time zone, Save settings |
+| System | Dev.Mode, Clear Statistics, Factory Reset |
+
+**Tank & flow meters → Protection** contains No flow delay, Timeout factor, Max fill time, Max drain time, Off flow alert and Save settings. Both calculated times are read-only.
 
 ### Open-Meteo
 
-From Home press **R** for Setup, **R** six more times and **P** for Open-Meteo. The submenu is immediately below Wi-Fi. Use **Next** to select a row.
+Open **Setup → Watering → Open-Meteo**. Use **Next** to select a row.
 
 | Setting | Right key |
 | --- | --- |
@@ -141,20 +147,20 @@ From Home press **R** for Setup, **R** six more times and **P** for Open-Meteo. 
 | Lookahead | Add 6 hours, wrapping from 96 to 6. Default 48 hours. |
 | Min PoP | Add 5 percentage points, wrapping from 100% to 0%. Default 30%. |
 | Forget location | Remove both coordinates from the draft and turn forecasting off. |
-| Save setup | Commit all pending Setup edits together. A failed save leaves the previous settings active. |
+| Save watering | Commit pending Watering edits together. A failed save leaves the previous settings active. |
 | Refresh now | Request an update from the active provider with the last saved settings. |
 
-In **Location**, the underline marks the editable sign or digit. Press **P** to change it and **R** to move on. Enter latitude first (±90°), then longitude (±180°). Use **Done** on the last digit to update the draft or **Cancel** to abandon the coordinate edit. **Back** returns to Setup with your draft. **Cancel** there discards the draft.
+In **Location**, the underline marks the editable sign or digit. Press **P** to change it and **R** to move on. Enter latitude first (±90°), then longitude (±180°). Use **Done** on the last digit to update the draft or **Cancel** to abandon the coordinate edit. **Back** returns to Watering with your draft. Press **Back** again and select **Discard** to abandon it.
 
 The simulator shows **No scenario** until you apply a forecast. Choosing and applying [Live](SIL.md#live-forecasts) in Windows sends the saved coordinates to Open-Meteo when enabled and online. On ESP32, enabling and saving **Use forecast** sends the saved coordinates to Open-Meteo over HTTPS when Wi-Fi and time are available. See [ESP32 weather](NETWORK.md#esp32-weather). Existing installations start with forecasting off. Changing these settings alone preserves debt, credit and statistics. Factory Reset removes the saved location and restores defaults.
 
 ### Clear Statistics
 
-Select **Setup → Clear Statistics → Open**. Press **Cancel** to return without changes, or press the centre **Clear** button to permanently erase all history, including YTD totals. Press **Back** after confirmation. Current rain credit, deferred watering, settings, Wi-Fi and the last scheduled watering record remain in place. If clearing fails or power is interrupted, some weeks may remain. Repeat the clear to finish.
+Select **Setup → System → Clear Statistics → Open**. Press **Cancel** to return without changes, or press the centre **Clear** button to permanently erase all history, including YTD totals. Press **Back** after confirmation. Current rain credit, deferred watering, settings, Wi-Fi and the last scheduled watering record remain in place. If clearing fails or power is interrupted, some weeks may remain. Repeat the clear to finish.
 
 ### Factory Reset
 
-Select **Setup → Factory Reset → Open**. Press **Cancel** to keep the draft, or press the centre **Reset** button to restore the controller defaults immediately. Pressing Open again has no effect. If the save fails the previous settings remain in use and you can retry.
+Select **Setup → System → Factory Reset → Open**. Press **Cancel** to keep the draft, or press the centre **Reset** button to restore the controller defaults immediately. Pressing Open again has no effect. If the save fails the previous settings remain in use and you can retry.
 
 Reset clears calibration, usable volume, rain credit, debt, weekly programming and the last schedule claim. Committed statistics are retained. Both meters return to their default calibrations. Weekly watering and rain pump-out start disabled. Set the usable tank volume or calibrate again before relying on volume-based protection. Reset preserves alerts and latched trips, the running clock, and the simulator's tank, faults and virtual routers. It clears the controller's saved virtual Wi-Fi selection.
 
@@ -181,12 +187,12 @@ Setup shows **TIMED** for an enabled timed schedule. The Home screen marks the l
 
 ## Automatic rain pump-out
 
-**Setup → Outlet meter** selects which rain setting you edit. The two values are stored independently. In either editor hold an adjustment key to repeat, then choose **Done**, then **Next** until Save settings appears and press **Save**. Zero disables automatic pumping in the selected mode. Existing volume settings carry over. The new timeout starts at Off.
+**Setup → Tank & flow meters → Outlet meter** selects which rain setting you edit. The two values are stored independently. In either editor hold an adjustment key to repeat, then choose **Done**, then **Next** until Save settings appears and press **Save**. Zero disables automatic pumping in the selected mode. Existing volume settings carry over. The new timeout starts at Off.
 
 - **Outlet meter on** — set **Rain pump-out** from 1 to 300 L. The volume is a minimum based on the configured outlet calibration. If the full float is still active at the target, the controller warns and keeps pumping while outlet pulses continue. It stops when the target is met and the level is below full. Missing pulses for the configured no-flow delay stop the pump and latch an error.
 - **Outlet meter off** — set **Rain timeout** from 1 to 300 seconds. The timer starts at the pump command. The controller stops as soon as the high float clears. If the tank still indicates full when time expires, it stops and latches **Full float timeout**. There is no volume measurement or outlet no-flow protection in this mode.
 
-**Setup → Rain pump limit** caps each continuous rain pump-out at 30 minutes by default. Adjust from 1 to 120 minutes, then select **Forever** to disable this cap. The clock starts with the pump command even if the tank never drops below full. Reaching the cap stops the pump and latches **Rain pump time limit**. Inspect the cause and acknowledge under Alerts. The separate full-float timeout in seconds still applies with the outlet meter off. The first applicable limit wins. This setting does not change weekly or manual watering limits.
+**Setup → Rain management → Rain pump limit** caps each continuous rain pump-out at 30 minutes by default. Adjust from 1 to 120 minutes, then select **Forever** to disable this cap. The clock starts with the pump command even if the tank never drops below full. Reaching the cap stops the pump and latches **Rain pump time limit**. Inspect the cause and acknowledge under Alerts. The separate full-float timeout in seconds still applies with the outlet meter off. The first applicable limit wins. This setting does not change weekly or manual watering limits.
 
 **Enabling pump-out with a full tank can start the pump.** When you save a change from OFF to a positive volume or timeout with both floats indicating water, the controller waits for you to release the save button. If the tank stays full and all start conditions remain satisfied for 500 ms after release, it starts one cycle. A failed save, a change between positive values or a reboot cannot trigger this exception. Losing eligibility cancels the request. This start does not itself earn rain credit.
 
@@ -196,7 +202,7 @@ Either trigger starts one pump-only cycle. Press the centre key or use **STOP** 
 
 ## Unexpected flow
 
-**Setup → Off flow alert** sets a common threshold from 1 to 20 L, default 5 L. Each enabled meter counts its own pulses while the corresponding output is commanded off. The first 500 ms after switch-off allow normal run-on. A slow or intermittent leak accumulates across quiet periods. Estimated flow never counts.
+**Setup → Tank & flow meters → Protection → Off flow alert** sets a common threshold from 1 to 20 L, default 5 L. Each enabled meter counts its own pulses while the corresponding output is commanded off. The first 500 ms after switch-off allow normal run-on. A slow or intermittent leak accumulates across quiet periods. Estimated flow never counts.
 
 At the threshold, **Flow with valve off** or **Flow with pump off** appears once in Alerts and the LED gives the warning pattern. This warning does not inhibit operation. After a warning, continuous flow produces no further entries, even across command cycles. **Clear** on the selected warning starts a new count immediately. Otherwise, 60 seconds without a pulse while the output is off clears the warning and resets the count. Each new warning requires another full threshold volume. Before the first warning, quiet periods preserve small amounts. Commanded flow resets a partial count. Disabling or recalibrating a meter or restarting the controller resets its monitoring state. A cleared entry remains in the 16-event history until overwritten. The existing stricter flow-after-stop trips during watering and calibration still apply.
 

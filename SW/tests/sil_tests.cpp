@@ -1,3 +1,4 @@
+#include "SetupKeys.h"
 #include "Runtime.h"
 #include "PumpoMat.h"
 #include "Dashboard.h"
@@ -134,7 +135,7 @@ void frontPanelAndProtection() {
   };
   const auto left=Input::ValveKey, middle=Input::RearmKey, right=Input::PumpKey;
   auto enterTest=[&] {
-    for (unsigned i=0;i<=pumpomat::SetupRow::Test;++i) click(middle);
+    paneltest::highlight(pumpomat::SetupRow::Test,[&]{click(middle);},[&]{click(right);});
     click(right);
     CHECK(r.network().testing);
   };
@@ -167,18 +168,25 @@ void frontPanelAndProtection() {
   CHECK(sawLed);
 
   click(middle); // Setup
-  for (unsigned i=0;i<pumpomat::SetupRow::Inlet;++i) click(middle);
+  paneltest::highlight(pumpomat::SetupRow::Inlet,[&]{click(middle);},[&]{click(right);},false);
   click(right); // Disable inlet
   click(middle);
   click(right); // Disable outlet
-  for (unsigned i=pumpomat::SetupRow::Outlet;i<pumpomat::SetupRow::Count+pumpomat::SetupRow::Delay;++i) click(middle);
+  for (unsigned i=0;i<paneltest::moves(pumpomat::SetupRow::Outlet,pumpomat::SetupRow::ProtectionMenu);++i) click(middle);
+  click(right); // Protection
   click(right); // Six seconds
-  for (unsigned i=pumpomat::SetupRow::Delay;i<pumpomat::SetupRow::Save;++i) click(middle);
+  for (unsigned i=0;i<paneltest::moves(pumpomat::SetupRow::Delay,pumpomat::SetupRow::Save);++i) click(middle);
+  click(right); // Save protection independently of the two meter edits.
+  CHECK(r.network().inletEnabled && r.network().outletEnabled);
+  pumpomat::MeterSettings protection;
+  protection.decode(r.savedMeters().word);
+  CHECK(protection.seconds==6 && protection.inlet && protection.outlet);
+  click(middle); // Tank & flow meters > Save
   click(right); // No inlet reference: Save must direct us to the usable tank editor.
   CHECK(r.network().inletEnabled && r.network().outletEnabled);
   for (int i=0;i<10;++i) click(right); // Enter 10 L
   click(middle);
-  for (unsigned i=pumpomat::SetupRow::Usable;i<pumpomat::SetupRow::Save;++i) click(middle);
+  for (unsigned i=0;i<paneltest::moves(pumpomat::SetupRow::Usable,pumpomat::SetupRow::Save);++i) click(middle);
   click(right); // Save
   r.reset();
   r.advance(4100000);
@@ -225,19 +233,22 @@ void settingsRange() {
   };
   const auto next=Input::RearmKey, change=Input::PumpKey;
   key(next);
-  for (unsigned i=0;i<pumpomat::SetupRow::Delay;++i) key(next);
+  paneltest::highlight(pumpomat::SetupRow::Delay,[&]{key(next);},[&]{key(Input::PumpKey);},false);
   key(change); // 10 wraps to 1
-  key(next); key(change); // Volume editor
+  for (unsigned i=0;i<paneltest::moves(pumpomat::SetupRow::Delay,pumpomat::SetupRow::Save);++i) key(next);
+  key(change);
+  paneltest::highlight(pumpomat::SetupRow::Rain,[&]{key(next);},[&]{key(change);});
+  key(change); // Volume editor
   key(change); key(change);
-  for (unsigned i=0;i<=pumpomat::SetupRow::Save-pumpomat::SetupRow::Rain;++i) key(next);
+  for (unsigned i=0;i<=paneltest::moves(pumpomat::SetupRow::Rain,pumpomat::SetupRow::Save);++i) key(next);
   key(change); // Done, skip calibration and timing, save
   cfg.decode(saved);
   CHECK(cfg.seconds==1 && cfg.rainLitres==2 && !cfg.inlet && cfg.outlet);
   key(next);
-  for (unsigned i=0;i<pumpomat::SetupRow::InletPpl;++i) key(next);
+  paneltest::highlight(pumpomat::SetupRow::InletPpl,[&]{key(next);},[&]{key(Input::PumpKey);},false);
   key(change); key(Input::ValveKey); key(next);
   key(next); key(change); key(change); key(next);
-  for (unsigned i=0;i<pumpomat::SetupRow::Save-pumpomat::SetupRow::OutletPpl;++i) key(next);
+  for (unsigned i=0;i<paneltest::moves(pumpomat::SetupRow::OutletPpl,pumpomat::SetupRow::Save);++i) key(next);
   key(change);
   cfg.decode(saved);
   CHECK(cfg.inletPpl==659 && cfg.outletPpl==451);
@@ -280,9 +291,9 @@ void enableRainWhileFull() {
       r.setInput(key,false); r.advance(25000);
       r.setInput(key,true); r.advance(25000);
     };
-    for (unsigned i=0;i<=Rain;++i) tap(next);
+    paneltest::highlight(Rain,[&]{tap(next);},[&]{tap(change);});
     tap(change); tap(change); // Open and increase by one litre or second.
-    for (unsigned i=0;i<=Save-Rain;++i) tap(next);
+    for (unsigned i=0;i<=paneltest::moves(Rain,Save);++i) tap(next);
     if (scenario==InletFlow) r.pulse(Meter::Inlet,1);
     r.setInput(change,false);
     r.advance(800000); // Never start with Save held.
@@ -708,7 +719,8 @@ static void forecastRefresh() {
     r.advance(25000);
   };
   const auto next=Input::RearmKey,edit=Input::PumpKey;
-  click(next); click(next); click(edit);
+  paneltest::highlight(pumpomat::SetupRow::Weekly,[&]{click(next);},[&]{click(edit);});
+  click(edit);
   for (unsigned i=0;i<pumpomat::WeekRow::Time;++i) click(next);
   click(edit); click(edit); click(next);
   for (unsigned i=pumpomat::WeekRow::Time;i<=pumpomat::WeekRow::Mode;++i) click(next);

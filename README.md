@@ -90,7 +90,7 @@ For the latest web features, [build from source](#build-and-verify). For a packa
 
 **Try Sprinkl in your browser.** In the simulator toolbar, choose **Network → Pair this PC**. On **Home**, the H and L indicators show the two floats. A blue triangle means the water is somewhere between them. Open **Schedule** to preview a dose or **Forecast** to inspect the next six-hour rain intervals. The simulator bundles the web app and serves it locally.
 
-**Can a tank overflow while the pump is running?** Enable the simulated tank and open **Setup → Dev.Mode** on the controller display. Re-arm the outputs and start the pump. Select **Heavy rain** and run at **100×** until the tank fills.
+**Can a tank overflow while the pump is running?** Enable the simulated tank and open **Setup → System → Dev.Mode** on the controller display. Re-arm the outputs and start the pump. Select **Heavy rain** and run at **100×** until the tank fills.
 
 [![Windows simulator showing a full 300 L tank, the valve blocked, the pump delivering 50 L/min and overflow of 30 L/min.](docs/figures/simulator.png)](docs/figures/simulator.png)
 

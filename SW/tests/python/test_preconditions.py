@@ -118,7 +118,10 @@ def test_only_saved_panel_edits_survive_a_power_cut(sil: Session):
         sil.boot()
         sil.advance(0.1)
         sil.press("middle")  # Setup
-        for _ in range(25):  # Outlet meter, after Web access, Time zone and Firmware update.
+        for _ in range(3):
+            sil.press("middle")
+        sil.press("right")  # Tank & flow meters
+        for _ in range(3):  # Outlet meter
             sil.press("middle")
         sil.press("right")
 
@@ -126,7 +129,7 @@ def test_only_saved_panel_edits_survive_a_power_cut(sil: Session):
     sil.power_cycle()
     assert sil.boot().firmware.outletEnabled
     toggle_outlet()
-    for _ in range(9):
+    for _ in range(6):
         sil.press("middle")
     sil.press("right")  # Save
     assert not sil.nvm().settings["outlet"]

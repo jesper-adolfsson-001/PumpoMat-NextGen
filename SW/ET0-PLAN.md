@@ -17,7 +17,7 @@ Choose **Schedule → Weekly watering → Target mode**. Show the same choices o
 | Maximum calculated weekly target | 35.0 mm | 0.1–999.9 mm in the existing depth format. Validate against the installation's run limits before enabling. |
 | Fallback target | Existing weekly target | Reuse the saved manual value. Switching modes preserves it. Show it explicitly in Automatic mode. |
 
-On the TFT, open **Setup → Weekly watering**. Use **Next** past Rain credit to reach Target mode. In Automatic, edit Lawn factor and ET0 max/wk before Save setup. The footer shows the seven-day total or **Fallback**, the effective target, and the base dose when the clock and schedule are active. **CAP** indicates that the maximum reduced demand.
+On the TFT, open **Setup → Watering → Weekly watering**. Use **Next** past Rain credit to reach Target mode. In Automatic, edit Lawn factor and ET0 max/wk before Save setup. The footer shows the seven-day total or **Fallback**, the effective target, and the base dose when the clock and schedule are active. **CAP** indicates that the maximum reduced demand.
 
 In the simulator browser, use **Schedule → Weekly watering**. The saved reading tracks the active controller. **Review changes** previews the draft, including the next base dose before rain and debt. Initial activation can show fallback until a complete week arrives. A new observation does not change a running dose.
 

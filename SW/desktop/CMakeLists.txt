@@ -64,8 +64,16 @@ set_tests_properties(network_loopback PROPERTIES TIMEOUT 30)
 # Run the ESP32 asset store against the exact bundle built by PlatformIO.
 set(web_output "${PROJECT_SOURCE_DIR}/.pio/build/network_check/web")
 add_executable(web_assets_tests ../tests/web_assets_tests.cpp ../src/WebAssets.cpp)
-add_dependencies(web_assets_tests esp32_check)
+# MSBuild excludes the hidden .pio directory from incremental header tracking.
+# Mirror the generated pin after PlatformIO so a changed web page also rebuilds the test.
+set(web_test_dir "${CMAKE_CURRENT_BINARY_DIR}/web-pin")
+add_custom_target(web_test_pin
+  COMMAND "${CMAKE_COMMAND}" -E make_directory "${web_test_dir}"
+  COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${web_output}/WebPin.h" "${web_test_dir}/WebPin.h"
+  VERBATIM)
+add_dependencies(web_test_pin esp32_check)
+add_dependencies(web_assets_tests web_test_pin)
 target_link_libraries(web_assets_tests PRIVATE Qt6::Core)
-target_include_directories(web_assets_tests PRIVATE ../src "${web_output}")
+target_include_directories(web_assets_tests PRIVATE ../src "${web_test_dir}")
 target_compile_definitions(web_assets_tests PRIVATE PUMPOMAT_SIL _CRT_SECURE_NO_WARNINGS)
 add_test(NAME web_asset_storage COMMAND web_assets_tests "${web_output}/sprinkl.pmw")

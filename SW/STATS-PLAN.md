@@ -24,7 +24,7 @@ Only the natural-rain estimate appears on the rain chart. Credit also includes t
 - The current period is included in the seven local dates, 52 Monday-based weeks and 12 calendar months. YTD starts again on 1 January. The seven daily bars are independent of the 1–14 day credit memory.
 - [StatsHistory](lib/PumpoMat/src/Stats.cpp) stores active dates in 54 rotating week files, enough to span a leap year starting on Sunday. Each file can hold tap fill, pump-out, estimated rain, demand, scheduled delivery, manual delivery and savings. An inactive winter needs no filler writes.
 - On ESP32, [LittleFS](src/Esp32Stats.cpp) uses `/stats/pm3-week-*.bin`. A completed replacement preserves the independent schedule claim. A power cut can lose flow still in progress. A claim prevents replay and missing coverage can appear as **Gaps**.
-- The initial transition from the old statistics model starts fresh. **Setup → Clear Statistics** erases charts after confirmation and keeps live rain credit, debt and the occurrence guard. Factory Reset keeps history.
+- The initial transition from the old statistics model starts fresh. **Setup → System → Clear Statistics** erases charts after confirmation and keeps live rain credit, debt and the occurrence guard. Factory Reset keeps history.
 
 ### Stats 7 verification
 

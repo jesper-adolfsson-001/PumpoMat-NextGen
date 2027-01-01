@@ -5,7 +5,7 @@ Build and launch with `.\build.ps1 -Gui` from SW. The simulator starts with manu
 ## Try the two rain scenarios
 
 1. In **Water simulation** (the **Water** tab on small windows), click **Enable tank**. The 300 L tank starts with 150 L. The physical model takes control of the two floats and meters. Keep the field link connected.
-2. Wait for startup, then select **Setup → Dev.Mode** with **R** eight times, then press and release **P** (Open), **R** (Rearm) and **P** (Pump) in sequence. Wait for the Pump reading to reach 50 L/min. The firmware still controls whether the pump runs.
+2. Wait for startup, then select **Setup → System → Dev.Mode** with seven separate **R** presses and **P** to open System. Press and release **P** (Open), **R** (Rearm) and **P** (Pump) in sequence. Wait for the Pump reading to reach 50 L/min. The firmware still controls whether the pump runs.
 3. Select **Light rain**. The collector supplies 5 L/min, so a running pump drains 45 L/min. The low float eventually trips and removes pump power. A fresh re-arm and pump command are needed after the float recovers.
 4. Select **Heavy rain** while pumping. The 80 L/min collector exceeds the pump by 30 L/min. At 300 L the level stops rising and the excess spills. The high float interrupts the valve. Rain can still enter. Select **Dry** to stop rain or enter any collected flow in L/min.
 5. Use 10x or 100x for longer runs. Pause and inspect **Hardware** to see actual contacts, latch states, coil power and actuator states. **Reset ESP32** preserves water and rain. A master power cycle starts a fresh tank. In **Power**, select 0 V to simulate an electrical outage while rain continues.

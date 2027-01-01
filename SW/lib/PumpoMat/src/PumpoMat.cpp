@@ -316,13 +316,25 @@ void Application::factoryReset() {
 }
 
 void Application::save(const MeterSettings& settings,const CalibrationResult& calibration) {
+  if (nav.group==SetupRow::ProtectionMenu && nav.beforeProtection!=control.flow.settings) {
+    // A protection save must not enable an unconfirmed tank or meter change.
+    auto updated=control.flow.settings;
+    updated.seconds=settings.seconds;
+    updated.timeoutFactor=settings.timeoutFactor;
+    updated.protection.offLitres=settings.protection.offLitres;
+    if (applySettings(updated,control.calibration)) nav.up();
+    else nav.saveFailed=true;
+    return;
+  }
   if (!settings.weather.valid()) {
     nav.page=Page::Weather;
+    nav.group=SetupRow::WateringMenu;
     nav.row=SetupRow::Weather;
     nav.weather.row=WeatherRow::Location;
     return;
   }
   if ((!settings.inlet || settings.timedWeekly()) && !settings.usableMl) {
+    nav.group=SetupRow::TankMenu;
     nav.row=SetupRow::Usable;
     nav.page=Page::Calibration;
     return;
@@ -370,13 +382,38 @@ bool Application::applySettings(const MeterSettings& settings,const CalibrationR
 
 void Application::navigate(unsigned edges,unsigned step) {
   const bool left=edges&1, middle=edges&2, right=edges&4;
+  if (nav.page==Page::Unsaved) {
+    if (keys.pressed!=edges || keys.raw()!=edges) return;
+    if (left) nav.page=nav.promptFrom;
+    else if (middle) {
+      if (nav.promptFrom==Page::Firmware) nav.approvalDraft=localApproval;
+      else {
+        nav.draft=nav.group==SetupRow::ProtectionMenu ? nav.beforeProtection : control.flow.settings;
+        nav.up();
+      }
+      nav.page=Page::Meters;
+      nav.saveFailed=false;
+    } else if (right) {
+      nav.page=nav.promptFrom;
+      if (nav.page!=Page::Firmware) {
+        nav.row=SetupRow::Save;
+        save(nav.draft,control.calibration);
+        return;
+      }
+      // Continue through the firmware policy's separate save path.
+    }
+    if (nav.page!=Page::Firmware || !right) return;
+  }
   if (nav.page==Page::NextWatering) {
     if (left) nav.page=Page::Meters;
     else if (right && !(nav.draft!=control.flow.settings)) nav=Navigation{};
     return;
   }
   if (nav.page==Page::Firmware) {
-    if (left) {
+    if (left && nav.approvalDraft!=localApproval) {
+      nav.promptFrom=nav.page;
+      nav.page=Page::Unsaved;
+    } else if (left) {
       nav.saveFailed=false;
       nav.page=Page::Meters;
     } else if (middle && keys.pressed==2) {
@@ -487,14 +524,22 @@ void Application::navigate(unsigned edges,unsigned step) {
     }
     lastAction=hal.millis();
     bool enabled=control.pump.rearmed || control.valve.rearmed;
-    if (control.tripped()) {
-      if (middle) control.acknowledge(control.primaryTrip());
-      if (middle || left) dispatch(Command::Stop);
+    if (left && !middle && (control.tripped() || !enabled)) {
+      const bool fromSystem=nav.group==SetupRow::SystemMenu;
+      dispatch(Command::Stop);
+      if (fromSystem) {
+        nav.page=Page::Meters;
+        nav.enterGroup(SetupRow::SystemMenu);
+        nav.draft=control.flow.settings;
+      }
+    } else if (control.tripped()) {
+      if (middle) {
+        control.acknowledge(control.primaryTrip());
+        dispatch(Command::Stop);
+      }
     } else if (middle) {
       dispatch(enabled ? Command::Stop : Command::Rearm);
-    } else if (!enabled) {
-      if (left) dispatch(Command::Stop);
-    } else {
+    } else if (enabled) {
       if (left) dispatch(control.valve.command ? Command::ValveOff : Command::ValveOn);
       if (right) dispatch(control.pump.command ? Command::PumpOff : Command::PumpOn);
     }
@@ -665,8 +710,14 @@ void Application::navigate(unsigned edges,unsigned step) {
     return;
   }
   if (nav.page==Page::Meters) {
-    if (left) nav=Navigation{};
-    else if (middle) nav.row=(nav.row+1)%SetupRow::Count;
+    if (left) {
+      if (nav.group==SetupRow::Root) nav=Navigation{};
+      else if (nav.draft!=(nav.group==SetupRow::ProtectionMenu ? nav.beforeProtection : control.flow.settings)) {
+        nav.promptFrom=nav.page;
+        nav.page=Page::Unsaved;
+      } else nav.up();
+    } else if (middle) nav.row=SetupRow::menu(nav.group).next(nav.row);
+    else if (right && nav.row>=SetupRow::WateringMenu) nav.enterGroup(nav.row);
     else if (right) {
       auto& draft=nav.draft;
       switch (nav.row) {
@@ -1278,6 +1329,15 @@ bool Application::serviceUpdate(uint32_t now,bool shifted,unsigned& edges,Comman
   return true;
 }
 
+namespace {
+// Repeat only on selection lists. A held Done, Save or confirmation key
+// can never advance the list that opens underneath it.
+bool setupNextList(const Navigation& nav) {
+  return nav.page==Page::Meters || nav.page==Page::Weekly || nav.page==Page::Days ||
+         nav.page==Page::Zone || (nav.page==Page::Weather && !nav.weather.editing);
+}
+}
+
 void Application::loop() {
   // A changed zone can land exactly on the start minute. Claim it as
   // missed through the usual durable path, including across a reboot.
@@ -1406,6 +1466,7 @@ void Application::loop() {
     if (edges&2) dispatch(Command::Stop);
   }
   else if (edges) {
+    repeatNext=edges==2 && setupNextList(nav);
     navigate(edges);
     heldSince=now;
     repeatAt=now+500;
@@ -1420,6 +1481,11 @@ void Application::loop() {
     remoteTest=true;
   }
   if (nav.page==Page::Job && !job.active() && now-job.finishedAt>=15000) nav=Navigation{};
+  if (keys.pressed!=2 || keys.raw()!=2 || !setupNextList(nav)) repeatNext=false;
+  if (!waking && repeatNext && int32_t(now-repeatAt)>=0) {
+    navigate(2);
+    repeatAt=now+(now-heldSince>=1500 ? 115 : 220);
+  }
   if (!waking && (nav.page==Page::WeekValue || nav.page==Page::RainEdit || nav.page==Page::Volume || nav.page==Page::Dose || nav.page==Page::Calibration) &&
       (keys.pressed==1 || keys.pressed==4) &&
       int32_t(now-repeatAt)>=0) {

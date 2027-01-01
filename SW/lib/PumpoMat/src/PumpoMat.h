@@ -76,6 +76,7 @@ class Application {
   unsigned manualLitres=MeterRecord::defaultDose;
   Keys keys;
   StatusLight light;
+  bool repeatNext=false;
   uint32_t lastAction=0, repeatAt=0, heldSince=0;
   bool remoteTest=false;
   uint32_t lastKey=0;

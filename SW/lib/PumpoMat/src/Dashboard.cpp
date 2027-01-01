@@ -249,7 +249,7 @@ void Dashboard::render(const Navigation& nav,const Controls& c,const Watering& j
   const bool log=nav.page==Page::Alerts || nav.page==Page::Stats || nav.page==Page::NextWatering;
   const auto& cfg=setup ? nav.draft : f.settings;
   const auto& w=cfg.weekly;
-  const View view={{int(nav.page),nav.approvalDraft,int(pressed),int(nav.row),nav.saveFailed,minute,
+  const View view={{int(nav.page),int(nav.group),nav.approvalDraft,int(pressed),int(nav.row),nav.saveFailed,minute,
     c.pump.ready,c.pump.command,c.pump.rearmed,c.valve.ready,c.valve.command,c.valve.rearmed,
     c.field,c.low,c.high,f.blocked,f.inlet.missing,cfg.inlet,cfg.outlet,int(cfg.seconds),int(cfg.rainSetting()),c.draining(),
     int(c.alerts.revision()),c.rainTimeoutTrip,c.extended(),
@@ -295,9 +295,10 @@ void Dashboard::render(const Navigation& nav,const Controls& c,const Watering& j
     d.fillScreen(0);
     d.fillRect(0,0,160,18,nav.page==Page::Test ? teal : navy);
     const char* titles[]={"Sprinkl","DEV.MODE","SETUP","RAIN PUMP-OUT","ALERT HISTORY",
-      "CALIBRATION","WATER NOW","REVIEW","MANUAL JOB","FLOW / TIMING","RAIN CREDIT","CLEAR RAIN","WEEKLY WATER","WATERING DAYS","WEEKLY WATER","TIMED WEEKLY","FACTORY RESET","STATS.","","WI-FI","CLEAR STATS","CLEAR STATS","NEXT WATERING","OPEN-METEO","WEB ACCESS","TIME ZONE","FIRMWARE","FIRMWARE UPDATE"};
+      "CALIBRATION","WATER NOW","REVIEW","MANUAL JOB","FLOW / TIMING","RAIN CREDIT","CLEAR RAIN","WEEKLY WATER","WATERING DAYS","WEEKLY WATER","TIMED WEEKLY","FACTORY RESET","STATS.","","WI-FI","CLEAR STATS","CLEAR STATS","NEXT WATERING","OPEN-METEO","WEB ACCESS","TIME ZONE","FIRMWARE","FIRMWARE UPDATE","UNSAVED CHANGES"};
     const uint16_t bg=nav.page==Page::Test ? teal : navy;
-    const char* title=nav.page==Page::Stats ? (stats.screen==StatsView::Forecast ? "RAIN FORECAST" : stats.mode==StatsView::Options ? "CHART OPTIONS" : stats.screen==StatsView::Year ? "YEAR TO DATE" :
+    const char* title=nav.page==Page::Meters ? SetupRow::menu(nav.group).title :
+                      nav.page==Page::Stats ? (stats.screen==StatsView::Forecast ? "RAIN FORECAST" : stats.mode==StatsView::Options ? "CHART OPTIONS" : stats.screen==StatsView::Year ? "YEAR TO DATE" :
                       stats.screen==StatsView::Tap ? "TAP FILL" : stats.screen==StatsView::Rain ? "ESTIMATED RAIN" :
                       stats.screen==StatsView::PumpOut ? "RAIN PUMP-OUT" : stats.screen==StatsView::Lawn ? "LAWN WATER" : "WATERING") :
                       nav.page==Page::RainEdit && nav.row==SetupRow::Minimum ? "WEEKLY WATER" :
@@ -316,7 +317,13 @@ void Dashboard::render(const Navigation& nav,const Controls& c,const Watering& j
     if (displayMinute>=0) snprintf(line,sizeof(line),"%02d:%02d",displayMinute/60,displayMinute%60);
     else strcpy(line,"--:--");
     text(102,5,line,muted,bg);
-    if (nav.page==Page::Firmware) {
+    if (nav.page==Page::Unsaved) {
+      text(6,30,nav.promptFrom==Page::Firmware ? "Firmware approval" : SetupRow::menu(nav.group).title,cyan);
+      text(6,51,"Save your changes?",white);
+      text(6,73,"Discard restores the",muted);
+      text(6,86,"saved settings.",muted);
+      keys("Stay","Discard","Save",pressed);
+    } else if (nav.page==Page::Firmware) {
       text(5,26,"Local approval",white);
       text(132,26,nav.approvalDraft ? "ON" : "OFF",nav.approvalDraft ? cyan : amber);
       text(5,46,nav.approvalDraft ? "Confirm each update" : "Signed-in users can",white);
@@ -525,21 +532,26 @@ void Dashboard::render(const Navigation& nav,const Controls& c,const Watering& j
         "Inlet meter","Outlet meter","Inlet pulses/L","Outlet pulses/L","Fill s/L","Drain s/L",
         "Timeout factor","Max fill time","Max drain time",
         "Off flow alert",
-        "Save settings","Clear Statistics","Factory Reset"};
+        "Save settings","Clear Statistics","Factory Reset",
+        "Watering","Rain management","Tank & flow meters","Connectivity","Display & time","System","Protection"};
       static_assert(sizeof(options)/sizeof(options[0])==SetupRow::Count,"Missing setup label");
       constexpr unsigned visibleRows=7;
-      // Leave the next option visible until the selection reaches the final item.
-      const unsigned last=nav.row+1<SetupRow::Count ? nav.row+1 : nav.row;
+      const auto& menu=SetupRow::menu(nav.group);
+      const unsigned pos=menu.index(nav.row);
+      const unsigned last=pos+1<menu.count ? pos+1 : pos;
       const unsigned first=last<visibleRows ? 0 : last+1-visibleRows;
-      for (unsigned i=first;i<first+visibleRows;++i) {
+      for (unsigned n=first;n<menu.count && n<first+visibleRows;++n) {
+        const auto i=menu.rows[n];
         uint16_t shade=i==nav.row ? teal : 0;
-        int y=20+13*(i-first);
+        int y=20+13*(n-first);
         d.fillRect(2,y,156,13,shade);
-        if (i>first && SetupRow::groupStart(i)) d.drawFastHLine(4,y,152,0x29c8);
-        text(6,y+3,options[i],(i==SetupRow::ClearStats || i==SetupRow::FactoryReset) ? amber : white,shade);
+        if (n>first && (i==SetupRow::Save || i==SetupRow::ClearStats || i==SetupRow::ClearRain))
+          d.drawFastHLine(4,y,152,0x29c8);
+        text(6,y+3,options[i],(i==SetupRow::ClearStats || i==SetupRow::FactoryReset || i==SetupRow::ClearRain) ? amber : i==SetupRow::Save ? cyan : white,shade);
         const auto value=[&](const char* str,uint16_t color) {
           text(155-6*int(strlen(str)),y+3,str,color,shade);
         };
+        if (nav.group==SetupRow::Root || i==SetupRow::ProtectionMenu) value(">",cyan);
         if (i==SetupRow::Web && wifi && wifi->web.ready) value(wifi->web.enabled ? "ON" : "OFF",cyan);
         if (i==SetupRow::Wifi && wifi && wifi->available)
           value(wifi->online() ? "ONLINE" : wifi->setup() ? "SETUP" : wifi->state==WifiState::Off ? "OFF" : "OFFLINE",wifi->online() ? cyan : amber);
@@ -604,7 +616,7 @@ void Dashboard::render(const Navigation& nav,const Controls& c,const Watering& j
           value(line,cyan);
         }
       }
-      keys(cfg!=f.settings ? "Cancel" : "Home","Next",nav.row==SetupRow::Save ? "Save" : (nav.row<=SetupRow::Firmware || nav.row==SetupRow::ClearStats || nav.row==SetupRow::FactoryReset) ? "Open" :
+      keys(nav.group==SetupRow::Root ? "Home" : "Back","Next",nav.row==SetupRow::Save ? "Save" : (nav.row>=SetupRow::WateringMenu || nav.row<=SetupRow::Firmware || nav.row==SetupRow::ClearStats || nav.row==SetupRow::FactoryReset) ? "Open" :
            (nav.row==SetupRow::MaxFill || nav.row==SetupRow::MaxDrain) ? "" :
            nav.row==SetupRow::Timeout ? (cfg.screen.minutes==10 ? "Never" : "+1 min") :
            nav.row==SetupRow::Delay ? "+1 s" : (nav.row==SetupRow::Inlet || nav.row==SetupRow::Outlet) ? "Change" : "Edit",pressed);

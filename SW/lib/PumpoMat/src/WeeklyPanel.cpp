@@ -148,7 +148,7 @@ void Dashboard::weeklyPanel(const Navigation& nav,const Schedule& schedule,unsig
          clock ? "+1 min" : factor ? "+5%" : !w.depth ? "+1 L" : "+0.1 mm",pressed);
   } else {
     const char* names[]={"Enabled","Units",automatic ? "Fallback/wk" : "Target/week","Days","Start",
-                         "Rain credit","Target mode","Lawn factor","ET0 max/wk","Save setup"};
+                         "Rain credit","Target mode","Lawn factor","ET0 max/wk","Save watering"};
     const unsigned last=automatic ? WeekRow::Save : WeekRow::Mode+1;
     const unsigned selected=nav.weekRow==WeekRow::Save ? last : nav.weekRow;
     const unsigned first=selected>5 ? selected-5 : 0;

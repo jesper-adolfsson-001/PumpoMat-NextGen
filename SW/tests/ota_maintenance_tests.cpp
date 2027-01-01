@@ -1,3 +1,4 @@
+#include "SetupKeys.h"
 #include "Runtime.h"
 #include "PumpoMat.h"
 #include <cstdio>
@@ -37,13 +38,14 @@ struct Fixture {
     r.advance(25000);
   }
   void setup(unsigned row) {
-    for (unsigned i=0;i<=row;++i) click(Input::RearmKey);
+    paneltest::highlight(row,[&]{click(Input::RearmKey);},[&]{click(Input::PumpKey);});
     click(Input::PumpKey);
   }
   void toggleApproval() {
     setup(SetupRow::Firmware);
     click(Input::RearmKey);
     click(Input::PumpKey);
+    click(Input::ValveKey);
     click(Input::ValveKey);
   }
   uint32_t review() {
@@ -77,7 +79,9 @@ void localApproval() {
   CHECK(!app.requestMaintenance(Page::Firmware));
   f.setup(SetupRow::Firmware);
   f.click(Input::RearmKey);
-  f.click(Input::ValveKey); // discard
+  f.click(Input::ValveKey);
+  f.click(Input::RearmKey); // discard
+  f.click(Input::ValveKey);
   f.click(Input::ValveKey);
   CHECK(app.localApprovalRequired() && !f.r.savedMeters().otaPolicy);
   f.toggleApproval();

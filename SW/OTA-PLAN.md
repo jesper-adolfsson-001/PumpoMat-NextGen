@@ -74,7 +74,7 @@ The [controller tests](tests/ota_maintenance_tests.cpp) use the virtual clock an
 
 ## OTA 2.1 · Configurable local approval
 
-On the controller or simulated TFT, open **Setup → Firmware update** just below Time zone. Use **Change** to toggle **Local approval**, then **Save** to persist it independently of other Setup edits. **Back** discards the edit. A failed save leaves the previous policy active.
+On the controller or simulated TFT, open **Setup → Connectivity → Firmware update**. Use **Change** to toggle **Local approval**, then **Save** to persist it independently of other Setup edits. **Back** prompts you to stay, discard or save a changed policy. A failed save leaves the previous policy active.
 
 | Local approval | Behaviour after a trusted installation request |
 | --- | --- |
@@ -144,7 +144,7 @@ The [loopback suite](tests/ota_api_tests.cpp) uses temporary fixtures, the actua
 
 The [web client](web/app.js) reads the package in slices up to 4 KiB. After a lost acknowledgement it asks for the current offset. It continues only if the controller confirms that exact chunk. The client never replays an Install action or blindly resends data. Only the expected version and sequence are kept in session storage for result comparison. The file, review ID and upload position are never restored.
 
-The simulator reports startup until the controller is ready, including a possible second boot during rollback. Sprinkl reloads the app at the same origin and requires a new session. If the result remains unknown, check the address on the controller under **Setup → Web access**, open that address manually and check the running version. The page never searches for or sends credentials to another address.
+The simulator reports startup until the controller is ready, including a possible second boot during rollback. Sprinkl reloads the app at the same origin and requires a new session. If the result remains unknown, check the address on the controller under **Setup → Connectivity → Web access**, open that address manually and check the running version. The page never searches for or sends credentials to another address.
 
 Run `uv run tests/web_shell.py --ota-only` from SW after a Release build. The [Edge scenarios](tests/web_ota.py) use temporary copies of the seed and public key. They check narrow and desktop views, wrong files, cancellation, physical refusal, successful installation, a lost acknowledgement, rollback and an unreachable address. The full Edge run also checks unsupported controllers. Preview and result screenshots are in `build/web-test`.
 

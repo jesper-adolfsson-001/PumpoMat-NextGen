@@ -138,8 +138,10 @@ def begin_calibration(sil, **settings):
     start(sil, initial_l=5, settings={"usable_ml": 200000, **settings},
           physics={"inlet_lpm": 180, "pump_lpm": 240, "outlet_ppl": 90})
     before = sil.nvm().settings
-    for _ in range(5):  # Setup, then four rows down to calibration.
+    for _ in range(4):  # Setup, then Tank & flow meters.
         sil.press("middle")
+    sil.press("right")
+    sil.press("middle")  # Calibration
     sil.press("right")
     assert sil.screenshot().labels[2] == "Start"
     assert sil.press("right").firmware.calibrating

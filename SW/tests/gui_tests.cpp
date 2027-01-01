@@ -1,3 +1,4 @@
+#include "SetupKeys.h"
 #include <QDialog>
 #include "Window.h"
 #include "PumpoMat.h"
@@ -71,7 +72,7 @@ static void approvalProfile() {
       QTest::mouseRelease(button,Qt::LeftButton);
       for (int i=0;i<21;++i) step->click();
     };
-    for (unsigned i=0;i<=SetupRow::Firmware;++i) tap("key1");
+    paneltest::highlight(SetupRow::Firmware,[&]{tap("key1");},[&]{tap("key2");});
     tap("key2");
     tap("key1");
     tap("key2");
@@ -89,13 +90,17 @@ static void otaPanel() {
     r.setInput(input,true);
     r.advance(25000);
   };
-  for (unsigned i=0;i<=pumpomat::SetupRow::Firmware;++i) tap(Input::RearmKey);
+  paneltest::highlight(pumpomat::SetupRow::Firmware,[&]{tap(Input::RearmKey);},[&]{tap(Input::PumpKey);});
   CHECK(lcd.labels[2]=="Open" && lcd.pixels.save("ota-setup.png"));
   tap(Input::PumpKey);
   CHECK(lcd.labels[1]=="Change" && lcd.pixels.save("ota-local-on.png"));
   tap(Input::RearmKey);
   CHECK(lcd.labels[2]=="Save" && lcd.pixels.save("ota-local-off.png"));
   tap(Input::ValveKey);
+  CHECK(lcd.labels[1]=="Discard" && lcd.pixels.save("setup-unsaved.png"));
+  tap(Input::RearmKey);
+  tap(Input::ValveKey);
+  CHECK(lcd.pixels.save("setup-categories.png"));
   tap(Input::ValveKey);
   ota::Manifest candidate{1,100,100,0,"2026.12.25-preview",{}, {}, {}};
   CHECK(r.scheduleController()->firmwareUpdate().request(1,candidate));
@@ -217,7 +222,7 @@ static void weatherPersistence() {
     CHECK(saved.debtUl==140000000);
     if (!boot) {
       CHECK(!(w!=WeatherSettings{}));
-      next(1+SetupRow::Weather);
+      paneltest::highlight(SetupRow::Weather,[&]{next(1);},edit);
       CHECK(win.frame().save("weather-setup.png"));
       edit();
       CHECK(win.frame().save("weather-defaults.png"));
@@ -235,7 +240,7 @@ static void weatherPersistence() {
       next(1); edit(); // 35%
       next(WeatherRow::Save-WeatherRow::Pop); edit();
       CHECK(!w.automatic());
-      next(1+SetupRow::Zone); edit();
+      paneltest::highlight(SetupRow::Zone,[&]{next(1);},edit); edit();
       CHECK(win.frame().save("zone-choice.png"));
       next(1); edit(); // Manual picker.
       CHECK(win.frame().save("zone-region.png"));
@@ -252,7 +257,7 @@ static void weatherPersistence() {
     } else {
       CHECK(w.zoneMode==WeatherSettings::Pending);
       CHECK(w.enabled && w.hours==54 && w.minimumPop==35 && w.latitude==-1000000 && w.longitude==0);
-      next(1+SetupRow::Weather);
+      paneltest::highlight(SetupRow::Weather,[&]{next(1);},edit);
       edit();
       CHECK(win.frame().save("weather-enabled.png"));
       button("openForecast")->click();
@@ -311,11 +316,12 @@ static void weatherPersistence() {
       CHECK(!Window(dir.path()).runtime().forecast.live());
       dialog->close();
       tap("key0");
-      next(SetupRow::ClearStats-SetupRow::Weather);
+      tap("key0"); tap("key0");
+      paneltest::highlight(SetupRow::ClearStats,[&]{next(1);},edit);
       edit(); next(1);
       CHECK(w.enabled && w.latitude==-1000000 && saved.debtUl==140000000);
       tap("key0");
-      next(SetupRow::FactoryReset-SetupRow::ClearStats);
+      next(paneltest::moves(SetupRow::ClearStats,SetupRow::FactoryReset));
       edit(); next(1);
       CHECK(!(w!=WeatherSettings{}));
     }
@@ -344,26 +350,29 @@ static void rainEditorPersistence() {
     r.setInput(key,true); r.advance(25000);
   };
   auto scroll=[&](unsigned n){ while (n--) tap(next); };
-  scroll(1+SetupRow::ClearRain);
+  paneltest::highlight(SetupRow::ClearRain,[&]{tap(next);},[&]{tap(edit);});
   CHECK(lcd.pixels.save("setup-rain-credit.png"));
   tap(edit);
   CHECK(lcd.labels[1]=="Clear" && lcd.pixels.save("clear-rain-credit.png"));
   tap(Input::ValveKey);
   CHECK(r.network().rainCreditMl==280000);
-  scroll(SetupRow::Memory-SetupRow::ClearRain);
+  scroll(paneltest::moves(SetupRow::ClearRain,SetupRow::Memory));
   tap(edit);
   for (int i=0;i<8;++i) tap(edit);
   tap(next);
-  scroll(SetupRow::CollectArea-SetupRow::Memory);
+  scroll(paneltest::moves(SetupRow::Memory,SetupRow::CollectArea));
   tap(edit);
   tap(edit);
   tap(next);
-  scroll(SetupRow::Minimum-SetupRow::CollectArea);
+  scroll(paneltest::moves(SetupRow::CollectArea,SetupRow::Save));
+  tap(edit);
+  CHECK(rec.rain.policy.memoryDays==14 && rec.rain.policy.minimum10==20);
+  paneltest::highlight(SetupRow::Minimum,[&]{tap(next);},[&]{tap(edit);});
   tap(edit);
   for (int i=0;i<11;++i) tap(edit);
   CHECK(lcd.pixels.save("minimum-dose.png"));
   tap(next);
-  scroll(SetupRow::Save-SetupRow::Minimum);
+  scroll(paneltest::moves(SetupRow::Minimum,SetupRow::Save));
   tap(edit);
   CHECK(rec.rain.policy.memoryDays==14 && rec.rain.policy.minimum10==40);
   CHECK(rec.rain.policy.collectArea10==310 && rec.rain.creditNm==2000000);
@@ -409,7 +418,7 @@ static void nextWateringPanel() {
     };
     const auto name=QString::fromLatin1(scenario.name);
     CHECK(lcd.pixels.save("home-"+name+".png"));
-    for (unsigned i=0;i<=pumpomat::SetupRow::NextWatering;++i) tap(Input::RearmKey);
+    paneltest::highlight(pumpomat::SetupRow::NextWatering,[&]{tap(Input::RearmKey);},[&]{tap(Input::PumpKey);});
     for (unsigned i=0;i<3;++i) {
       tap(Input::PumpKey);
       CHECK(lcd.labels[0]=="Back" && lcd.labels[2]=="Home");
@@ -662,7 +671,7 @@ static void forecastPanels() {
       r.setInput(key,false); r.advance(25000);
       r.setInput(key,true); r.advance(25000);
     };
-    for (unsigned i=0;i<=pumpomat::SetupRow::NextWatering;++i) tap(Input::RearmKey);
+    paneltest::highlight(pumpomat::SetupRow::NextWatering,[&]{tap(Input::RearmKey);},[&]{tap(Input::PumpKey);});
     tap(Input::PumpKey);
     CHECK(lcd.pixels.save("weather-next-"+name+".png"));
     const auto preview=r.network().forecast;
@@ -708,7 +717,7 @@ int main(int argc, char** argv) {
     };
     auto next=[&](unsigned n){while(n--) tap(Input::RearmKey);};
     auto edit=[&]{tap(Input::PumpKey);};
-    next(1+pumpomat::SetupRow::Weekly);
+    paneltest::highlight(pumpomat::SetupRow::Weekly,[&]{next(1);},edit);
     edit(); edit();
     next(pumpomat::WeekRow::Mode);
     edit();
@@ -915,7 +924,7 @@ int main(int argc, char** argv) {
     CHECK(other.open(QIODevice::WriteOnly));
     other.close();
     tap(left);
-    for (unsigned i=0;i<=pumpomat::SetupRow::ClearStats;++i) tap(mid);
+    paneltest::highlight(pumpomat::SetupRow::ClearStats,[&]{tap(mid);},[&]{tap(right);});
     CHECK(lcd.labels[2]=="Open" && lcd.pixels.save("clear-stats-row.png"));
     tap(right);
     CHECK(lcd.labels[1]=="Clear" && lcd.pixels.save("clear-stats.png"));
@@ -1136,13 +1145,13 @@ int main(int argc, char** argv) {
     auto edit=[&]{key(Input::PumpKey);};
     auto back=[&]{key(Input::ValveKey);};
     next(1);
-    next(pumpomat::SetupRow::Limit);
+    paneltest::highlight(pumpomat::SetupRow::Limit,[&]{next(1);},edit,false);
     CHECK(lcd.pixels.save("setup-limit.png"));
     edit();
     CHECK(lcd.pixels.save("run-limit.png"));
     back(); // Lower the shared cap by one litre.
     next(1);
-    next(pumpomat::SetupRow::Count-pumpomat::SetupRow::Limit+pumpomat::SetupRow::Weekly);
+    next(paneltest::moves(pumpomat::SetupRow::Limit,pumpomat::SetupRow::Weekly));
     edit(); edit(); // Open and enable
     CHECK(lcd.pixels.save("weekly.png"));
     next(3); edit();
@@ -1153,7 +1162,7 @@ int main(int argc, char** argv) {
     edit();
     CHECK(!saves);
     back();
-    next(pumpomat::SetupRow::Save-pumpomat::SetupRow::Weekly);
+    next(paneltest::moves(pumpomat::SetupRow::Weekly,pumpomat::SetupRow::Save));
     edit();
     CHECK(!saves && lcd.labels[2].isEmpty());
     next(4); edit(); edit(); back(); // Restore Monday
@@ -1197,7 +1206,7 @@ int main(int argc, char** argv) {
     auto next=[&](unsigned n){while(n--) tap(Input::RearmKey);};
     auto edit=[&]{tap(Input::PumpKey);};
     next(1);
-    next(pumpomat::SetupRow::Brightness);
+    paneltest::highlight(pumpomat::SetupRow::Brightness,[&]{next(1);},edit,false);
     edit(); edit();
     CHECK(lcd.pixels.save("backlight.png") && r.backlight().highTicks==2007);
     next(2);
@@ -1206,7 +1215,7 @@ int main(int argc, char** argv) {
     CHECK(lcd.labels[2]=="Never");
     edit(); // Never
     edit(); // 1 minute
-    next(pumpomat::SetupRow::Save-pumpomat::SetupRow::Timeout);
+    next(paneltest::moves(pumpomat::SetupRow::Timeout,pumpomat::SetupRow::Save));
     edit();
     CHECK(saved.screen.brightness==51 && saved.screen.minutes==1);
     r.resetMcu();
@@ -1266,7 +1275,7 @@ int main(int argc, char** argv) {
       r.advance(25000);
     };
     auto next=[&](unsigned n){while(n--) key(Input::RearmKey);};
-    next(1+pumpomat::SetupRow::Weekly);
+    paneltest::highlight(pumpomat::SetupRow::Weekly,[&]{next(1);},[&]{key(Input::PumpKey);});
     key(Input::PumpKey);
     key(Input::PumpKey);
     next(pumpomat::WeekRow::Mode+1); // Manual skips factor and cap.
@@ -1289,12 +1298,14 @@ int main(int argc, char** argv) {
       r.setInput(button,true); r.advance(25000);
     };
     const auto next=Input::RearmKey,edit=Input::PumpKey,less=Input::ValveKey;
-    for (unsigned i=0;i<=pumpomat::SetupRow::RainLimit;++i) key(next);
+    paneltest::highlight(pumpomat::SetupRow::RainLimit,[&]{key(next);},[&]{key(Input::PumpKey);});
     key(edit);
     CHECK(lcd.pixels.save("rain-limit.png"));
     for (unsigned i=0;i<92;++i) key(edit);
     key(next);
-    for (unsigned i=pumpomat::SetupRow::RainLimit;i<pumpomat::SetupRow::OffFlow;++i) key(next);
+    for (unsigned i=0;i<paneltest::moves(pumpomat::SetupRow::RainLimit,pumpomat::SetupRow::Save);++i) key(next);
+    key(edit);
+    paneltest::highlight(pumpomat::SetupRow::OffFlow,[&]{key(next);},[&]{key(edit);});
     CHECK(lcd.pixels.save("protection-settings.png"));
     key(edit);
     for (unsigned i=0;i<6;++i) key(less);
@@ -1322,7 +1333,7 @@ int main(int argc, char** argv) {
     CHECK(r.network().inletOffFlow && r.alerts().size()==2);
     key(less); // Setup
     key(less); // Home
-    for (unsigned i=0;i<=pumpomat::SetupRow::Test;++i) key(next);
+    paneltest::highlight(pumpomat::SetupRow::Test,[&]{key(next);},[&]{key(Input::PumpKey);});
     key(edit); // Test
     key(next); // Rearm
     key(edit); // Pump without outlet pulses
@@ -1330,6 +1341,7 @@ int main(int argc, char** argv) {
     CHECK(r.network().outletTrip && r.alerts().size()==3);
     CHECK(homeSnapshot(r)["outletTrip"].toInt()==1 && homeSnapshot(r)["tankPercent"].toInt()==-1);
     key(less); // Leave Test without acknowledging
+    key(less); key(less); // System to Setup to Home
     key(next); // Setup
     key(edit); // Alerts, newest first
     const auto middle=Input::RearmKey, forward=Input::PumpKey;
@@ -1412,22 +1424,21 @@ int main(int argc, char** argv) {
       r.setInput(key,true); r.advance(25000);
     };
     const auto left=Input::ValveKey, middle=Input::RearmKey, right=Input::PumpKey;
-    for (unsigned i=0;i<=pumpomat::SetupRow::Test;++i) tap(middle);
+    paneltest::highlight(pumpomat::SetupRow::Test,[&]{tap(middle);},[&]{tap(right);});
     tap(right); tap(middle); tap(right); // Cause a real no-flow trip
     r.advance(1200000);
     CHECK(r.network().outletTrip);
-    tap(left);
+    tap(left); tap(left); tap(left);
     tap(middle);
-    for (unsigned i=0;i<pumpomat::SetupRow::FactoryReset;++i) {
-      if (i==pumpomat::SetupRow::Outlet) tap(right); // Unsaved draft
-      tap(middle);
-    }
-    CHECK(lcd.labels[0]=="Cancel" && lcd.pixels.save("factory-row.png"));
+    paneltest::highlight(pumpomat::SetupRow::Outlet,[&]{tap(middle);},[&]{tap(right);},false);
+    tap(right); tap(left); tap(middle); tap(left); // Discard outlet draft before entering System.
+    paneltest::highlight(pumpomat::SetupRow::FactoryReset,[&]{tap(middle);},[&]{tap(right);});
+    CHECK(lcd.labels[0]=="Back" && lcd.pixels.save("factory-row.png"));
     tap(right);
     CHECK(lcd.labels[1]=="Reset" && lcd.pixels.save("factory-reset.png"));
     tap(right); // Repeating Open does not confirm
     tap(left);
-    CHECK(!attempts && lcd.labels[0]=="Cancel" && r.network().weeklyEnabled);
+    CHECK(!attempts && lcd.labels[0]=="Back" && r.network().weeklyEnabled);
     tap(right);
     tap(middle);
     CHECK(attempts==1 && r.network().weeklyEnabled && r.network().runLimit==1500);
@@ -1565,53 +1576,58 @@ int main(int argc, char** argv) {
   CHECK(get("key0")->text().startsWith("Back"));
   CHECK(w.grab().save("alerts.png"));
   pressKey("key0");
-  pressKey("key1"); // Weekly watering directly below Alerts
+  auto nextSetting=[&]{pressKey("key1");};
+  auto openSetting=[&]{pressKey("key2");};
+  auto backSetting=[&]{pressKey("key0");};
+  auto highlight=[&](unsigned row){paneltest::highlight(row,nextSetting,openSetting);};
+  paneltest::highlight(pumpomat::SetupRow::Weekly,nextSetting,openSetting,false);
   CHECK(w.frame().save("setup-weekly.png"));
-  pressKey("key2");
+  openSetting();
   CHECK(get("key0")->text().startsWith("Back") && !sim.network().testing);
   CHECK(get("key2")->text().startsWith("Change"));
-  pressKey("key0");
-  for (unsigned i=pumpomat::SetupRow::Weekly;i<pumpomat::SetupRow::Outlet;++i) pressKey("key1");
+  backSetting(); backSetting(); backSetting();
+  highlight(pumpomat::SetupRow::Outlet);
+  CHECK(get("key0")->text().startsWith("Back"));
+  openSetting(); backSetting();
+  CHECK(get("key1")->text().startsWith("Discard"));
+  backSetting(); openSetting(); backSetting();
   CHECK(get("key0")->text().startsWith("Home"));
-  pressKey("key2");
-  CHECK(get("key0")->text().startsWith("Cancel"));
-  pressKey("key2");
-  CHECK(get("key0")->text().startsWith("Home"));
-  pressKey("key2"); // disable outlet
-  for (unsigned i=pumpomat::SetupRow::Outlet;i<pumpomat::SetupRow::Count+pumpomat::SetupRow::Rain;++i) pressKey("key1");
-  pressKey("key2"); // timeout editor
+  openSetting(); // Tank & flow meters again
+  for (int i=0;i<3;++i) nextSetting();
+  openSetting(); backSetting(); openSetting(); // Save outlet off.
+  highlight(pumpomat::SetupRow::Rain);
+  openSetting();
   CHECK(get("key2")->text().startsWith("+1 s"));
-  pressKey("key2");
+  openSetting();
   CHECK(w.grab().save("rain-timeout.png"));
-  pressKey("key1");
-  pressKey("key0");
-  pressKey("key1");
-  CHECK(get("key0")->text().startsWith("Home"));
-  for (unsigned i=0;i<pumpomat::SetupRow::Delay;++i) pressKey("key1");
+  nextSetting(); backSetting(); nextSetting(); backSetting(); // Discard
+  highlight(pumpomat::SetupRow::Outlet);
+  openSetting(); backSetting(); openSetting(); // Restore outlet
+  highlight(pumpomat::SetupRow::Delay);
   CHECK(get("key2")->text().startsWith("+1 s"));
   CHECK(w.grab().save("meter-settings.png"));
-  pressKey("key1");
-  pressKey("key2");
+  backSetting(); backSetting(); backSetting();
+  highlight(pumpomat::SetupRow::Rain);
+  openSetting();
   CHECK(get("key2")->text().startsWith("+1 L"));
-  pressKey("key2");
+  openSetting();
   CHECK(w.grab().save("rain-volume.png"));
-  pressKey("key1");
-  pressKey("key0");
-  pressKey("key1");
-  for (unsigned i=0;i<pumpomat::SetupRow::Wizard;++i) pressKey("key1");
+  nextSetting(); backSetting(); nextSetting(); backSetting();
+  highlight(pumpomat::SetupRow::Wizard);
   CHECK(get("key2")->text().startsWith("Open"));
   CHECK(w.frame().save("calibration-menu.png"));
-  pressKey("key2");
+  openSetting();
   CHECK(get("key2")->text().startsWith("Start"));
   CHECK(w.grab().save("calibration.png"));
-  pressKey("key0");
-  pressKey("key1"); // Wi-Fi
+  backSetting(); backSetting(); backSetting();
+  for (auto row:{pumpomat::SetupRow::Wifi,pumpomat::SetupRow::Weather}) {
+    highlight(row);
+    CHECK(get("key2")->text().startsWith("Open"));
+    backSetting(); backSetting();
+  }
+  highlight(pumpomat::SetupRow::Test);
   CHECK(get("key2")->text().startsWith("Open"));
-  pressKey("key1"); // Open-Meteo
-  CHECK(get("key2")->text().startsWith("Open"));
-  pressKey("key1"); // Dev.Mode
-  CHECK(get("key2")->text().startsWith("Open"));
-  pressKey("key2");
+  openSetting();
   CHECK(get("key1")->text().startsWith("Rearm"));
   QTest::keyPress(&w,Qt::Key_R);
   CHECK(!sim.input(Input::RearmKey));
@@ -1741,7 +1757,7 @@ int main(int argc, char** argv) {
   CHECK(sim.board().fieldOk());
   click("loop"); // Finish startup.
   loops(51);
-  for (unsigned i=0;i<=pumpomat::SetupRow::Test;++i) pressKey("key1");
+  paneltest::highlight(pumpomat::SetupRow::Test,[&]{pressKey("key1");},[&]{pressKey("key2");});
   for (auto key : {"key2","key1","key2"}) {
     QTest::mousePress(get(key),Qt::LeftButton);
     loops(21);
@@ -1904,7 +1920,7 @@ int main(int argc, char** argv) {
       r.setInput(pin,true); r.advance(25000);
     };
     key(Input::RearmKey);
-    for (unsigned i=0;i<pumpomat::SetupRow::Wizard;++i) key(Input::RearmKey);
+    paneltest::highlight(pumpomat::SetupRow::Wizard,[&]{key(Input::RearmKey);},[&]{key(Input::PumpKey);},false);
     key(Input::PumpKey);
     CHECK(lcd.labels[2]==(volume ? "Start" : ""));
     CHECK(lcd.pixels.save(volume ? "timed-preview.png" : "missing-tank.png"));
@@ -1937,7 +1953,7 @@ int main(int argc, char** argv) {
     stepController(55);
     button("waterMode")->click();
     tap("key1");
-    for (unsigned i=0;i<pumpomat::SetupRow::ClearRain;++i) tap("key1");
+    paneltest::highlight(pumpomat::SetupRow::ClearRain,[&]{tap("key1");},[&]{tap("key2");},false);
     if (reopen) {
       tap("key2");
       CHECK(button("key1")->text().startsWith("Clear"));
@@ -1945,7 +1961,9 @@ int main(int argc, char** argv) {
       tap("key0");
       CHECK(!controller.runtime().network().rainCreditMl);
     }
-    tap("key1"); // Calibration follows Clear rain meter.
+    tap("key0"); tap("key0");
+    auto selectSetting=[&](unsigned row){paneltest::highlight(row,[&]{tap("key1");},[&]{tap("key2");});};
+    selectSetting(pumpomat::SetupRow::Wizard);
     tap("key2");
     if (reopen) {
       CHECK(button("key1")->text().startsWith("Last"));
@@ -1954,10 +1972,7 @@ int main(int argc, char** argv) {
       tap("key0"); // Back to wizard
       tap("key0"); // Setup
       auto scroll=[&](unsigned from,unsigned to) {
-        while (from!=to) {
-          tap("key1");
-          from=(from+1)%pumpomat::SetupRow::Count;
-        }
+        for (unsigned i=0;i<paneltest::moves(from,to);++i) tap("key1");
       };
       scroll(pumpomat::SetupRow::Wizard,pumpomat::SetupRow::Usable);
       CHECK(controller.frame().save("usable-tank.png"));
@@ -1977,6 +1992,8 @@ int main(int argc, char** argv) {
       CHECK(controller.frame().save("timing-editor.png"));
       tap("key1");
       tap("key1");
+      tap("key2"); // Protection
+      tap("key1");
       tap("key2"); // Timeout factor
       CHECK(button("key2")->text().startsWith("+5%"));
       tap("key2");
@@ -1989,25 +2006,29 @@ int main(int argc, char** argv) {
         if (!i) tap("key1");
       }
       CHECK(controller.frame().save("timing-settings.png"));
-      scroll(pumpomat::SetupRow::MaxDrain,pumpomat::SetupRow::Retention);
-      CHECK(!controller.runtime().network().rainCreditMl);
-      for (const char* increment : {"+1%","+1 day","+0.1","+1 m2","+1 m2","+0.2"}) {
-        tap("key2");
-        CHECK(button("key2")->text().startsWith(increment));
-        tap("key2");
-        tap("key1");
-        tap("key1");
-      }
-      CHECK(controller.frame().save("rain-settings.png"));
-      scroll(pumpomat::SetupRow::Usable,pumpomat::SetupRow::RainLimit);
-      for (const char* label : {"+1 min","+1 L"}) {
+      auto increment=[&](const char* label) {
         tap("key2");
         CHECK(button("key2")->text().startsWith(label));
-        tap("key2");
-        tap("key1");
-        if (QString(label)=="+1 min") scroll(pumpomat::SetupRow::RainLimit,pumpomat::SetupRow::OffFlow);
-        else tap("key1");
-      }
+        tap("key2"); tap("key1"); tap("key1");
+      };
+      tap("key1");
+      increment("+1 L"); // Off flow
+      CHECK(button("key2")->text().startsWith("Save"));
+      tap("key2");
+      tap("key1"); // Protection saved. Commit the remaining tank draft.
+      CHECK(button("key2")->text().startsWith("Save"));
+      tap("key2");
+      selectSetting(pumpomat::SetupRow::Retention);
+      CHECK(!controller.runtime().network().rainCreditMl);
+      for (auto label:{"+1%","+1 day","+0.1","+1 m2"}) increment(label);
+      CHECK(controller.frame().save("rain-settings.png"));
+      tap("key1"); // Rain pump limit
+      increment("+1 min");
+      tap("key1"); tap("key2"); // Skip Clear and save
+      selectSetting(pumpomat::SetupRow::WaterArea);
+      increment("+1 m2");
+      increment("+0.2");
+      scroll(pumpomat::SetupRow::Limit,pumpomat::SetupRow::Save);
       CHECK(button("key2")->text().startsWith("Save"));
       tap("key2");
       QSettings ini(settings.filePath("firmware.ini"),QSettings::IniFormat);
@@ -2025,9 +2046,9 @@ int main(int argc, char** argv) {
       CHECK(ini.value("tank/fillMsPerL").toUInt()==1+(ini.value("tank/fillMs").toUInt()*1000+ml/2)/ml);
       CHECK(ini.value("tank/drainMsPerL").toUInt()+1==(ini.value("tank/drainMs").toUInt()*1000+ml/2)/ml);
       tap("key1"); // Setup
-      for (unsigned i=0;i<pumpomat::SetupRow::Outlet;++i) tap("key1");
+      paneltest::highlight(pumpomat::SetupRow::Outlet,[&]{tap("key1");},[&]{tap("key2");},false);
       tap("key2"); // Outlet off
-      for (unsigned i=pumpomat::SetupRow::Outlet;i<pumpomat::SetupRow::Save;++i) tap("key1");
+      for (unsigned i=0;i<paneltest::moves(pumpomat::SetupRow::Outlet,pumpomat::SetupRow::Save);++i) tap("key1");
       tap("key2");
       CHECK(controller.frame().save("timing-home.png"));
       tap("key0"); tap("key1");

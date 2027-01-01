@@ -137,7 +137,7 @@ def test_stats_excludes_hardware_test(sil: Session):
 def test_stats_excludes_calibration(sil: Session):
     start(sil, initial_l=5, settings={"usable_ml": 200000},
           physics={"inlet_lpm": 180, "pump_lpm": 240, "outlet_ppl": 90})
-    assert keys(sil, "RRRRRPP").labels[1] == "STOP"
+    assert keys(sil, "RRRRPRPP").labels[1] == "STOP"
     end = sil.advance(200)
     assert end.water.suppliedL > 200 and end.water.pumpedL > 200
     assert sil.screenshot().labels[2] == "Save"

@@ -1,3 +1,4 @@
+#include "SetupKeys.h"
 #include "NetworkHost.h"
 #include "PumpoMat.h"
 #include "OpenMeteo.h"
@@ -100,7 +101,7 @@ static void weatherLoopback() {
     }
   };
   const auto next=Input::RearmKey,edit=Input::PumpKey;
-  tap(next,1+pumpomat::SetupRow::Weather); tap(edit);
+  paneltest::highlight(pumpomat::SetupRow::Weather,[&]{tap(next);},[&]{tap(edit);}); tap(edit);
   tap(next); tap(edit); tap(next,3); tap(edit); tap(next,17);
   tap(next,pumpomat::WeatherRow::Save-pumpomat::WeatherRow::Location); tap(edit);
   CHECK(r.savedMeters().weather.latitude==1000000 && r.forecast.ticket()!=old);
@@ -351,7 +352,7 @@ int main(int argc, char** argv) {
         sim.setInput(key,false); sim.advance(25000);
         sim.setInput(key,true); sim.advance(25000);
       };
-      for (unsigned i=0;i<=pumpomat::SetupRow::Test;++i) tap(sil::Input::RearmKey);
+      paneltest::highlight(pumpomat::SetupRow::Test,[&]{tap(sil::Input::RearmKey);},[&]{tap(sil::Input::PumpKey);});
       tap(sil::Input::PumpKey);
       CHECK(sim.network().testing);
       sim.wifiUi.pending=pumpomat::WifiAction::TogglePassword;
@@ -488,7 +489,7 @@ int main(int argc, char** argv) {
       r.setInput(key,false); r.advance(25000);
       r.setInput(key,true); refresh();
     };
-    for (unsigned i=0;i<=pumpomat::SetupRow::Web;++i) tap(mid);
+    paneltest::highlight(pumpomat::SetupRow::Web,[&]{tap(mid);},[&]{tap(right);});
     tap(right);
     CHECK(r.wifiUi.web.locked && lcd.labels[2]=="Open");
     tap(right);
@@ -517,7 +518,7 @@ int main(int argc, char** argv) {
       r.setInput(key,false); r.advance(25000);
       r.setInput(key,true); refresh();
     };
-    for (unsigned i=0;i<=pumpomat::SetupRow::Wifi;++i) tap(mid);
+    paneltest::highlight(pumpomat::SetupRow::Wifi,[&]{tap(mid);},[&]{tap(right);});
     CHECK(lcd.labels[2]=="Open" && lcd.pixels.save("wifi-row.png"));
     tap(right);
     CHECK(lcd.labels[0]=="Back" && lcd.labels[2].isEmpty());
@@ -557,9 +558,9 @@ int main(int argc, char** argv) {
     refresh();
     CHECK(r.wifiUi.online() && !r.wifiUi.password[0] && lcd.labels[2]=="Change");
     CHECK(lcd.pixels.save("wifi-online.png"));
-    tap(left); tap(left);
+    tap(left); tap(left); tap(left);
     CHECK(lcd.labels[1]=="Setup" && lcd.pixels.save("wifi-home.png"));
-    for (unsigned i=0;i<=pumpomat::SetupRow::Wifi;++i) tap(mid);
+    paneltest::highlight(pumpomat::SetupRow::Wifi,[&]{tap(mid);},[&]{tap(right);});
     tap(right); tap(mid);
     CHECK(lcd.labels[2]=="Select" && lcd.pixels.save("wifi-menu.png"));
     tap(right); refresh();
@@ -574,7 +575,7 @@ int main(int argc, char** argv) {
     CHECK(r.wifiUi.online());
     tap(right); tap(mid);
     CHECK(!r.wifiUi.saved && lcd.labels[2]=="Connect");
-    tap(left); tap(left);
+    tap(left); tap(left); tap(left);
     CHECK(lcd.labels[1]=="Setup" && lcd.pixels.save("wifi-offline.png"));
     CHECK(!r.output(sil::Output::Valve) && !r.output(sil::Output::Pump));
   }
@@ -729,7 +730,7 @@ int main(int argc, char** argv) {
     sim.setInput(key,true); sim.advance(25000);
   };
   auto enterLocal=[&]{
-    for (unsigned i=0;i<=pumpomat::SetupRow::Test;++i) pressLocal(sil::Input::RearmKey);
+    paneltest::highlight(pumpomat::SetupRow::Test,[&]{pressLocal(sil::Input::RearmKey);},[&]{pressLocal(sil::Input::PumpKey);});
     pressLocal(sil::Input::PumpKey);
     CHECK(sim.network().testing);
   };
