@@ -1,0 +1,48 @@
+"""Water only. Run with FreeCAD's Python or as a macro."""
+from pathlib import Path
+import FreeCAD as App, Part, MeshPart
+folder=Path(__file__).resolve().parent
+# Reuse H's passage loft, intersection blend and adapter dimensions directly.
+source=(folder.parent/'MakeBypass300H.FCMacro').read_text()
+exec(source[:source.index('pcd, hole_d')].replace('BypassDryFit','WaterH'))
+exec(source[source.index('def blend'):source.index('def at_plane')])
+exec(source[source.index('split_radius='):source.index('bore=passages')])
+a=face+gasket
+exec(next(line for line in source.splitlines() if line.startswith('transition=')))
+# Remove cutter overshoot. Ideal flush PEM joints, no dead annular gaps.
+half=passages.cut(cyl(face,face+2,-offset,20))
+half=half.fuse(cyl(-45,25,0,pipe_id/2)).fuse(cyl(face,a,-offset,branch_id/2)).fuse(transition)
+other=half.copy()
+other.rotate(V(length/2,0,0),V(0,1,0),180)
+water=half.fuse(cyl(mouth+1,length-mouth-1,offset,pipe_id/2)).fuse(cyl(tip-2,length-tip+2,-offset,port_id/2)).fuse(other).removeSplitter()
+assert water.isValid() and len(water.Solids)==1
+obj=doc.addObject('Part::Feature','Water')
+obj.Shape=water
+obj.Label='H water volume - open 25 mm meter'
+doc.recompute()
+mesh=MeshPart.meshFromShape(Shape=water,LinearDeflection=0.035,AngularDeflection=0.15,Relative=False)
+assert mesh.isSolid()
+parts={'inlet':[], 'outlet':[], 'walls':[]}
+for f in mesh.Facets:
+    x=[p[0] for p in f.Points]
+    key='inlet' if max(x)<-44.999 else 'outlet' if min(x)>344.999 else 'walls'
+    parts[key].append(f)
+with (folder/'water.stl').open('w') as stream:
+    for key,facets in parts.items():
+        assert facets
+        print(key,len(facets))
+        print('solid',key,file=stream)
+        for f in facets:
+            print('facet normal',*f.Normal,file=stream)
+            print('outer loop',file=stream)
+            for p in f.Points:
+                print('vertex',*(round(v/1000,9) for v in p),file=stream)
+            print('endloop\nendfacet',file=stream)
+        print('endsolid',key,file=stream)
+if App.GuiUp:
+    import FreeCADGui as Gui
+    obj.ViewObject.ShapeColor=(0.12,0.65,0.85)
+    Gui.activeDocument().activeView().viewTop()
+    Gui.activeDocument().activeView().fitAll()
+doc.saveAs(str(folder/'Water-H.FCStd'))
+print(water.Volume,water.BoundBox)

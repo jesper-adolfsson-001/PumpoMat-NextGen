@@ -1,0 +1,34 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Revision H · Meter branch diameter</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f1f5f6;color:#102c40;font:16px/1.5 system-ui}main{max-width:1070px;margin:auto;padding:3vw}header{font-weight:750;color:#006959;font-size:13px;letter-spacing:.13em}h1{font-size:clamp(28px,4vw,46px);margin:7px 0;letter-spacing:-.04em}h2{font-size:22px;margin:0 0 8px}p{margin:6px 0 14px;max-width:90ch}section{padding:22px;background:white;border-radius:12px;border:1px solid #d5dfe6;margin:18px 0}small,footer{color:#425e72}button,select{font:inherit;border:1px solid #b1c2cb;border-radius:6px;background:white;padding:6px 12px;color:#0b4b56;cursor:pointer}select{margin:0 0 14px 8px}button:hover,tr.sel button{background:#006b61;color:white}table{width:100%;border-collapse:collapse;white-space:nowrap;font-variant-numeric:tabular-nums}th,td{text-align:right;padding:8px 10px;border-bottom:1px solid #dbe5e8}th{text-align:right;font-size:14px;color:#405c70}td:first-child,th:first-child{text-align:left}.scroll{overflow:auto}tr.sel{background:#e2f5ee}.bar{position:relative;background:#e6edf2;height:13px;border-radius:3px;min-width:110px}.bar:after{content:'';position:absolute;left:70%;top:-4px;bottom:-4px;border-left:2px solid #ab4900}.bar span{display:block;background:#00867b;height:100%;border-radius:3px}#panel{background:#101e31;color:white;text-align:center;padding:15px 0;border-radius:10px}img{width:100%;display:block}.legend{margin:10px auto;display:flex;align-items:center;gap:12px;max-width:500px}.legend i{flex:1;background:linear-gradient(90deg,#2d428b,#1688d0,#13c7bd,#93db6d,#fdd553,#ff6d42,#ce3748);height:12px}#note{padding:10px;background:#edf4f7;margin:12px 0}footer{font-size:14px}
+</style><main><header>PUMPOMAT &nbsp; / &nbsp; REVISION H &nbsp; / &nbsp; OPENFOAM 2512</header>
+<h1>Widening the meter branch</h1>
+<p>50 L/min enters the assembly. The bypass stays at 20.4 mm and the meter bore stays at 25 mm. Only the two branch passages and their matching transitions change.</p>
+<section><h2>How much reaches the YF-B10?</h2>
+<p>Select a diameter to see the velocity field. These five cases use the same assumed medium resistance (K = 20).</p>
+<div class="scroll"><table><thead><tr><th>Passage</th><th>Meter L/min</th><th>Bypass L/min</th><th>Range used</th><th>0 to 50 L/min</th><th>Drop kPa</th></tr></thead><tbody id="matrix"></tbody></table></div>
+<small>The orange mark represents 35 L/min, or 70% of full scale. At this specific inlet flow, range usage and flow share have the same numerical value. Drop covers the full assembly and pipe stubs.</small></section>
+<section><h2 id="heading">Centre-plane speed</h2>
+<label>Resistance at 18 mm<select id="loss"><option value="0">Open bore</option><option value="5">Low</option><option value="20" selected>Medium</option><option value="80">High</option></select></label>
+<div id="panel"><b id="up"></b><img id="image" alt="Speed through the upper bypass and lower meter branch from left to right"><b id="down"></b></div>
+<div class="legend">0 <i></i> 4+ m/s</div>
+<div id="note" aria-live="polite"></div><small>The same speed scale applies to every case. The three extra resistance runs apply only to the 18 mm option. Changing the selector switches to that diameter.</small></section>
+<section><h2>How much does the unknown rotor matter?</h2>
+<div class="scroll"><table><thead><tr><th>18 mm case</th><th>Meter L/min</th><th>Range used</th><th>Pulses per total litre</th></tr></thead><tbody id="scenarios"></tbody></table></div></section>
+<footer>These are preliminary steady-flow simulations. The rotor is represented by distributed drag in a 30 mm region. The chosen losses are hypothetical. The pulse calculation assumes 476 pulses per metered litre. A higher count improves resolution but does not establish accuracy. Check the real sensor against measured volumes at both low and high demand.</footer></main>
+<script>
+const data=__DATA__,get=id=>document.getElementById(id),fmt=x=>x.toFixed(2),pct=r=>r.meter_range_pct.toFixed(1)+'%',names={0:'Open',5:'Low',20:'Medium',80:'High'};
+function show(d,k){
+const r=data.find(x=>x.diameter_mm==d&&x.K==k);
+get('matrix').innerHTML=data.filter(v=>v.K==20).map(v=>'<tr class="'+(v===r?'sel':'')+'"><td><button onclick="show('+v.diameter_mm+',20)">'+v.diameter_mm+' mm</button></td><td>'+fmt(v.meter_Lmin)+'</td><td>'+fmt(v.bypass_Lmin)+'</td><td>'+pct(v)+'</td><td><div class="bar"><span style="width:'+pct(v)+'"></span></div></td><td>'+fmt(v.pressure_drop_Pa/1000)+'</td></tr>').join('');
+get('loss').value=k;
+get('heading').textContent=d+' mm · '+names[k]+' resistance';
+get('image').src='data:image/png;base64,'+r.img;
+get('up').textContent='Bypass   '+fmt(r.bypass_Lmin)+' L/min';
+get('down').textContent='Meter   '+fmt(r.meter_Lmin)+' L/min';
+get('note').textContent=pct(r)+' of full scale. Approximately '+r.pulses_per_total_litre.toFixed(1)+' pulses per total litre, or '+(1000/r.pulses_per_total_litre).toFixed(1)+' mL per pulse.';
+get('scenarios').innerHTML=data.filter(v=>v.diameter_mm==18).sort((a,b)=>a.K-b.K).map(v=>'<tr class="'+(v===r?'sel':'')+'"><td><button onclick="show(18,'+v.K+')">'+names[v.K]+' · K = '+v.K+'</button></td><td>'+fmt(v.meter_Lmin)+'</td><td>'+pct(v)+'</td><td>'+v.pulses_per_total_litre.toFixed(1)+'</td></tr>').join('')
+}
+get('loss').onchange=e=>show(18,+e.target.value);show(18,20)
+</script></html>

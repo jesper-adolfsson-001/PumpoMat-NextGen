@@ -1,0 +1,33 @@
+"""Create a FreeCAD velocity cross section from section.py's output."""
+import FreeCAD as App, FreeCADGui as Gui, Mesh, Part
+from pathlib import Path
+import json
+folder=Path(__file__).resolve().parent
+case=folder.parent.parent/'tmp/CFD-H/fine'
+doc=App.newDocument('FlowH')
+doc.Label='H | 50 L per min | Unrestricted meter'
+source=App.openDocument(str(folder/'Water-H.FCStd'))
+shape=source.Water.Shape.copy()
+App.closeDocument(source.Name)
+App.setActiveDocument(doc.Name)
+obj=doc.addObject('Part::Feature','Water')
+obj.Shape=shape
+obj.Label='Water volume (toggle with Space)'
+obj.ViewObject.ShapeColor=(0.16,0.65,0.86)
+obj.ViewObject.Transparency=80
+obj.Visibility=False
+group=doc.addObject('App::DocumentObjectGroup','Speed')
+group.Label='Speed in m/s | z = 0 mm'
+for i,band in enumerate(json.loads((case/'bands.json').read_text())):
+    if not band['tri']:continue
+    part=doc.addObject('Mesh::Feature','Band')
+    part.Label=f'{i/4:.2f} to {(i+1)/4:.2f} m/s' if i<16 else '4.00 m/s or higher'
+    part.Mesh=Mesh.Mesh([App.Vector(*v) for v in band['tri']])
+    part.ViewObject.ShapeColor=tuple(c/255 for c in band['rgb'])
+    group.addObject(part)
+doc.recompute()
+v=Gui.activeDocument().activeView()
+v.viewTop()
+v.fitAll()
+doc.saveAs(str(folder/'Velocity-H.FCStd'))
+print('FreeCAD speed bands',len(group.Group),sum(p.Mesh.CountFacets for p in group.Group))

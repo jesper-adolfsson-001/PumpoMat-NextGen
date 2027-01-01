@@ -1,0 +1,61 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Revision H · Flow study</title>
+<style>
+*{box-sizing:border-box}body{background:#f2f5f6;color:#122c41;font:16px/1.5 system-ui;margin:0}main{max-width:1120px;padding:3vw;margin:auto}h1{font-size:clamp(28px,4vw,47px);letter-spacing:-.04em;margin:4px 0}h2{font-size:21px;margin:0 0 8px}p{margin:8px 0 16px;max-width:85ch}small,footer{color:#425e72}header{font-weight:750;color:#006959;font-size:13px;letter-spacing:.13em}section{border:1px solid #d5dfe6;background:white;padding:22px;border-radius:12px;margin:18px 0}label{display:inline-grid;gap:4px;font-size:14px;font-weight:600;margin-right:15px;margin-bottom:12px}select,input{font:inherit;background:#f8fafb;border:1px solid #aebfc8;border-radius:6px;padding:7px 10px;color:inherit}input{width:120px}.key{display:flex;flex-wrap:wrap;gap:16px;font-weight:650;font-size:14px}.scroll{overflow:auto}svg{display:block;width:100%;min-width:570px}table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;white-space:nowrap}th,td{text-align:right;padding:9px 11px;border-bottom:1px solid #dde6eb}th{font-size:14px;color:#425e72}td:first-child,th:first-child{text-align:left}tr.selected{background:#def5ee;font-weight:650}summary{cursor:pointer;font-weight:600}footer{font-size:14px}#note{background:#edf4f7;padding:12px;border-radius:7px}
+</style><main><header>PUMPOMAT &nbsp; / &nbsp; REVISION H &nbsp; / &nbsp; OPENFOAM 2512</header>
+<h1>How much water passes through the meter?</h1>
+<p>Seven inlet flows and four assumed meter losses. Each dot represents one CFD run. The real YF-B10 loss is unknown. Use these results to plan a calibration test.</p>
+<section><h2>Meter share of total flow</h2><div class="key" id="key"></div><div class="scroll"><svg id="plot" viewBox="0 0 940 360" role="img" aria-label="Meter share by inlet flow and resistance"></svg></div>
+<small>Lines connect simulated points. Hover over a dot for its value. K describes added quadratic drag in the 25 mm bore.</small></section>
+<section><h2>What if I calibrate once?</h2>
+<p>Choose a resistance and a reference flow. Each row shows how much water would be delivered if the controller stopped at the same pulse target. Positive error means extra water.</p>
+<label>Meter resistance<select id="loss"></select></label>
+<label>Calibration flow<select id="ref"></select></label>
+<label>Target (L)<input id="litres" type="number" min="0.1" max="100000" step="0.1" value="100"></label>
+<div id="note" aria-live="polite"></div><div class="scroll"><table><thead><tr><th>Inlet L/min</th><th>Meter L/min</th><th>Bypass L/min</th><th>Meter share</th><th>Drop kPa</th><th>Delivered L</th><th>Error</th></tr></thead><tbody id="data"></tbody></table></div>
+<small>Green marks the chosen calibration. Drop is the static pressure difference across the whole model. Dose estimates assume a linear sensor. Below 2 L/min the stated meter range no longer applies.</small></section>
+<section><h2>Inside the two branches</h2>
+<label>Simulated inlet<select id="sim"></select></label>
+<label>Meter resistance<select id="simloss"></select></label>
+<div style="background:#101e31;text-align:center;padding:15px 0;color:white;border-radius:8px">
+<b id="top"></b><img id="velocity" style="display:block;width:100%" alt="Speed through the bypass above and meter passage below, inlet on the left"><b id="bottom"></b></div>
+<div style="display:flex;align-items:center;gap:12px;margin:12px auto;max-width:530px">0 <span style="flex:1;height:14px;background:linear-gradient(90deg,#2d428b,#1688d0,#13c7bd,#93db6d,#fdd553,#ff6d42,#ce3748)"></span><span id="scale"></span></div>
+<small>Centre-plane water speed, left to right. The colour scale adjusts with inlet flow and stays fixed when changing resistance.</small></section>
+<section><h2>All 28 meter flows in L/min</h2><div class="scroll"><table id="matrix"></table></div></section>
+<footer><details open><summary>Assumptions and limitations</summary><p>The model uses 20 °C water, a 20.4 mm bypass and 14 mm branch throats. A 30 mm porous region replaces the moving turbine. At 10 L/min in uniform flow the assumed added losses are 0, 0.29, 1.15 and 4.60 kPa. Local velocity varies, so the simulated losses can differ. The pump and sprinklers are outside the model.</p><p>Each run uses the 104,902-cell mesh and 200 steady iterations from a 50 L/min solution for that resistance. Residuals fluctuate. Small differences can be numerical. Calibration estimates omit sensor nonlinearity, start-up and shutoff. Confirm with measured volumes before using a factor.</p></details></footer></main>
+<script>
+const rows=__DATA__,K=[0,5,20,80],Q=[20,30,40,50,60,70,80],labels=['Open','Low','Medium','High'],colors=['#184e86','#007e6b','#ad5700','#973d83'];
+const el=id=>document.getElementById(id),at=(k,q)=>rows.find(r=>r.K==k&&r.total_Lmin==q);
+const x=q=>76+13.5*(q-20),y=v=>300-v*9;
+let svg='';
+for(let n=0;n<=30;n+=5)svg+='<path stroke="#d7e2ea" d="M76 '+y(n)+'H886"/><text x="60" y="'+(y(n)+5)+'" text-anchor="end">'+n+'%</text>';
+for(let q of Q)svg+='<text x="'+x(q)+'" y="325" text-anchor="middle">'+q+'</text>';
+svg+='<text x="480" y="353" text-anchor="middle">Total flow (L/min)</text>';
+K.forEach((k,i)=>{
+const label=labels[i]+' · K = '+k,c=colors[i];
+el('key').innerHTML+='<span style="color:'+c+'">● '+label+'</span>';el('loss').add(new Option(label,k));
+svg+='<polyline fill="none" stroke="'+c+'" stroke-width="3" points="'+Q.map(q=>x(q)+','+y(at(k,q).meter_pct)).join(' ')+'"/>';
+for(let q of Q){let r=at(k,q);svg+='<circle cx="'+x(q)+'" cy="'+y(r.meter_pct)+'" r="5.5" stroke="white" fill="'+c+'"><title>'+label+' · '+q+' L/min · '+r.meter_pct.toFixed(2)+'%</title></circle>'}
+});
+el('plot').innerHTML='<g font-size="16" fill="#435e71">'+svg+'</g>';
+Q.forEach(q=>el('ref').add(new Option(q+' L/min',q)));el('ref').value=50;el('loss').value=20;
+el('matrix').innerHTML='<tr><th>Inlet</th>'+labels.map(v=>'<th>'+v+'</th>').join('')+'</tr>'+Q.map(q=>'<tr><td>'+q+'</td>'+K.map(k=>'<td>'+at(k,q).meter_Lmin.toFixed(2)+'</td>').join('')+'</tr>').join('');
+function update(){
+let k=+el('loss').value,f=+el('ref').value,L=el('litres').valueAsNumber,base=at(k,f),err=r=>base.meter_pct/r.meter_pct-1;
+if(!(L>0))L=0;
+let worst=Math.max(...Q.map(q=>Math.abs(err(at(k,q)))));
+el('note').textContent='Largest modelled dose error across these points is '+(worst*100).toFixed(1)+'% ('+(worst*L).toFixed(2)+' L).';
+el('data').innerHTML=Q.map(q=>{let r=at(k,q),e=err(r);return '<tr class="'+(q==f?'selected':'')+'">'+[q,r.meter_Lmin.toFixed(2)+(r.meter_Lmin<2?' *':''),r.bypass_Lmin.toFixed(2),(r.meter_pct).toFixed(2)+'%',(r.static_drop_Pa/1000).toFixed(2),(L*(1+e)).toFixed(2),(e>0?'+':'')+(100*e).toFixed(2)+'%'].map(v=>'<td>'+v+'</td>').join('')+'</tr>'}).join('')
+}
+for(let id of ['loss','ref','litres'])el(id).oninput=update;update()
+Q.forEach(q=>el('sim').add(new Option(q+' L/min',q)));el('sim').value=50;
+K.forEach((k,i)=>el('simloss').add(new Option(labels[i]+' · K = '+k,k)));el('simloss').value=20;
+function section(){
+let q=+el('sim').value,r=at(+el('simloss').value,q);
+el('velocity').src='data:image/png;base64,'+r.img;
+el('top').textContent='Bypass   '+r.bypass_Lmin.toFixed(2)+' L/min';
+el('bottom').textContent='Meter   '+r.meter_Lmin.toFixed(2)+' L/min';
+el('scale').textContent=(4*q/50).toFixed(1)+'+ m/s'
+}
+el('sim').oninput=el('simloss').oninput=section;section()
+</script></html>
